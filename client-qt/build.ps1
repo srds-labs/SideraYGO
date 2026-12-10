@@ -1,33 +1,42 @@
-param(
+﻿param(
     [string]$QtPath,
     [ValidateSet('Debug', 'Release')][string]$Configuration = 'Release',
     [switch]$Deploy,
-    [string]$DeployPath
+    [string]$DeployPath,
+    [string]$DataRoot
 )
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $QtPath) { $QtPath = Join-Path $repoRoot 'build/qt-sdk/6.8.3/msvc2022_64' }
 $QtPath = (Resolve-Path -LiteralPath $QtPath).Path
-$buildPath = Join-Path $repoRoot 'build/qt-client'
-& cmake -S $PSScriptRoot -B $buildPath -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$QtPath" -DBUILD_TESTING=ON
+$buildPath = Join-Path $repoRoot 'build/sidera-main'
+& cmake -S $repoRoot -B $buildPath -G 'Visual Studio 17 2022' -A x64 "-DCMAKE_PREFIX_PATH=$QtPath" -DBUILD_TESTING=ON
 if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端配置失败' }
 & cmake --build $buildPath --config $Configuration --parallel 4
 if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端构建失败' }
 
 # 只修改当前进程的 DLL 搜索路径，退出时恢复。
 $originalPath = $env:PATH
+$originalPlatform = $env:QT_QPA_PLATFORM
+$originalBackend = $env:QT_QUICK_BACKEND
+$originalData = $env:YGO_ENGINE_TEST_DATA
+if (-not $DataRoot) { $DataRoot = $repoRoot }
 try {
     $env:PATH = (Join-Path $QtPath 'bin') + ';' + $env:PATH
+    $env:QT_QPA_PLATFORM = 'offscreen'
+    $env:QT_QUICK_BACKEND = 'software'
+    if (Test-Path -LiteralPath (Join-Path $DataRoot 'cards.cdb')) { $env:YGO_ENGINE_TEST_DATA = $DataRoot }
     & ctest --test-dir $buildPath -C $Configuration --output-on-failure
-    if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端测试失败；详情见 build/qt-client/Testing/Temporary/LastTest.log 和 ui-test-results.txt' }
+    if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端测试失败；详情见 build/sidera-main/Testing/Temporary/LastTest.log 和 ui-test-results.txt' }
     if ($Deploy) {
-        if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/qt-client-portable' }
+        if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/sidera-portable' }
         $deployPath = [System.IO.Path]::GetFullPath($DeployPath)
         New-Item -ItemType Directory -Path $deployPath -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/YGOSidera.exe") -Destination $deployPath
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraEngine.exe") -Destination $deployPath
         & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'YGOSidera.exe')
         if ($LASTEXITCODE -ne 0) { throw 'Qt 运行库部署失败' }
+        & (Join-Path $repoRoot 'tools/windows/package-notices.ps1') -RepositoryRoot $repoRoot -QtPath $QtPath -Destination $deployPath
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
         $visualStudioPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
         $redistRoot = Join-Path $visualStudioPath 'VC/Redist/MSVC'
@@ -45,10 +54,13 @@ try {
         $probe.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
         $probe.CreateNoWindow = $true
         $probe.RedirectStandardError = $true
-        $probe.Arguments = '--smoke-test --data-root "' + $repoRoot + '"'
+        $probe.Arguments = '--smoke-test --data-root "' + $DataRoot + '"'
         $probe.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
         foreach ($name in @('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QML_IMPORT_PATH', 'QML2_IMPORT_PATH')) {
             $probe.EnvironmentVariables.Remove($name)
+        }
+        if (-not (Test-Path -LiteralPath (Join-Path $DataRoot 'cards.cdb'))) {
+            $probe.Arguments = '--home-smoke-test --data-root "' + $DataRoot + '"'
         }
         $process = [System.Diagnostics.Process]::Start($probe)
         if (-not $process.WaitForExit(30000)) {
@@ -63,4 +75,7 @@ try {
     }
 } finally {
     $env:PATH = $originalPath
+    $env:QT_QPA_PLATFORM = $originalPlatform
+    $env:QT_QUICK_BACKEND = $originalBackend
+    $env:YGO_ENGINE_TEST_DATA = $originalData
 }

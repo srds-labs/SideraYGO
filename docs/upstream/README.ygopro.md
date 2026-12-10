@@ -13,11 +13,11 @@ A script engine for "yu-gi-oh!" and sample gui
 * F5~F8: Show the cards in your opponent's grave, banished zone, extra deck, xyz materials.
 
 ### Color in card list:
-#### Background: 
-* White = your card, Grey = your opponent's card  
+#### Background:
+* White = your card, Grey = your opponent's card
 
-#### Text: 
-Cards in deck, extra deck and banished zone: 
+#### Text:
+Cards in deck, extra deck and banished zone:
 * Black = face-up, Blue = face-down
 
 Xyz materials:

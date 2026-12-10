@@ -11,7 +11,7 @@ YGO Sidera 由 SRDS 继续开发，基于 Fluorohydride/ygopro 及后续贡献�
 | libevent | 2.1.12-stable，`event/` | BSD 3-Clause 及随附的个别文件声明，保留 `event/LICENSE` |
 | Lua | 5.4.8，`lua/` | MIT，原文在 `lua/src/lua.h` 末尾 |
 | SQLite | 3.50.1 头文件，`sqlite3/`；运行时 SQLite 随 Qt Sql 插件 | SQLite 公共领域声明，见源码；Qt 插件本身遵循 Qt 许可 |
-| miniaudio | `b04047d31e5e6184be728264c2e058772a6b963f` 的 `extras/miniaudio_split/` | 公共领域或 MIT-0，原文在 `miniaudio.h` 末尾；[来源](https://github.com/mercury233/miniaudio) |
+| miniaudio | `b04047d31e5e6184be728264c2e058772a6b963f` 的 `extras/miniaudio_split/` | 公共领域或 MIT-0，原文在 `miniaudio.h` 末尾；[来源](https://github.com/mackron/miniaudio/commit/b04047d31e5e6184be728264c2e058772a6b963f) |
 | LZMA SDK | `gframe/lzma/` | Igor Pavlov，文件头公共领域声明 |
 | Oxanium | `client-qt/qml/art/Oxanium.ttf` | SIL Open Font License 1.1，完整原文 `Oxanium-LICENSE.txt` |
 
