@@ -1,77 +1,86 @@
-## YGOPro
-A script engine for "yu-gi-oh!" and sample gui
+# YGO Sidera
 
-[中文说明](https://github.com/Fluorohydride/ygopro/wiki/%E4%B8%AD%E6%96%87%E8%AF%B4%E6%98%8E)
+A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 
-### Keys:
-* ESC: Minimize the window.
-* A: Holding down this button will let the system stop at every timing.
-* S: Holding down this button will let the system skip every timing.
-* D: Holding down this button will let the system stop at available timing.
-* R: Fix the font glitch.
-* F1~F4: Show the cards in your grave, banished zone, extra deck, xyz materials.
-* F5~F8: Show the cards in your opponent's grave, banished zone, extra deck, xyz materials.
+**YGO Sidera**（简称 **Sidera**）是 SRDS 开发的现代化开源游戏王客户端。Sidera 源自拉丁语，意为群星。项目采用 Qt Quick 界面和独立决斗引擎进程，在保留 YGOPRO 协议、资源格式与开源贡献的基础上，发展独立的产品与开发路线。
 
-### Color in card list:
-#### Background: 
-* White = your card, Grey = your opponent's card  
+独立仓库：[ParseeX/YGOSidera](https://github.com/ParseeX/YGOSidera)，默认分支 `main`。本仓库完整保留上游及既有开发提交历史；原 [ParseeX/ygopro](https://github.com/ParseeX/ygopro) 作为历史来源保留。
 
-#### Text: 
-Cards in deck, extra deck and banished zone: 
-* Black = face-up, Blue = face-down
+## 当前进度
 
-Xyz materials:
-* Black = default, Blue = the owner of the xyz material is different from its controller
+项目处于持续开发阶段，目前以 Windows x64 为构建和验证平台，并非已完成跨平台发布的稳定产品。
 
-### Sequence:
-* Monster Zone: 1~5, starting from the left hand side.
-* Spell & Trap Zone: 1~5, starting from the left hand side.
-* Field Zone: 6
-* Pendulum Zone: 0~1, starting from the left hand side.
-* The others: 1~n, starting from the bottom.
+已实现的主要能力：
 
-### Deck edit page:
-* All numeric textboxs: They support >, =, <, >=, <= signs.
-* Card name: Search card names and texts by default, $foo will only search foo in card names, and @foo will search cards of "foo" archetype(due to translation, card name contains "foo" does not mean that card is "foo" card).
+- Qt Quick 对局桌面、选择交互、阶段提示、卡片动画与音效。
+- MyCard 登录、账号战绩和竞技匹配入口，以及 YGOPRO 协议联机、建房、观战和换备流程。
+- YDK 卡组编辑、卡组选择、自定义起手、自由练习和撤销。
+- 独立引擎运行本机对局、练习及标准 YRP 录像重建；录像保存、播放和分析工具。
+- 读取既有卡库、卡图、卡片脚本、卡组、禁限卡表和音效资源。
 
-### Command-line options:
-* `-e foo.cdb`: Load foo.cdb as the extra database.
-* `-n nickname`: Set the nickname.
-* `-h 192.168.0.2`: Set the host to join in LAN mode.
-* `-p 7911`: Set the port to join in LAN mode.
-* `-w abc`: Set the password to join in LAN mode.
-* `-d`: Enter the deck edit page.
-* `-d deck`: If used along with `-j` it mean select the deck, or it will open the deck to edit.
-* `-c`: Create host with default settings.
-* `-j`: Join the host specified in above, or if absent, lasthost in system.conf file.
-* `-r`: Enter the replay mode page.
-* `-r replay.yrp`: Load the replay.yrp in replay mode.
-* `-s`: Enter the single mode page.
-* `-s puzzle.lua`: Load the puzzle.lua in single mode.
-* `-k`: Keep when duel finished. See below.
+自动化测试覆盖模型、MyCard 模拟服务、网络协议、QML 交互、真实本地引擎和练习录像。通过这些测试不等于所有线上服务器、所有卡片脚本、历史录像或硬件均已验证。MyCard 线上可用性取决于官方服务、账号及协议版本；双打、旧规则兼容与 AI/残局入口不作为本次发布承诺。
 
-#### Note:
-* `-c` `-j` `-e` `-r` `-s` shoule be the last parameter, because any parameters after it will get ignored.
-* `-d` `-c` `-j` `-e` `-r` `-s` will make YGOPro automatically exit when the duel or deck editing is finished. This is useful for some launchers. If you want to keep it, add `-k` before them.
-* `-d` `-r` `-s` support full path of file, or just filename. But remember deck filename should NOT have extension when replay and single filename MUST have extension.
+## 架构与目录
 
-### Directories:
-* pics: .jpg card images(177*254).
-* pics\thumbnail: .jpg thumbnail images(44*64).
-* script: .lua script files.
-* textures: Other image files.
-* deck: .ydk deck files.
-* replay: .yrp replay files.
-* expansions: *.cdb will be loaded as extra databases.
+| 路径 / 程序 | 职责 |
+| --- | --- |
+| `client-qt/src/` | 自研 C++ 模型、协议客户端、资源、账号和播放控制，命名空间 `sidera` |
+| `client-qt/qml/` | Qt Quick 界面，模块 `Sidera.Client` |
+| `client-qt/engine/` | `SideraEngine.exe`：独立本机房间、练习、录像引擎 |
+| `YGOSidera.exe` | 产品入口，启动并管理引擎子进程 |
+| `ocgcore/`、`script/` | 固定版本的上游 Git 子模块 |
+| `gframe/` | 保留的上游实现；引擎仍使用服务器、卡组与录像代码，原版 GUI 不进入 Sidera 构建 |
+| `client-qt/tests/`、`tests/` | Qt/QML 与原有数据、录像回归测试 |
+| `tools/` | 依赖准备、录像分析及开发工具 |
+| `docs/` | 维护说明、上游说明和历史开发记录 |
+| `cmake/`、`premake5.lua`、`resource/` | 原版构建及资源历史，非 Sidera 默认入口 |
 
-### Replay text export
+客户端通过现有 TCP 协议连接房间，使用独立进程完成练习与录像重建。保留 `ygo` 命名空间的上游代码和 `YGOPRO_HEADLESS` 等兼容标识，不按品牌名称替换协议内容。
 
-Export native two-player YRP1/YRP2 recordings to a Chinese line-by-line duel log
-with a headless engine and diagnostic trace. See [the replay exporter guide](tools/replay_log/README.md)
-for building, matching historical card/script versions, and running regression checks.
+## Windows 构建与运行
 
-### Qt Quick client development
+需要 Git、PowerShell、CMake 3.24+、Visual Studio 2022 的 C++ x64 工具链，以及 **Qt 6.8.3 MSVC 2022 64-bit**（Quick、QuickControls2、Sql、Network；测试还需要 Test、QuickTest）。Python 3 用于原有录像工具测试。
 
-An independent Windows-first Qt Quick client is being developed alongside the existing client.
-The current milestone is a local card browser and interaction preview, not a playable network client.
-See [the Qt Quick client guide](client-qt/README.md) for building, testing and current limitations.
+```powershell
+git clone --recurse-submodules https://github.com/ParseeX/YGOSidera.git
+cd YGOSidera
+./tools/windows/prepare-dependencies.ps1
+./client-qt/build.ps1 -QtPath C:/Qt/6.8.3/msvc2022_64 -Deploy
+```
+
+依赖脚本只准备当前引擎所需的固定版本源码，校验下载摘要；已有目录不会被覆盖。构建入口位于仓库根目录，输出在 `build/sidera-main/Release/`；部署输出为 `build/sidera-portable/`。两个可执行文件必须放在同一目录。
+
+游戏资源不包含在程序包中。将 `--data-root` 指向自己已有的合法资源目录（含 `cards.cdb`，以及相配套的 `script/`、`pics/` 等）：
+
+```powershell
+./build/sidera-portable/YGOSidera.exe --data-root D:/Games/MyCard/ygopro
+```
+
+也可手动构建：
+
+```powershell
+cmake -S . -B build/sidera-main -G "Visual Studio 17 2022" -A x64 -DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64 -DBUILD_TESTING=ON
+cmake --build build/sidera-main --config Release --parallel 4
+$env:PATH="C:/Qt/6.8.3/msvc2022_64/bin;"+$env:PATH
+$env:QT_QPA_PLATFORM="offscreen"
+$env:QT_QUICK_BACKEND="software"
+$env:YGO_ENGINE_TEST_DATA="D:/Games/MyCard/ygopro"
+ctest --test-dir build/sidera-main -C Release --output-on-failure
+python -B -m unittest discover -s tests -p "*_test.py"
+```
+
+未设置真实资源路径时，依赖本地卡库的测试会明确跳过。`YGO_ENGINE_TEST_REPLAY` 可指定与卡库及脚本匹配的 YRP 录像开展额外重建测试。上述 `YGO_*` 环境变量保留，以兼容既有验证工具。旧录像若缺少对应卡片脚本或核心版本不匹配，不能保证重建。
+
+## 兼容性与用户数据
+
+保留 YGOPRO 网络协议、MyCard 服务端接口、YDK/YRP 文件格式及资源目录语义。默认协议版本为 `0x1362`，可通过 `--protocol-version` 指定；品牌改名不会自动改变网络协议。
+
+Windows 配置使用 `SRDS/YGOSidera`，本地数据位于 `%LOCALAPPDATA%/SRDS/YGOSidera/`。首次启动会复制旧 `YGOPro/YGOProQuick` 的当前卡组设置和加密登录状态，不删除原数据、不覆盖新配置。登录状态仍由 Windows DPAPI 保护；无需迁移旧缓存，Qt 会在新应用目录生成缓存。引擎使用 `SideraEngine-*` 临时工作目录。日志通过标准错误输出及构建/测试日志提供，不收集或记录密码。
+
+## 开源许可证与致谢
+
+本项目保留原有 [GNU GPL v2 许可证](LICENSE)，并保留原作者署名和上游历史。第三方组件按照各自许可证使用，见 [第三方声明](THIRD_PARTY_NOTICES.md)。独立品牌不意味着重新许可上游代码。
+
+感谢 [Fluorohydride/ygopro](https://github.com/Fluorohydride/ygopro)、[ygopro-core](https://github.com/Fluorohydride/ygopro-core)、[ygopro-scripts](https://github.com/Fluorohydride/ygopro-scripts)、MyCard 社区，以及 Qt、Lua、libevent、SQLite、miniaudio、LZMA 和字体项目的作者与贡献者。
+
+YGO Sidera 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关系。Yu-Gi-Oh! 及相关商标、卡片图片和其他内容的权利属于各自权利人；源码许可证不授予这些素材的使用或再分发权利。
