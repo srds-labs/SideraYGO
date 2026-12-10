@@ -13,7 +13,7 @@
 #include <algorithm>
 #include "../../ocgcore/card_data.h"
 
-namespace ygo::quick {
+namespace sidera {
 
 bool CardCatalog::load(const QString& root, QString* error) {
     root_ = QDir(root).absolutePath();

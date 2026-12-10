@@ -9,7 +9,7 @@
 #include <vector>
 #include "miniaudio.h"
 
-namespace ygo::quick {
+namespace sidera {
 struct DuelAudio::Impl {
     ma_engine engine{};
     bool initialized=false,failed=false,musicLoaded=false;

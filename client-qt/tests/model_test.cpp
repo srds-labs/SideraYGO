@@ -1,4 +1,6 @@
 #include "card_catalog.h"
+#include "app_identity.h"
+#include <QSettings>
 #include "client_controller.h"
 #include "selection_session.h"
 #include <QtTest>
@@ -8,7 +10,7 @@
 #include <QTemporaryDir>
 #include <QTcpServer>
 
-using namespace ygo::quick;
+using namespace sidera;
 
 class ModelTest : public QObject {
     Q_OBJECT
@@ -31,6 +33,21 @@ private:
         QSqlDatabase::removeDatabase(connection);
     }
 private slots:
+    void legacyProfileMigratesOnceWithoutReplacingNewData() {
+        QTemporaryDir dir;QSettings previous(dir.filePath("old.ini"),QSettings::IniFormat),current(dir.filePath("new.ini"),QSettings::IniFormat);
+        previous.setValue("home/deck","old.ydk");QDir().mkpath(dir.filePath("old"));
+        QFile old(dir.filePath("old/mycard-session.bin"));QVERIFY(old.open(QIODevice::WriteOnly));old.write("opaque-encrypted-fixture");old.close();
+        QVERIFY(migrateLegacyProfile(previous,current,dir.filePath("old"),dir.filePath("new")));
+        QCOMPARE(current.value("home/deck").toString(),QString("old.ydk"));
+        QFile saved(dir.filePath("new/mycard-session.bin"));QVERIFY(saved.open(QIODevice::ReadOnly));QCOMPARE(saved.readAll(),QByteArray("opaque-encrypted-fixture"));saved.close();
+        QVERIFY(QFile::exists(old.fileName()));QVERIFY(saved.remove());current.setValue("home/deck","new.ydk");
+        QVERIFY(migrateLegacyProfile(previous,current,dir.filePath("old"),dir.filePath("new")));
+        QVERIFY(!QFile::exists(saved.fileName()));QCOMPARE(current.value("home/deck").toString(),QString("new.ydk"));
+        // 已有新账号文件时首次迁移也不能覆盖。
+        current.remove("migration/ygoproQuickV1");QVERIFY(saved.open(QIODevice::WriteOnly));saved.write("new-account");saved.close();
+        QVERIFY(migrateLegacyProfile(previous,current,dir.filePath("old"),dir.filePath("new")));
+        QVERIFY(saved.open(QIODevice::ReadOnly));QCOMPARE(saved.readAll(),QByteArray("new-account"));
+    }
     void deckBoxColorFollowsSummoningAndMainDeckTies() {
         // 测试编号本身用作卡片类型，隔离卡库和图片加载。
         const auto type=[](quint32 value){return value;};DeckList deck;

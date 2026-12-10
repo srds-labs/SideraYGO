@@ -6,7 +6,7 @@
 #include <QSet>
 #include <functional>
 
-namespace ygo::quick {
+namespace sidera {
 struct DuelCard {
     int id = 0;
     quint32 code = 0;

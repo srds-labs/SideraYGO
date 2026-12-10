@@ -9,7 +9,7 @@
 #include <QDateTime>
 #include <QTemporaryDir>
 #include <QFile>
-using namespace ygo::quick;
+using namespace sidera;
 class MyCardTest : public QObject {
     Q_OBJECT
 private slots:

@@ -4,7 +4,7 @@
 #include <QtEndian>
 #include <stdexcept>
 
-namespace ygo::quick::wire {
+namespace sidera::wire {
 // 网络边界统一做长度检查；异常不能把半包状态提交给界面。
 struct Error : std::runtime_error { explicit Error(const char* text) : std::runtime_error(text) {} };
 class Reader {

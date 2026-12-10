@@ -4,7 +4,7 @@
 #include <QVariantMap>
 #include <functional>
 
-namespace ygo::quick {
+namespace sidera {
 struct DeckList {
     QVector<quint32> zones[3];
     QVariantMap data() const;

@@ -1,4 +1,5 @@
 #include "client_controller.h"
+#include "app_identity.h"
 #include "duel_audio.h"
 #include <QCommandLineParser>
 #include <QDir>
@@ -24,11 +25,11 @@ int main(int argc, char* argv[]) {
         std::fflush(stderr);
     });
     QGuiApplication app(argc, argv);
-    QCoreApplication::setApplicationName("YGOProQuick");
-    QCoreApplication::setOrganizationName("YGOPro");
+    sidera::initializeIdentity();
+    QGuiApplication::setApplicationDisplayName("YGO Sidera");
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("YGOPro Qt Quick 客户端"));
+    parser.setApplicationDescription(QStringLiteral("YGO Sidera — SRDS"));
     parser.addOptions({{"help", QStringLiteral("显示帮助")},
                        {"data-root", QStringLiteral("包含 cards.cdb 的 YGOPro 资源目录"), "directory"},
                        {{"h", "host"}, QStringLiteral("服务器地址"), "host", "mygo.superpre.pro"},
@@ -69,18 +70,18 @@ int main(int argc, char* argv[]) {
             root = mycard.absolutePath();
         if(root.isEmpty()) root = databaseOnly.isEmpty() ? QDir::currentPath() : databaseOnly;
     }
-    ygo::quick::ClientController controller;
+    sidera::ClientController controller;
     controller.duelSession().setPresentationEnabled(true);
     controller.loadData(QUrl::fromLocalFile(root));
     // 在 QML 窗口创建前准备首页，首帧不再短暂显示示例对局。
     if(!parser.isSet("smoke-test"))controller.enableHome();
-    std::unique_ptr<ygo::quick::DuelAudio> audio;
+    std::unique_ptr<sidera::DuelAudio> audio;
     // 后台自动验证不打开音频设备，也不打扰用户正在使用的电脑。
     if(QGuiApplication::platformName()!="offscreen" && !parser.isSet("smoke-test") && !parser.isSet("connection-check")) {
-        audio=std::make_unique<ygo::quick::DuelAudio>();audio->setRoot(controller.dataRoot());
-        QObject::connect(&controller,&ygo::quick::ClientController::catalogChanged,&app,[&]{audio->setRoot(controller.dataRoot());});
-        QObject::connect(&controller,&ygo::quick::ClientController::uiSoundRequested,audio.get(),&ygo::quick::DuelAudio::play);
-        QObject::connect(&controller.duelSession(),&ygo::quick::DuelSession::soundRequested,audio.get(),&ygo::quick::DuelAudio::play);
+        audio=std::make_unique<sidera::DuelAudio>();audio->setRoot(controller.dataRoot());
+        QObject::connect(&controller,&sidera::ClientController::catalogChanged,&app,[&]{audio->setRoot(controller.dataRoot());});
+        QObject::connect(&controller,&sidera::ClientController::uiSoundRequested,audio.get(),&sidera::DuelAudio::play);
+        QObject::connect(&controller.duelSession(),&sidera::DuelSession::soundRequested,audio.get(),&sidera::DuelAudio::play);
         const auto updateMusic=[&]{
             const auto info=controller.duelSession().info();QString scene="menu";
             if(info.value("finished").toBool())scene=info.value("winner").toInt()==0?"win":"lose";
@@ -90,13 +91,13 @@ int main(int argc, char* argv[]) {
             }
             audio->setScene(scene);
         };
-        QObject::connect(&controller.duelSession(),&ygo::quick::DuelSession::changed,&app,updateMusic);updateMusic();
+        QObject::connect(&controller.duelSession(),&sidera::DuelSession::changed,&app,updateMusic);updateMusic();
     }
     QQmlApplicationEngine engine;
     bool qmlWarning = false;
     QObject::connect(&engine, &QQmlEngine::warnings, &app, [&qmlWarning](const QList<QQmlError>&) { qmlWarning = true; });
     engine.rootContext()->setContextProperty("client", &controller);
-    engine.loadFromModule("YGOPro.Client", "Main");
+    engine.loadFromModule("Sidera.Client", "Main");
     if(engine.rootObjects().isEmpty()) return 1;
     auto window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if(!window) return 1;
@@ -111,7 +112,7 @@ int main(int argc, char* argv[]) {
             if(!deck.endsWith(".ydk",Qt::CaseInsensitive)) deck+=".ydk";
             if(!QFileInfo(deck).isAbsolute()) deck=QDir(root).filePath("deck/"+parser.value("deck-category")+"/"+deck);
             auto submitted=std::make_shared<bool>(false);
-            QObject::connect(&session,&ygo::quick::DuelSession::changed,&app,[&,deck,submitted]{
+            QObject::connect(&session,&sidera::DuelSession::changed,&app,[&,deck,submitted]{
                 if(session.joined()&&!session.observer()&&!*submitted) {
                     *submitted=true; session.submitDeck(QUrl::fromLocalFile(deck));
                 }
@@ -120,7 +121,7 @@ int main(int argc, char* argv[]) {
         if(parser.isSet("connection-check")) {
             auto scheduled=std::make_shared<bool>(false);
             auto finished=std::make_shared<bool>(false);
-            QObject::connect(&session,&ygo::quick::DuelSession::changed,&app,[&,scheduled,finished]{
+            QObject::connect(&session,&sidera::DuelSession::changed,&app,[&,scheduled,finished]{
                 if(*finished) return;
                 if(!session.error().isEmpty()) {*finished=true;qWarning("Connection check: FAIL; %s",qPrintable(session.error()));app.exit(3);}
                 else if(session.joined()&&!*scheduled) {
@@ -162,7 +163,7 @@ int main(int argc, char* argv[]) {
                     const auto capture = window->grabWindow();
                     captureOk = !capture.isNull() && capture.save(parser.value("capture"));
                 }
-                qInfo("Qt Quick smoke test: %s; cards=%d", (ok && !qmlWarning && captureOk) ? "PASS" : "FAIL", controller.cardCount());
+                qInfo("YGO Sidera smoke test: %s; cards=%d", (ok && !qmlWarning && captureOk) ? "PASS" : "FAIL", controller.cardCount());
                 app.exit(ok && !qmlWarning && captureOk ? 0 : 2);
             });
         });

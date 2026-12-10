@@ -4,7 +4,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QJsonObject>
-namespace ygo::quick {
+namespace sidera {
 class MyCardService : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY changed)

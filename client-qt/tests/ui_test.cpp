@@ -23,7 +23,7 @@ public slots:
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     void enablePracticeAnimations() {controller_.duelSession().setPresentationEnabled(true);}
     bool startFastReplayFixture() {
-        using namespace ygo::quick;
+        using namespace sidera;
         auto& session=controller_.duelSession();session.leave();session.setPresentationEnabled(true);session.setReplaySpeed(4);
         QByteArray start=QByteArray::fromHex("040005");wire::u32(start,8000);wire::u32(start,8000);
         for(int p=0;p<2;++p){wire::u16(start,40);wire::u16(start,15);}
@@ -42,7 +42,7 @@ public slots:
         QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,end,20);
     }
     void startSideLobby() {
-        using namespace ygo::quick;
+        using namespace sidera;
         if(!sideServer_.listen(QHostAddress::LocalHost,0))qFatal("Cannot start side fixture");
         connect(&sideServer_,&QTcpServer::newConnection,this,[this]{
             fixturePeer_=sideServer_.nextPendingConnection();
@@ -50,7 +50,7 @@ public slots:
         });
         controller_.duelSession().join("127.0.0.1",sideServer_.serverPort(),"fixture","");
     }
-    void sideTransition(bool start) {fixturePeer_->write(ygo::quick::wire::packet(start?0x15:7));}
+    void sideTransition(bool start) {fixturePeer_->write(sidera::wire::packet(start?0x15:7));}
     bool liveAvatarProbeEnabled() const { return qEnvironmentVariableIsSet("YGO_TEST_LIVE_AVATAR"); }
     void resetAvatarRequests() { avatarRequests_.clear(); }
     int avatarRequestCount(const QString& name) const { return avatarRequests_.value(name); }
@@ -101,7 +101,7 @@ public slots:
         return QString("http://127.0.0.1:%1/").arg(avatarServer_.serverPort());
     }
     void showExtraCardsFixture() {
-        using namespace ygo::quick;
+        using namespace sidera;
         QByteArray messages;
         for(int player=0;player<2;++player) for(int sequence=0;sequence<15;++sequence) {
             QByteArray query;wire::u8(query,7);wire::u8(query,player);wire::u8(query,64);wire::u8(query,sequence);
@@ -114,7 +114,7 @@ public slots:
         if(fixturePeer_)fixturePeer_->write(messages);
     }
     void sendFixtureMessage(const QString& hex) {
-        if(fixturePeer_)fixturePeer_->write(ygo::quick::wire::packet(1,QByteArray::fromHex(hex.toLatin1())));
+        if(fixturePeer_)fixturePeer_->write(sidera::wire::packet(1,QByteArray::fromHex(hex.toLatin1())));
     }
     QStringList sentChats() const { return sentChats_; }
     void pressReturn(QQuickItem* input) {
@@ -164,9 +164,9 @@ public slots:
         engine->rootContext()->setContextProperty("captureDirectory", qEnvironmentVariable("YGO_TEST_CAPTURE_DIR"));
     }
     void startLiveFixture() {
-        using namespace ygo::quick;
+        using namespace sidera;
         connect(&controller_.duelSession(),&DuelSession::packetSent,this,[this](quint8 opcode,const QByteArray& payload) {
-            if(opcode==0x16) {sentChats_.append(ygo::quick::wire::text(payload));emit sentChatsChanged();}
+            if(opcode==0x16) {sentChats_.append(sidera::wire::text(payload));emit sentChatsChanged();}
         });
         if(!server_.listen(QHostAddress::LocalHost,0)) qFatal("Cannot start loopback UI fixture");
         connect(&server_,&QTcpServer::newConnection,this,[this] {
@@ -204,10 +204,10 @@ public slots:
     }
     void showIdleCommand() {
         QByteArray command(1,char(11));command.append(7,'\0');command.append(3,char(1));
-        fixturePeer_->write(ygo::quick::wire::packet(1,command));
+        fixturePeer_->write(sidera::wire::packet(1,command));
     }
     void showChainActivity() {
-        using namespace ygo::quick;
+        using namespace sidera;
         QByteArray activation(1,char(70));wire::u32(activation,46986414);
         activation+=QByteArray::fromHex("01040200010402");wire::u32(activation,0);wire::u8(activation,1);
         QByteArray choices=QByteArray::fromHex("10000201")+QByteArray(8,'\0');
@@ -217,9 +217,9 @@ public slots:
         }
         fixturePeer_->write(wire::packet(1,activation)+wire::packet(1,QByteArray::fromHex("4701"))+wire::packet(1,choices));
     }
-    void finishChainActivity() {fixturePeer_->write(ygo::quick::wire::packet(1,QByteArray::fromHex("4a")));}
+    void finishChainActivity() {fixturePeer_->write(sidera::wire::packet(1,QByteArray::fromHex("4a")));}
     void showSumSelection() {
-        using namespace ygo::quick;
+        using namespace sidera;
         QByteArray b=QByteArray::fromHex("170000");wire::u32(b,11);b+=QByteArray::fromHex("010201");
         wire::u32(b,89631139);b+=QByteArray::fromHex("000401");wire::u32(b,3);
         wire::u8(b,2);
@@ -229,7 +229,7 @@ public slots:
 private:
     QStringList sentChats_;
     QTemporaryDir directory_;
-    ygo::quick::ClientController controller_;
+    sidera::ClientController controller_;
     QTcpServer server_;
     QTcpServer avatarServer_;
     QHash<QString,int> avatarRequests_;
@@ -237,5 +237,5 @@ private:
     QTcpSocket* fixturePeer_=nullptr;
 };
 
-QUICK_TEST_MAIN_WITH_SETUP(quick_client_ui, UiSetup)
+QUICK_TEST_MAIN_WITH_SETUP(sidera_client_ui, UiSetup)
 #include "ui_test.moc"

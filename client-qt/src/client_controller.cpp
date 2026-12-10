@@ -9,7 +9,7 @@
 #include <QDateTime>
 #include <algorithm>
 
-namespace ygo::quick {
+namespace sidera {
 QString ClientController::fieldTexture(quint32 code) const {
     if(!code)return {};
     for(const auto& folder:{"expansions/pics/field/","pics/field/"})for(const auto& suffix:{".png",".jpg"}) {

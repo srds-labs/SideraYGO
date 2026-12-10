@@ -3,7 +3,7 @@
 #include <QTimer>
 #include <memory>
 
-namespace ygo::quick {
+namespace sidera {
 // 复用仓库已使用的 miniaudio；资源只读，音频设备不可用时不影响决斗。
 class DuelAudio final : public QObject {
 public:

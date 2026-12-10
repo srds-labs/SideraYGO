@@ -2,7 +2,7 @@
 #include <algorithm>
 #include <QSet>
 
-namespace ygo::quick {
+namespace sidera {
 using wire::Reader;
 using wire::Error;
 namespace {

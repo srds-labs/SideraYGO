@@ -24,9 +24,9 @@ try {
         if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/qt-client-portable' }
         $deployPath = [System.IO.Path]::GetFullPath($DeployPath)
         New-Item -ItemType Directory -Path $deployPath -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/YGOProQuick.exe") -Destination $deployPath
-        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/YGOProEngine.exe") -Destination $deployPath
-        & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'YGOProQuick.exe')
+        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/YGOSidera.exe") -Destination $deployPath
+        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraEngine.exe") -Destination $deployPath
+        & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'YGOSidera.exe')
         if ($LASTEXITCODE -ne 0) { throw 'Qt 运行库部署失败' }
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
         $visualStudioPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -39,7 +39,7 @@ try {
         Get-ChildItem -LiteralPath $crtPath -Filter '*.dll' | Copy-Item -Destination $deployPath
         # 用独立进程和干净的 DLL/插件搜索环境检查完整运行包，防止 SDK 掩盖漏打包。
         $probe = [System.Diagnostics.ProcessStartInfo]::new()
-        $probe.FileName = Join-Path $deployPath 'YGOProQuick.exe'
+        $probe.FileName = Join-Path $deployPath 'YGOSidera.exe'
         $probe.WorkingDirectory = $deployPath
         $probe.UseShellExecute = $false
         $probe.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
@@ -59,7 +59,7 @@ try {
         $probeOutput | Set-Content -LiteralPath (Join-Path $deployPath 'deployment-smoke.log') -Encoding utf8
         if ($process.ExitCode -ne 0) { throw "独立运行包启动失败：$probeOutput" }
         Write-Output $probeOutput
-        Write-Output "可运行程序：$deployPath/YGOProQuick.exe"
+        Write-Output "可运行程序：$deployPath/YGOSidera.exe"
     }
 } finally {
     $env:PATH = $originalPath

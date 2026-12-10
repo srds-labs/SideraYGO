@@ -1,6 +1,6 @@
 #pragma once
 #include <QString>
-namespace engine {
+namespace sidera::engine {
 void loadContent(const QString& root);
 QString contentError();
 void replay(const QString& file, const QString& output);

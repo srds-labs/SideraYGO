@@ -14,7 +14,7 @@
 #include <memory>
 #include <algorithm>
 #include <iostream>
-using namespace ygo::quick;
+using namespace sidera;
 namespace {
 const QSet<int> requests{10,11,12,13,14,15,16,18,19,20,22,23,24,25,26,132,140,141,142,143};
 QByteArray nextMessage(wire::Reader& input) {
@@ -49,7 +49,7 @@ QString coreError;
 uint32_t logMessage(intptr_t duel,uint32_t type){char text[65536]{};get_log_message(duel,text);if(type==1)coreError=QString::fromUtf8(text);return 0;}
 void checkCore(){if(!coreError.isEmpty() || !engine::contentError().isEmpty())throw std::runtime_error((coreError+engine::contentError()).toUtf8().constData());}
 }
-namespace engine {
+namespace sidera::engine {
 // 一局保留同一个核心。仅撤销时重建，继续操作只发送新事件和有变化的区域。
 class PracticeRunner {
     intptr_t duel=0;

@@ -4,7 +4,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include "duel_session.h"
-namespace ygo::quick {
+namespace sidera {
 class EngineService : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)

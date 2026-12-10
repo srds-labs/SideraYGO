@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 1100
     minimumHeight: 760
     visible: true
-    title: "YGOPro · Qt Quick 开发版"
+    title: "YGO Sidera"
     color: Theme.canvas
     font.family: "Microsoft YaHei UI"
     font.pixelSize: 13

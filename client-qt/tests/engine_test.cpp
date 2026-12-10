@@ -8,7 +8,7 @@
 #include <QJsonArray>
 #include <QSqlDatabase>
 #include <QSqlQuery>
-using namespace ygo::quick;
+using namespace sidera;
 class EngineTest:public QObject {
     Q_OBJECT
 private slots:

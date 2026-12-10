@@ -5,7 +5,7 @@
 #include <unordered_set>
 #include <vector>
 
-namespace ygo::quick {
+namespace sidera {
 
 // 使用卡片实例标识，避免把两张同名卡合并。结果保持候选顺序，供协议适配使用。
 class SelectionSession {

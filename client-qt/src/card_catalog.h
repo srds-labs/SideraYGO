@@ -5,7 +5,7 @@
 #include <QVariantMap>
 #include <QVector>
 
-namespace ygo::quick {
+namespace sidera {
 
 struct CardRecord {
     quint32 code = 0;

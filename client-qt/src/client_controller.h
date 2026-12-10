@@ -8,7 +8,7 @@
 #include <QObject>
 #include <QUrl>
 
-namespace ygo::quick {
+namespace sidera {
 
 class ClientController : public QObject {
     Q_OBJECT

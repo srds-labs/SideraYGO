@@ -8,7 +8,7 @@
 #include <QRegularExpression>
 #include <algorithm>
 
-namespace ygo::quick {
+namespace sidera {
 using wire::Reader;
 using wire::Error;
 namespace {

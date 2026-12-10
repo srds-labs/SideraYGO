@@ -12,8 +12,8 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #endif
-namespace ygo::quick {
-EngineService::EngineService(DuelSession& session,QObject* parent):QObject(parent),session_(session) {
+namespace sidera {
+EngineService::EngineService(DuelSession& session,QObject* parent):QObject(parent),session_(session),work_(QDir::tempPath()+"/SideraEngine-XXXXXX") {
     connect(&session_,&DuelSession::practiceResponse,this,[this](const QByteArray& response,bool userAction){
         if(!session_.practiceMode() || busy_)return;
         if(userAction)practiceCheckpoints_.append(int(practiceResponses_.size()));
@@ -56,7 +56,7 @@ EngineService::EngineService(DuelSession& session,QObject* parent):QObject(paren
         }
     });
     connect(&process_,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
-        if(error==QProcess::FailedToStart){deadline_.stop();busy_=hosting_=false;password_.clear();error_=QStringLiteral("无法启动本机引擎，请确认 YGOProEngine.exe 与客户端放在同一目录。");emit changed();}
+        if(error==QProcess::FailedToStart){deadline_.stop();busy_=hosting_=false;password_.clear();error_=QStringLiteral("无法启动本机引擎，请确认 SideraEngine.exe 与客户端放在同一目录。");emit changed();}
     });
     connect(&process_,qOverload<int,QProcess::ExitStatus>(&QProcess::finished),this,[this](int code,QProcess::ExitStatus exit){
         deadline_.stop();busy_=false;
@@ -77,7 +77,7 @@ EngineService::EngineService(DuelSession& session,QObject* parent):QObject(paren
 EngineService::~EngineService(){QObject::disconnect(&process_,nullptr,this,nullptr);process_.closeWriteChannel();if(!process_.waitForFinished(500)){process_.kill();process_.waitForFinished(500);}}
 void EngineService::launch(const QStringList& arguments) {
     error_.clear();stdout_.clear();stderr_.clear();ready_=false;cancelled_=false;busy_=true;
-    process_.setProgram(QDir(QCoreApplication::applicationDirPath()).filePath("YGOProEngine.exe"));
+    process_.setProgram(QDir(QCoreApplication::applicationDirPath()).filePath("SideraEngine.exe"));
     process_.setArguments(QStringList{"--data",root_}+arguments);
     process_.setWorkingDirectory(work_.path());process_.start();deadline_.start(replayJob_?60000:15000);emit changed();
 }

@@ -7,7 +7,7 @@
 #include <QUrl>
 #include <functional>
 
-namespace ygo::quick {
+namespace sidera {
 class DuelSession : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool active READ active NOTIFY changed)

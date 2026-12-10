@@ -64,7 +64,7 @@ unsigned char* DataManager::ScriptReaderEx(const char* name,int* size) {
     auto& bytes=scripts[relative];*size=int(bytes.size());return reinterpret_cast<unsigned char*>(bytes.data());
 }
 }
-namespace engine {
+namespace sidera::engine {
 QString contentError(){return failure;}
 void loadContent(const QString& root) {
     contentRoot=QFileInfo(root).canonicalFilePath();

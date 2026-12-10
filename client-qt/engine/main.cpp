@@ -9,13 +9,15 @@
 #include <thread>
 unsigned int enable_log=1;
 int main(int argc,char** argv) {
-    QCoreApplication app(argc,argv);const auto args=app.arguments();
+    QCoreApplication app(argc,argv);
+    QCoreApplication::setApplicationName("SideraEngine");QCoreApplication::setOrganizationName("SRDS");
+    const auto args=app.arguments();
     auto option=[&](const QString& flag){const int i=args.indexOf(flag);return i>=0?args.value(i+1):QString();};
     try {
-        engine::loadContent(option("--data"));
-        if(args.contains("--practice-live")){engine::practiceStream(option("--practice-live"),option("--output"));return 0;}
-        if(args.contains("--practice")){engine::practice(option("--practice"),option("--output"));return 0;}
-        if(args.contains("--replay")){engine::replay(option("--replay"),option("--output"));return 0;}
+        sidera::engine::loadContent(option("--data"));
+        if(args.contains("--practice-live")){sidera::engine::practiceStream(option("--practice-live"),option("--output"));return 0;}
+        if(args.contains("--practice")){sidera::engine::practice(option("--practice"),option("--output"));return 0;}
+        if(args.contains("--replay")){sidera::engine::replay(option("--replay"),option("--output"));return 0;}
         bool ok=false;const int port=option("--host").toInt(&ok);if(!ok || port<1 || port>65535)throw std::runtime_error("本机服务端口无效");
         QDir::setCurrent(option("--data"));ygo::deckManager.LoadLFList();
         const auto work=option("--work");if(work.isEmpty() || !QDir().mkpath(work) || !QDir::setCurrent(work))throw std::runtime_error("无法创建本机房间工作目录");

@@ -7,7 +7,7 @@
 #include <algorithm>
 #include <QDateTime>
 
-namespace ygo::quick {
+namespace sidera {
 namespace { const QStringList keys={"main","extra","side"}; }
 void DeckDocument::setBanlists(const QVariantList& lists) {
     banlists_=lists;banlistIndex_=0;
@@ -85,7 +85,7 @@ bool DeckList::write(const QUrl& url,QString& error) const {
     if(!url.isLocalFile()) {error=QStringLiteral("请选择本地保存位置");return false;}
     QSaveFile file(url.toLocalFile());
     if(!file.open(QIODevice::WriteOnly)) {error=QStringLiteral("无法保存卡组：%1").arg(file.errorString());return false;}
-    QByteArray bytes="#created by YGOPro Quick\n";
+    QByteArray bytes="#created by YGO Sidera\n";
     for(int z=0;z<3;++z) {bytes+=(z==0?"#main\n":z==1?"#extra\n":"!side\n");for(auto id:zones[z])bytes+=QByteArray::number(id)+'\n';}
     if(file.write(bytes)!=bytes.size() || !file.commit()) {error=QStringLiteral("保存失败，原文件未替换");return false;}
     error.clear();return true;

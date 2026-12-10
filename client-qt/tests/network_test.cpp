@@ -6,7 +6,7 @@
 #include <QTemporaryDir>
 #include <QFile>
 
-using namespace ygo::quick;
+using namespace sidera;
 namespace {
 QByteArray start(int player=0) {
     QByteArray b; wire::u8(b,4);wire::u8(b,player);wire::u8(b,5);

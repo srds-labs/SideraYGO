@@ -3,7 +3,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include <QScopedValueRollback>
-namespace ygo::quick {
+namespace sidera {
 bool DuelSession::loadPractice(const QByteArray& cache,bool reset,bool animateOpening) {
     if(active_ && !practiceMode_)return false;
     try {
