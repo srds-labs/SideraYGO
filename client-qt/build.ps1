@@ -36,6 +36,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraEngine.exe") -Destination $deployPath
         & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'YGOSidera.exe')
         if ($LASTEXITCODE -ne 0) { throw 'Qt 运行库部署失败' }
+        # windeployqt 默认只带 Windows 显示插件；离屏验收使用同版本插件。
+        $offscreenName = if ($Configuration -eq 'Debug') { 'qoffscreend.dll' } else { 'qoffscreen.dll' }
+        Copy-Item -LiteralPath (Join-Path $QtPath "plugins/platforms/$offscreenName") -Destination (Join-Path $deployPath 'platforms')
         & (Join-Path $repoRoot 'tools/windows/package-notices.ps1') -RepositoryRoot $repoRoot -QtPath $QtPath -Destination $deployPath
         $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
         $visualStudioPath = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -55,6 +58,7 @@ try {
         $probe.CreateNoWindow = $true
         $probe.RedirectStandardError = $true
         $probe.Arguments = '--smoke-test --data-root "' + $DataRoot + '"'
+        $probe.EnvironmentVariables['QT_QPA_FONTDIR'] = Join-Path $env:SystemRoot 'Fonts'
         $probe.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
         foreach ($name in @('QT_PLUGIN_PATH', 'QT_QPA_PLATFORM_PLUGIN_PATH', 'QML_IMPORT_PATH', 'QML2_IMPORT_PATH')) {
             $probe.EnvironmentVariables.Remove($name)

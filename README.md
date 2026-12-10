@@ -4,7 +4,9 @@ A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 
 **YGO Sidera**（简称 **Sidera**）是 SRDS 开发的现代化开源游戏王客户端。Sidera 源自拉丁语，意为群星。项目采用 Qt Quick 界面和独立决斗引擎进程，在保留 YGOPRO 协议、资源格式与开源贡献的基础上，发展独立的产品与开发路线。
 
-独立仓库：[ParseeX/YGOSidera](https://github.com/ParseeX/YGOSidera)，默认分支 `main`。本仓库完整保留上游及既有开发提交历史；原 [ParseeX/ygopro](https://github.com/ParseeX/ygopro) 作为历史来源保留。
+开发组织：[SRDS Labs（神人科技）](https://github.com/srds-labs)，专注于游戏王相关软件及工具。
+
+独立仓库：[srds-labs/YGOSidera](https://github.com/srds-labs/YGOSidera)，默认分支 `main`。本仓库完整保留上游及既有开发提交历史；原 [xyk-one/ygopro](https://github.com/xyk-one/ygopro) 作为历史来源保留。
 
 ## 当前进度
 
@@ -42,7 +44,7 @@ A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 需要 Git、PowerShell、CMake 3.24+、Visual Studio 2022 的 C++ x64 工具链，以及 **Qt 6.8.3 MSVC 2022 64-bit**（Quick、QuickControls2、Sql、Network；测试还需要 Test、QuickTest）。Python 3 用于原有录像工具测试。
 
 ```powershell
-git clone --recurse-submodules https://github.com/ParseeX/YGOSidera.git
+git clone --recurse-submodules https://github.com/srds-labs/YGOSidera.git
 cd YGOSidera
 ./tools/windows/prepare-dependencies.ps1
 ./client-qt/build.ps1 -QtPath C:/Qt/6.8.3/msvc2022_64 -Deploy
@@ -84,3 +86,7 @@ Windows 配置使用 `SRDS/YGOSidera`，本地数据位于 `%LOCALAPPDATA%/SRDS/
 感谢 [Fluorohydride/ygopro](https://github.com/Fluorohydride/ygopro)、[ygopro-core](https://github.com/Fluorohydride/ygopro-core)、[ygopro-scripts](https://github.com/Fluorohydride/ygopro-scripts)、MyCard 社区，以及 Qt、Lua、libevent、SQLite、miniaudio、LZMA 和字体项目的作者与贡献者。
 
 YGO Sidera 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关系。Yu-Gi-Oh! 及相关商标、卡片图片和其他内容的权利属于各自权利人；源码许可证不授予这些素材的使用或再分发权利。
+
+## 继续开发
+
+新工作区接手请先阅读[开发交接文档](docs/DEVELOPMENT_HANDOFF.md)，其中记录了迁移状态、构建验证边界和本地资源注意事项。

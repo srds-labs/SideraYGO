@@ -1,0 +1,125 @@
+# YGO Sidera 开发交接
+
+更新日期：2026-12-10（Asia/Tokyo）。本文面向新工作区及新的 Codex 项目，记录实际状态，不代表所有卡片和线上环境已验收。
+
+## 1. 仓库与身份
+
+- 正式仓库：https://github.com/srds-labs/YGOSidera ，Public，默认分支 `main`，不属于 GitHub Fork 网络。
+- 开发组织：SRDS Labs（神人科技），GitHub `srds-labs`；维护者个人账号由 `ParseeX` 更名为 `xyk-one`。
+- 产品：YGO Sidera / Sidera；开发者品牌：SRDS。
+- 程序：`YGOSidera.exe`、`SideraEngine.exe`；CMake 项目 `YGOSidera`；自研命名空间 `sidera`；QML `Sidera.Client`。
+- 原仓库：https://github.com/xyk-one/ygopro ，原开发分支 `codex/qt-quick-client` 保留在 `4ebb7989`。
+- 上游：https://github.com/Fluorohydride/ygopro 。上游 `ygo` 命名空间、协议、版权说明保留，不应全局替换 YGOPRO。
+
+先独立创建仓库，再使用 GitHub Transfer ownership 转移到组织。转移前后 repository ID 均为 `1490654233`，提交与原 Actions 运行记录保留，没有删除重建、历史重写、Squash 或强制推送。未创建正式 Release。
+
+当前工作区仍在 `D:/github/ygopro`，目录名不是产品标识。不要因为旧目录名再做一次迁移。
+
+```text
+origin    https://github.com/srds-labs/YGOSidera.git
+legacy    https://github.com/xyk-one/ygopro.git
+upstream  https://github.com/Fluorohydride/ygopro.git
+main      tracks origin/main
+```
+
+阶段提交：
+
+| 提交 | 工作 |
+| --- | --- |
+| `888ade34` | 保存迁移前资源、子模块版本和已有开发工具 |
+| `74c947be` | 产品、程序、QML、命名空间及用户配置迁移 |
+| `7998a85e` | 产品 README、许可证索引与历史文档 |
+| `28043a14` | 根构建入口、固定依赖准备和 Sidera CI |
+| 后续提交 | 组织地址、离屏部署插件、本文及最终验证记录；以 `git log` 为准 |
+
+## 2. 本地备份与安全边界
+
+迁移前备份：`D:/github/_backups/YGOSidera-migration-20261210-103007/`。
+
+包含主仓库与两个子模块的 Git bundle、工作区/索引补丁、原 Git 配置、分支/Remote/状态清单、未跟踪开发文件与校验清单。bundle 已验证。原仓库和原分支未删除。
+
+原工作区中的 `.codex-attachments/`、下载压缩包、`setup.bat`、Python 缓存等仍留在本地；它们不是本次待提交代码，不要用 `git add .`、`git clean` 或强制重置清理。旧 `build/qt-client-*` 运行包保留，新的运行包在 `build/sidera-portable/`，未替换 MyCard 安装目录。
+
+新项目建议重新克隆，不要复制含凭据的用户目录。备份中的 Git 配置仅用于本地恢复，勿公开上传。若回退某阶段，应使用普通 revert 并重新构建，不改写历史。所有权回退需另行明确授权。
+
+## 3. 项目结构与实际依赖
+
+- `client-qt/src/`：账号、卡库、卡组、协议、状态、选择、播放及引擎进程管理。
+- `client-qt/qml/`：对局、首页卡盒/投影、卡组编辑、练习和登录等界面。本次只改产品标题，没有改布局和动画参数。
+- `client-qt/engine/`：独立引擎进程；复用 `gframe/netserver.cpp`、`single_duel.cpp`、`deck_manager.cpp`、`replay.cpp` 和 LZMA。
+- `gframe/`：保留上游，不能因新品牌删除。默认产品不编译旧 GUI，也不依赖 Irrlicht。
+- `ocgcore/`、`script/`：上游子模块。URL 仍为 Fluorohydride 的真实上游，组织迁移无需改写。
+- `client-qt/tests/`：6 组 Qt/QML 测试；`tests/`：原有 C++ 数据/卡组和 Python 录像测试。
+- `tools/replay_log/`、`tools/replay_native/`：录像分析及 native bridge；`tools/windows/`：可重复依赖准备和许可证部署。
+- 根 `CMakeLists.txt` 是 Sidera 默认构建入口；`cmake/`、`premake5.lua` 是原版历史入口。
+- `.github/workflows/build.yml`：Windows Sidera CI；`legacy-build.yml`：原版构建，仅手动触发，不用于 Sidera 验收。
+
+固定版本：ocgcore `a82cf030165cb3b2f0428ca9fc76e6d108845e73`；script `66232744a40518620b921940292e4e6998753acc`；Lua 5.4.8；libevent 2.1.12-stable；SQLite 3.50.1 头文件；miniaudio `b04047d31e5e6184be728264c2e058772a6b963f` 的 split 源码；Qt 6.8.3 MSVC 2022 x64。
+
+旧 `mercury233/miniaudio` 下载地址已失效。准备脚本从 `mackron/miniaudio` 获取同一个提交，保留 COM 补丁。新下载的 C/H 文件与原本使用的文件逐字节一致，并未升级音频实现。
+
+## 4. 新工作区构建
+
+```powershell
+git clone --recurse-submodules https://github.com/srds-labs/YGOSidera.git
+cd YGOSidera
+./tools/windows/prepare-dependencies.ps1
+./client-qt/build.ps1 -QtPath C:/Qt/6.8.3/msvc2022_64 -DataRoot D:/Games/MyCard/ygopro -Deploy
+```
+
+需要 Visual Studio 2022 C++ x64、CMake 3.24+、PowerShell、Git。Qt 需要 Quick、QuickControls2、Sql、Network；测试需要 Test 和 QuickTest。CI 使用 Python/aqtinstall 3.3.0 安装同版 SDK。
+
+输出：`build/sidera-main/Release/`；部署：`build/sidera-portable/`。客户端按同目录寻找 `SideraEngine.exe`。资源路径需包括卡库、对应脚本以及卡组；练习首页测试还需要至少一个主卡组非空的 `deck/*.ydk`，不能只给空源码目录。
+
+依赖准备脚本对下载包校验 SHA256；不覆盖已有依赖目录。发现不完整目录会停止，避免损坏本地修改。新工作区已验证全新子模块初始化及固定依赖获取。
+
+## 5. 测试与证据
+
+```powershell
+$env:PATH="C:/Qt/6.8.3/msvc2022_64/bin;"+$env:PATH
+$env:QT_QPA_PLATFORM="offscreen"
+$env:QT_QUICK_BACKEND="software"
+$env:YGO_ENGINE_TEST_DATA="D:/Games/MyCard/ygopro"
+ctest --test-dir build/sidera-main -C Release --output-on-failure
+python -B -m unittest discover -s tests -p '*_test.py'
+python -B tests/replay_hand_visibility_test.py
+```
+
+最后一项需要 `g++`；原有 `tests/card_data_compat_test.cpp` 与 `tests/deck_share_test.cpp` 也已用 g++ 编译执行通过。不要把 Python unittest discovery 的 25 项当成执行了所有独立 C++/集成脚本。
+
+本机最终结果：
+
+| 验证 | 实际结果 |
+| --- | --- |
+| Release 根目录完整构建 | 成功，客户端与引擎均使用新文件名和 Windows 元数据 |
+| Qt 模型 | 22 通过 |
+| MyCard 模拟服务 | 10 通过，1 个线上认证检查未启用 |
+| 网络 | 70 通过，2 个旧版可见客户端/房间夹具未启用 |
+| 主界面 QML | 154 通过，2 个线上头像/分数检查未启用 |
+| 练习首页 QML | 10 通过 |
+| 引擎 | 14 通过，未指定外部录像的项目跳过；随后单独补跑原版录像通过 |
+| 部署包引擎集成 | 15 通过、0 跳过，含真实本机对局、练习录像、旧版录像重建 |
+| Python 单元测试 | 25 通过 |
+| 原版录像分析 | 124 个响应、241 批消息；原版解析边界、完整确定性事件流及损坏响应检查通过 |
+| 部署包启动 | 清除 SDK 搜索路径后，窗口 smoke 与首页首帧检查通过，读取 14949 张隔离卡库记录 |
+| 部署引擎进程 | READY 握手、TCP 连接、stdin 关闭后退出通过 |
+| 用户配置 | 迁移测试通过；实际旧/新加密文件一致，旧文件仍在，不输出或解密凭据内容 |
+
+本地证据在 `build/sidera-final-build-test-deploy.log`、`build/sidera-main/client-qt/*test-results.txt`、`build/sidera-packaged-engine-results.txt`、`build/sidera-replay-analysis-integration.log`、部署目录的 `smoke-test.log` / `home-smoke-test.log`。原始完整部署脚本第一次在缺少 offscreen 插件时失败；补齐相同版本的 `qoffscreen.dll` 后独立运行包验收通过，修复已写入脚本。
+
+测试使用独立的 `build/sidera-test-data/`，没有修改玩家真实卡组。早先以源码根目录测试时，因没有卡组导致练习测试连带失败；改用非空隔离卡组后全部通过，不是通过修改业务行为绕过断言。
+
+录像分析器有意拒绝越过内容根目录的脚本 junction 和 ZIP 覆盖包。其集成测试应使用展开且脚本实际位于目录内部的内容包。本次额外准备 `build/sidera-analysis-data/` 通过验证，没有放宽这些限制。
+
+GitHub Actions 转移前运行 `48450626784` 成功且已随仓库保留；转移后以组织仓库最新 `main` 的 Actions 结果为准。CI 没有玩家资源，因此资源依赖和线上测试明确跳过；本机真实引擎验证补足了这部分。CI 仅上传测试诊断，不发布正式 Release。
+
+## 6. 兼容与后续注意事项
+
+- 网络默认版本 `0x1362`；MyCard 接口路径、YDK/YRP、内部缓存魔数及旧资源目录语义没有改名。
+- 配置主体为 `SRDS/YGOSidera`；本地数据 `%LOCALAPPDATA%/SRDS/YGOSidera/`。首次迁移复制旧当前卡组和 DPAPI 密文，成功后设置标记，避免退出登录后又导入旧账号。不会迁移或删除旧缓存。
+- UI 自动化不等于真实线上登录/匹配、所有录像兼容或硬件声画验收。本次没有发送账号密码或进入真实竞技匹配，也未进行人工听音、GPU 帧率验收。
+- 构建仍有 Qt/MSVC 头文件的不可达代码警告；没有因此降低编译检查或修改决斗逻辑。
+- 不要根据迁移前 `docs/history/` 或 `ANIMATION_AUDIT.md` 中的旧命令更新运行包；它们是历史证据。
+- 保留 GPL 和上游署名。Qt 及其插件、字体、音频等遵循各自许可证，见 `THIRD_PARTY_NOTICES.md`。MyCard 图标/默认头像的独立再分发授权、完整公开二进制所需对应源码与插件许可清单仍待逐项核实。此时不发布正式 Release。
+- 新品牌不代表 KONAMI 授权，也不授予卡图、文字、音频再分发权利。私有资源、录像、账号数据不可提交到 Public 仓库。
+- 下步优先：在新工作区复现构建；核实公开发布素材及 Qt 包的合规清单；再单独规划产品功能。不要把迁移任务扩展为无关 UI 或引擎重构。
