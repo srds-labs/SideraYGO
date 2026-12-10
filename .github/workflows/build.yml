@@ -29,9 +29,9 @@ jobs:
         run: |
           python -m pip install aqtinstall==3.3.0
           python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O build/qt-sdk
-      - name: Build and test
+      - name: Build, test and validate local package
         shell: pwsh
-        run: ./client-qt/build.ps1 -QtPath ./build/qt-sdk/6.8.3/msvc2022_64
+        run: ./client-qt/build.ps1 -QtPath ./build/qt-sdk/6.8.3/msvc2022_64 -Deploy
       - name: Python replay regressions
         shell: pwsh
         run: python -B -m unittest discover -s tests -p '*_test.py'
@@ -43,4 +43,5 @@ jobs:
           path: |
             build/sidera-main/Testing/Temporary/*.log
             build/sidera-main/client-qt/*test-results.txt
+            build/sidera-portable/deployment-smoke.log
           if-no-files-found: ignore
