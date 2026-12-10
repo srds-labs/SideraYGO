@@ -39,7 +39,7 @@ QString transportError(QNetworkReply::NetworkError error) {
 
 MyCardService::MyCardService(DuelSession& session,QObject* parent,const QUrl& endpoint,const QString& sessionFile):QObject(parent),sessionFile_(sessionFile),session_(session),endpoint_(endpoint) {
     // 测试与诊断程序不访问正式账号文件；只有正式客户端使用默认路径。
-    if(sessionFile_.isEmpty() && QCoreApplication::applicationName()=="YGOSidera" && endpoint_==QUrl("https://sapi.moecube.com:444/"))
+    if(sessionFile_.isEmpty() && QCoreApplication::applicationName()=="SideraYGO" && endpoint_==QUrl("https://sapi.moecube.com:444/"))
         sessionFile_=QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)).filePath("mycard-session.bin");
     restoreSession();
     connect(&session_,&DuelSession::changed,this,[this]{
@@ -72,7 +72,7 @@ bool MyCardService::saveSession() const {
 #ifdef Q_OS_WIN
     auto bytes=QJsonDocument(QJsonObject{{"version",1},{"endpoint",endpoint_.toString()},{"username",username_},{"token",token_}}).toJson(QJsonDocument::Compact);
     DATA_BLOB input{DWORD(bytes.size()),reinterpret_cast<BYTE*>(bytes.data())},output{};
-    const bool encrypted=CryptProtectData(&input,L"YGOSidera MyCard",nullptr,nullptr,nullptr,CRYPTPROTECT_UI_FORBIDDEN,&output);
+    const bool encrypted=CryptProtectData(&input,L"SideraYGO MyCard",nullptr,nullptr,nullptr,CRYPTPROTECT_UI_FORBIDDEN,&output);
     SecureZeroMemory(bytes.data(),size_t(bytes.size()));
     if(!encrypted)return false;
     bool saved=false;

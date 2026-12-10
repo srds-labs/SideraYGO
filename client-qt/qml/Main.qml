@@ -12,7 +12,7 @@ ApplicationWindow {
     minimumWidth: 1100
     minimumHeight: 760
     visible: true
-    title: "YGO Sidera"
+    title: "Sidera YGO"
     color: Theme.canvas
     font.family: "Microsoft YaHei UI"
     font.pixelSize: 13

@@ -8,7 +8,7 @@
 #include <QDebug>
 namespace sidera {
 bool migrateLegacyProfile(QSettings& previous,QSettings& current,const QString& previousDirectory,const QString& currentDirectory) {
-    if(current.value("migration/ygoproQuickV1",false).toBool())return true;
+    if(current.value("migration/sideraYgoV1",false).toBool())return true;
     const auto source=QDir(previousDirectory).filePath("mycard-session.bin");
     const auto destination=QDir(currentDirectory).filePath("mycard-session.bin");
     if(QFile::exists(source) && !QFile::exists(destination)) {
@@ -18,16 +18,26 @@ bool migrateLegacyProfile(QSettings& previous,QSettings& current,const QString& 
         if(!output.open(QIODevice::WriteOnly) || output.write(encrypted)!=encrypted.size() || !output.commit())return false;
     }
     if(!current.contains("home/deck") && previous.contains("home/deck"))current.setValue("home/deck",previous.value("home/deck"));
-    current.setValue("migration/ygoproQuickV1",true);current.sync();
+    current.setValue("migration/sideraYgoV1",true);current.sync();
     return current.status()==QSettings::NoError;
 }
+bool migratePreviousProfiles(QSettings& original,QSettings& intermediate,QSettings& current,
+                             const QString& originalDirectory,const QString& intermediateDirectory,const QString& currentDirectory) {
+    // 中间版本存在迁移标记但没有登录文件，表示用户可能已退出；不能回落到更老的账号。
+    const bool hasIntermediate=intermediate.contains("migration/ygoproQuickV1")
+        || intermediate.contains("home/deck")
+        || QFile::exists(QDir(intermediateDirectory).filePath("mycard-session.bin"));
+    return migrateLegacyProfile(hasIntermediate?intermediate:original,current,
+                                hasIntermediate?intermediateDirectory:originalDirectory,currentDirectory);
+}
 void initializeIdentity() {
-    QCoreApplication::setApplicationName("YGOSidera");
+    QCoreApplication::setApplicationName("SideraYGO");
     QCoreApplication::setApplicationVersion("0.1.0");
     QCoreApplication::setOrganizationName("SRDS");
-    QSettings previous("YGOPro","YGOProQuick"),current;
-    const auto legacy=QDir(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)).filePath("YGOPro/YGOProQuick");
-    if(!migrateLegacyProfile(previous,current,legacy,QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)))
+    QSettings original("YGOPro","YGOProQuick"),intermediate("SRDS","YGOSidera"),current;
+    const QDir local(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));
+    if(!migratePreviousProfiles(original,intermediate,current,local.filePath("YGOPro/YGOProQuick"),
+                               local.filePath("SRDS/YGOSidera"),QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation)))
         qWarning("Sidera: legacy profile migration deferred; original data preserved");
 }
 }

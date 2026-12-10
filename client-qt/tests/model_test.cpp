@@ -44,9 +44,37 @@ private slots:
         QVERIFY(migrateLegacyProfile(previous,current,dir.filePath("old"),dir.filePath("new")));
         QVERIFY(!QFile::exists(saved.fileName()));QCOMPARE(current.value("home/deck").toString(),QString("new.ydk"));
         // 已有新账号文件时首次迁移也不能覆盖。
-        current.remove("migration/ygoproQuickV1");QVERIFY(saved.open(QIODevice::WriteOnly));saved.write("new-account");saved.close();
+        current.remove("migration/sideraYgoV1");QVERIFY(saved.open(QIODevice::WriteOnly));saved.write("new-account");saved.close();
         QVERIFY(migrateLegacyProfile(previous,current,dir.filePath("old"),dir.filePath("new")));
         QVERIFY(saved.open(QIODevice::ReadOnly));QCOMPARE(saved.readAll(),QByteArray("new-account"));
+    }
+    void consecutiveBrandMigrationKeepsNewestAccountAndLogout() {
+        QTemporaryDir dir;
+        QSettings original(dir.filePath("original.ini"),QSettings::IniFormat),intermediate(dir.filePath("intermediate.ini"),QSettings::IniFormat);
+        const auto originalDir=dir.filePath("original"),intermediateDir=dir.filePath("intermediate");
+        QDir().mkpath(originalDir);QDir().mkpath(intermediateDir);
+        original.setValue("home/deck","original.ydk");
+        QFile old(QDir(originalDir).filePath("mycard-session.bin"));QVERIFY(old.open(QIODevice::WriteOnly));old.write("original-cipher");old.close();
+        // 没有使用过中间版本时，直接从最早版本继承。
+        QSettings direct(dir.filePath("direct.ini"),QSettings::IniFormat);
+        QVERIFY(migratePreviousProfiles(original,intermediate,direct,originalDir,intermediateDir,dir.filePath("direct")));
+        QCOMPARE(direct.value("home/deck").toString(),QString("original.ydk"));
+        QFile directFile(dir.filePath("direct/mycard-session.bin"));QVERIFY(directFile.open(QIODevice::ReadOnly));QCOMPARE(directFile.readAll(),QByteArray("original-cipher"));directFile.close();
+        intermediate.setValue("home/deck","intermediate.ydk");intermediate.setValue("migration/ygoproQuickV1",true);
+        QFile middle(QDir(intermediateDir).filePath("mycard-session.bin"));QVERIFY(middle.open(QIODevice::WriteOnly));middle.write("intermediate-cipher");middle.close();
+        QSettings current(dir.filePath("current.ini"),QSettings::IniFormat);
+        QVERIFY(migratePreviousProfiles(original,intermediate,current,originalDir,intermediateDir,dir.filePath("current")));
+        QCOMPARE(current.value("home/deck").toString(),QString("intermediate.ydk"));
+        QFile newest(dir.filePath("current/mycard-session.bin"));QVERIFY(newest.open(QIODevice::ReadOnly));QCOMPARE(newest.readAll(),QByteArray("intermediate-cipher"));newest.close();
+        // 在最终品牌退出后不重新导入仍存在的中间账号。
+        QVERIFY(newest.remove());QVERIFY(migratePreviousProfiles(original,intermediate,current,originalDir,intermediateDir,dir.filePath("current")));
+        QVERIFY(!QFile::exists(newest.fileName()));
+        // 中间版本已经退出，即使旧版本仍有密文，也不能把旧账号复活。
+        QVERIFY(middle.remove());intermediate.remove("home/deck");
+        QSettings loggedOut(dir.filePath("logout.ini"),QSettings::IniFormat);
+        QVERIFY(migratePreviousProfiles(original,intermediate,loggedOut,originalDir,intermediateDir,dir.filePath("logout")));
+        QVERIFY(!QFile::exists(dir.filePath("logout/mycard-session.bin")));QVERIFY(!loggedOut.contains("home/deck"));
+        QVERIFY(QFile::exists(old.fileName()));
     }
     void deckBoxColorFollowsSummoningAndMainDeckTies() {
         // 测试编号本身用作卡片类型，隔离卡库和图片加载。

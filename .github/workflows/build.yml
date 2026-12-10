@@ -1,4 +1,4 @@
-name: YGO Sidera
+name: Sidera YGO
 on:
   push:
     branches: [main]
@@ -39,9 +39,9 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: YGOSidera-Windows-x64-test-results
+          name: SideraYGO-Windows-x64-test-results
           path: |
             build/sidera-main/Testing/Temporary/*.log
             build/sidera-main/client-qt/*test-results.txt
-            build/sidera-portable/deployment-smoke.log
+            build/sideraygo-portable/deployment-smoke.log
           if-no-files-found: ignore

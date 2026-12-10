@@ -26,10 +26,10 @@ int main(int argc, char* argv[]) {
     });
     QGuiApplication app(argc, argv);
     sidera::initializeIdentity();
-    QGuiApplication::setApplicationDisplayName("YGO Sidera");
+    QGuiApplication::setApplicationDisplayName("Sidera YGO");
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;
-    parser.setApplicationDescription(QStringLiteral("YGO Sidera — SRDS"));
+    parser.setApplicationDescription(QStringLiteral("Sidera YGO — SRDS"));
     parser.addOptions({{"help", QStringLiteral("显示帮助")},
                        {"data-root", QStringLiteral("包含 cards.cdb 的 YGOPro 资源目录"), "directory"},
                        {{"h", "host"}, QStringLiteral("服务器地址"), "host", "mygo.superpre.pro"},
@@ -163,7 +163,7 @@ int main(int argc, char* argv[]) {
                     const auto capture = window->grabWindow();
                     captureOk = !capture.isNull() && capture.save(parser.value("capture"));
                 }
-                qInfo("YGO Sidera smoke test: %s; cards=%d", (ok && !qmlWarning && captureOk) ? "PASS" : "FAIL", controller.cardCount());
+                qInfo("Sidera YGO smoke test: %s; cards=%d", (ok && !qmlWarning && captureOk) ? "PASS" : "FAIL", controller.cardCount());
                 app.exit(ok && !qmlWarning && captureOk ? 0 : 2);
             });
         });

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(YGOSidera VERSION 0.1.0 LANGUAGES C CXX)
+project(SideraYGO VERSION 0.1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -24,11 +24,11 @@ if(WIN32)
 endif()
 target_include_directories(sidera_client_model PUBLIC src)
 
-qt_add_executable(YGOSidera src/main.cpp src/duel_audio.cpp src/duel_audio.h)
-target_include_directories(YGOSidera PRIVATE ../miniaudio)
+qt_add_executable(SideraYGO src/main.cpp src/duel_audio.cpp src/duel_audio.h)
+target_include_directories(SideraYGO PRIVATE ../miniaudio)
 add_library(sidera_client_audio STATIC ../miniaudio/miniaudio.c)
-target_link_libraries(YGOSidera PRIVATE sidera_client_audio sidera_client_model Qt6::Quick Qt6::QuickControls2)
-qt_add_qml_module(YGOSidera
+target_link_libraries(SideraYGO PRIVATE sidera_client_audio sidera_client_model Qt6::Quick Qt6::QuickControls2)
+qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0
     QML_FILES qml/Main.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
@@ -36,12 +36,12 @@ qt_add_qml_module(YGOSidera
     qml/Theme.js qml/UiButton.qml qml/HomeActionButton.qml qml/DeckProjection.qml qml/DeckCaseButton.qml qml/DeckBoxPicker.qml qml/ChatPanel.qml qml/ChatMessage.qml qml/MetricBadge.qml qml/CardGeometry.js qml/CardPile.qml qml/AnimatedDialog.qml qml/FieldGrid.qml qml/CardActivity.qml qml/SelectionOutline.qml qml/HandGesture.qml qml/AccountAvatar.qml qml/AccountRating.qml qml/DeckEditorDialog.qml
     RESOURCES qml/art/rps-scissors.svg qml/art/rps-rock.svg qml/art/rps-paper.svg
     qml/art/mycard-icon.png qml/art/default-avatar.jpg qml/art/Oxanium.ttf qml/art/Oxanium-LICENSE.txt)
-set_target_properties(YGOSidera PROPERTIES WIN32_EXECUTABLE TRUE)
+set_target_properties(SideraYGO PROPERTIES WIN32_EXECUTABLE TRUE)
 if(WIN32)
-    set(SIDERA_BINARY_NAME "YGOSidera")
-    set(SIDERA_FILE_DESCRIPTION "YGO Sidera")
+    set(SIDERA_BINARY_NAME "SideraYGO")
+    set(SIDERA_FILE_DESCRIPTION "Sidera YGO")
     configure_file(windows/version.rc.in client-version.rc @ONLY)
-    target_sources(YGOSidera PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/client-version.rc")
+    target_sources(SideraYGO PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/client-version.rc")
 endif()
 
 include(CTest)
@@ -66,7 +66,7 @@ if(BUILD_TESTING)
     set_tests_properties(sidera_client_practice_ui PROPERTIES TIMEOUT 180 ENVIRONMENT "QML_DISABLE_DISK_CACHE=1")
 endif()
 add_subdirectory(engine)
-add_dependencies(YGOSidera SideraEngine)
+add_dependencies(SideraYGO SideraEngine)
 if(BUILD_TESTING)
     qt_add_executable(sidera_client_engine_tests tests/engine_test.cpp ../gframe/replay.cpp)
     target_compile_definitions(sidera_client_engine_tests PRIVATE YGOPRO_HEADLESS NOMINMAX)

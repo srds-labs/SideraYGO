@@ -1,12 +1,12 @@
-# YGO Sidera
+# Sidera YGO
 
 A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 
-**YGO Sidera**（简称 **Sidera**）是 SRDS 开发的现代化开源游戏王客户端。Sidera 源自拉丁语，意为群星。项目采用 Qt Quick 界面和独立决斗引擎进程，在保留 YGOPRO 协议、资源格式与开源贡献的基础上，发展独立的产品与开发路线。
+**Sidera YGO**（简称 **Sidera**）是 SRDS 开发的现代化开源游戏王客户端。Sidera 源自拉丁语，意为群星。项目采用 Qt Quick 界面和独立决斗引擎进程，在保留 YGOPRO 协议、资源格式与开源贡献的基础上，发展独立的产品与开发路线。
 
 开发组织：[SRDS Labs（神人科技）](https://github.com/srds-labs)，专注于游戏王相关软件及工具。
 
-独立仓库：[srds-labs/YGOSidera](https://github.com/srds-labs/YGOSidera)，默认分支 `main`。本仓库完整保留上游及既有开发提交历史；原 [xyk-one/ygopro](https://github.com/xyk-one/ygopro) 作为历史来源保留。
+独立仓库：[srds-labs/SideraYGO](https://github.com/srds-labs/SideraYGO)，默认分支 `main`。本仓库完整保留上游及既有开发提交历史；原 [xyk-one/ygopro](https://github.com/xyk-one/ygopro) 作为历史来源保留。
 
 ## 当前进度
 
@@ -29,7 +29,7 @@ A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 | `client-qt/src/` | 自研 C++ 模型、协议客户端、资源、账号和播放控制，命名空间 `sidera` |
 | `client-qt/qml/` | Qt Quick 界面，模块 `Sidera.Client` |
 | `client-qt/engine/` | `SideraEngine.exe`：独立本机房间、练习、录像引擎 |
-| `YGOSidera.exe` | 产品入口，启动并管理引擎子进程 |
+| `SideraYGO.exe` | 产品入口，启动并管理引擎子进程 |
 | `ocgcore/`、`script/` | 固定版本的上游 Git 子模块 |
 | `gframe/` | 保留的上游实现；引擎仍使用服务器、卡组与录像代码，原版 GUI 不进入 Sidera 构建 |
 | `client-qt/tests/`、`tests/` | Qt/QML 与原有数据、录像回归测试 |
@@ -44,18 +44,18 @@ A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 需要 Git、PowerShell、CMake 3.24+、Visual Studio 2022 的 C++ x64 工具链，以及 **Qt 6.8.3 MSVC 2022 64-bit**（Quick、QuickControls2、Sql、Network；测试还需要 Test、QuickTest）。Python 3 用于原有录像工具测试。
 
 ```powershell
-git clone --recurse-submodules https://github.com/srds-labs/YGOSidera.git
-cd YGOSidera
+git clone --recurse-submodules https://github.com/srds-labs/SideraYGO.git
+cd SideraYGO
 ./tools/windows/prepare-dependencies.ps1
 ./client-qt/build.ps1 -QtPath C:/Qt/6.8.3/msvc2022_64 -Deploy
 ```
 
-依赖脚本只准备当前引擎所需的固定版本源码，校验下载摘要；已有目录不会被覆盖。构建入口位于仓库根目录，输出在 `build/sidera-main/Release/`；部署输出为 `build/sidera-portable/`。两个可执行文件必须放在同一目录。
+依赖脚本只准备当前引擎所需的固定版本源码，校验下载摘要；已有目录不会被覆盖。构建入口位于仓库根目录，输出在 `build/sidera-main/Release/`；部署输出为 `build/sideraygo-portable/`。两个可执行文件必须放在同一目录。
 
 游戏资源不包含在程序包中。将 `--data-root` 指向自己已有的合法资源目录（含 `cards.cdb`，以及相配套的 `script/`、`pics/` 等）：
 
 ```powershell
-./build/sidera-portable/YGOSidera.exe --data-root D:/Games/MyCard/ygopro
+./build/sideraygo-portable/SideraYGO.exe --data-root D:/Games/MyCard/ygopro
 ```
 
 也可手动构建：
@@ -77,7 +77,7 @@ python -B -m unittest discover -s tests -p "*_test.py"
 
 保留 YGOPRO 网络协议、MyCard 服务端接口、YDK/YRP 文件格式及资源目录语义。默认协议版本为 `0x1362`，可通过 `--protocol-version` 指定；品牌改名不会自动改变网络协议。
 
-Windows 配置使用 `SRDS/YGOSidera`，本地数据位于 `%LOCALAPPDATA%/SRDS/YGOSidera/`。首次启动会复制旧 `YGOPro/YGOProQuick` 的当前卡组设置和加密登录状态，不删除原数据、不覆盖新配置。登录状态仍由 Windows DPAPI 保护；无需迁移旧缓存，Qt 会在新应用目录生成缓存。引擎使用 `SideraEngine-*` 临时工作目录。日志通过标准错误输出及构建/测试日志提供，不收集或记录密码。
+Windows 配置使用 `SRDS/SideraYGO`，本地数据位于 `%LOCALAPPDATA%/SRDS/SideraYGO/`。首次启动优先复制中间版本 `SRDS/YGOSidera` 的当前卡组设置和加密登录状态；没有中间配置时，再读取最早的 `YGOPro/YGOProQuick`，不删除原数据、不覆盖新配置，也不会从旧版本恢复已经退出登录的账号。登录状态仍由 Windows DPAPI 保护；无需迁移旧缓存，Qt 会在新应用目录生成缓存。引擎使用 `SideraEngine-*` 临时工作目录。日志通过标准错误输出及构建/测试日志提供，不收集或记录密码。
 
 ## 开源许可证与致谢
 
@@ -85,7 +85,7 @@ Windows 配置使用 `SRDS/YGOSidera`，本地数据位于 `%LOCALAPPDATA%/SRDS/
 
 感谢 [Fluorohydride/ygopro](https://github.com/Fluorohydride/ygopro)、[ygopro-core](https://github.com/Fluorohydride/ygopro-core)、[ygopro-scripts](https://github.com/Fluorohydride/ygopro-scripts)、MyCard 社区，以及 Qt、Lua、libevent、SQLite、miniaudio、LZMA 和字体项目的作者与贡献者。
 
-YGO Sidera 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关系。Yu-Gi-Oh! 及相关商标、卡片图片和其他内容的权利属于各自权利人；源码许可证不授予这些素材的使用或再分发权利。
+Sidera YGO 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关系。Yu-Gi-Oh! 及相关商标、卡片图片和其他内容的权利属于各自权利人；源码许可证不授予这些素材的使用或再分发权利。
 
 ## 继续开发
 

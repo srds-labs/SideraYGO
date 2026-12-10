@@ -29,12 +29,12 @@ try {
     & ctest --test-dir $buildPath -C $Configuration --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端测试失败；详情见 build/sidera-main/Testing/Temporary/LastTest.log 和 ui-test-results.txt' }
     if ($Deploy) {
-        if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/sidera-portable' }
+        if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/sideraygo-portable' }
         $deployPath = [System.IO.Path]::GetFullPath($DeployPath)
         New-Item -ItemType Directory -Path $deployPath -Force | Out-Null
-        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/YGOSidera.exe") -Destination $deployPath
+        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraYGO.exe") -Destination $deployPath
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraEngine.exe") -Destination $deployPath
-        & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'YGOSidera.exe')
+        & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'SideraYGO.exe')
         if ($LASTEXITCODE -ne 0) { throw 'Qt 运行库部署失败' }
         # windeployqt 默认只带 Windows 显示插件；离屏验收使用同版本插件。
         $offscreenName = if ($Configuration -eq 'Debug') { 'qoffscreend.dll' } else { 'qoffscreen.dll' }
@@ -51,7 +51,7 @@ try {
         Get-ChildItem -LiteralPath $crtPath -Filter '*.dll' | Copy-Item -Destination $deployPath
         # 用独立进程和干净的 DLL/插件搜索环境检查完整运行包，防止 SDK 掩盖漏打包。
         $probe = [System.Diagnostics.ProcessStartInfo]::new()
-        $probe.FileName = Join-Path $deployPath 'YGOSidera.exe'
+        $probe.FileName = Join-Path $deployPath 'SideraYGO.exe'
         $probe.WorkingDirectory = $deployPath
         $probe.UseShellExecute = $false
         $probe.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
@@ -75,7 +75,7 @@ try {
         $probeOutput | Set-Content -LiteralPath (Join-Path $deployPath 'deployment-smoke.log') -Encoding utf8
         if ($process.ExitCode -ne 0) { throw "独立运行包启动失败：$probeOutput" }
         Write-Output $probeOutput
-        Write-Output "可运行程序：$deployPath/YGOSidera.exe"
+        Write-Output "可运行程序：$deployPath/SideraYGO.exe"
     }
 } finally {
     $env:PATH = $originalPath

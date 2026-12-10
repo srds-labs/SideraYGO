@@ -27,7 +27,7 @@ target_link_libraries(SideraEngine PRIVATE sidera_engine_core sidera_engine_lzma
 set_target_properties(SideraEngine PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 if(WIN32)
     set(SIDERA_BINARY_NAME "SideraEngine")
-    set(SIDERA_FILE_DESCRIPTION "YGO Sidera Duel Engine")
+    set(SIDERA_FILE_DESCRIPTION "Sidera YGO Duel Engine")
     configure_file(../windows/version.rc.in engine-version.rc @ONLY)
     target_sources(SideraEngine PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/engine-version.rc")
 endif()

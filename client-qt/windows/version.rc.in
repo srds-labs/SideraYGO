@@ -16,7 +16,7 @@ BEGIN
    VALUE "FileVersion", "@PROJECT_VERSION@\0"
    VALUE "InternalName", "@SIDERA_BINARY_NAME@\0"
    VALUE "OriginalFilename", "@SIDERA_BINARY_NAME@.exe\0"
-   VALUE "ProductName", "YGO Sidera\0"
+   VALUE "ProductName", "Sidera YGO\0"
    VALUE "ProductVersion", "@PROJECT_VERSION@\0"
    VALUE "LegalCopyright", "SRDS and upstream contributors. See LICENSE and THIRD_PARTY_NOTICES.md.\0"
   END
