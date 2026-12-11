@@ -47,13 +47,14 @@ ApplicationWindow {
         }
     }
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
-    readonly property int detailWidth: Math.round(Math.max(280, width * 0.255))
     readonly property int sidePanelWidth: Math.round(Math.max(210, width * 276 / 1440))
-    // 卡图同尺寸，窄侧栏每行至少五张。回放时额外预留进度条和播放按钮的高度。
+    // 左栏随五张卡收放，包含两侧留白和卡间距。宽而矮的窗口把多余宽度留给场地。
+    readonly property int sideSpacing: 2 * 7 + 5 * 3
     readonly property real sideCardHeight: Math.max(32, Math.min(
-        (sidePanelWidth - 29) / 5 * 254 / 177,
+        (sidePanelWidth - sideSpacing) / 5 * 254 / 177,
         (duelBody.height - (session.replayMode ? 480 : 380)) / 5.6,
-        duelStage.sceneScale * 96))
+        duelStage.heightScale * 96))
+    readonly property int detailWidth: Math.min(sidePanelWidth, Math.ceil(5 * sideCardHeight * 177 / 254 + sideSpacing))
 
     component SideZone: ZonePanel {
         Layout.fillWidth: true
@@ -143,7 +144,8 @@ ApplicationWindow {
                     readonly property real scaleHeight: Math.max(sceneHeight,
                         720 * Math.cos(28 * Math.PI / 180) / 1.07 + 116
                         + 116 / (1 + 2 * 0.07 / 0.93 * (1 - 10 / 720)) - 45)
-                    readonly property real sceneScale: Math.min((width - 12) / 1000, (height - 12 - handTopSpace) / scaleHeight)
+                    readonly property real heightScale: (height - 12 - handTopSpace) / scaleHeight
+                    readonly property real sceneScale: Math.min((width - 12) / 1000, heightScale)
                     // 以低对比的石墨色托住卡图，避免风景图片干扰场面阅读。
                     color: Theme.stageMiddle
                     gradient: Gradient {

@@ -78,7 +78,7 @@ Rectangle {
                 textFormat: TextEdit.PlainText
                 wrapMode: TextEdit.Wrap
                 color: Theme.secondary
-                font.pixelSize: 14
+                font.pixelSize: panel.inSidebar ? 16 : 14
                 padding: 0
                 rightPadding: 6
                 background: null
