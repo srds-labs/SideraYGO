@@ -1088,16 +1088,38 @@ Item {
                 tryCompare(dialog,"visible",false)
             }
         }
+        function verifyFieldCenter(surface) {
+            const center = item("duelPlane").mapToItem(ui.contentItem, 500, 360)
+            const actual = surface.mapToItem(ui.contentItem, surface.width / 2, surface.height / 2)
+            verify(Math.abs(actual.x - center.x) < 1, "水平对齐中央格")
+            verify(Math.abs(actual.y - center.y) < 1, "垂直对齐中央格")
+        }
+        function test_duelBannerFollowsField() {
+            const animation = item("duelAnimations"), banner = item("duelBanner")
+            try {
+                animation.play({kind:"banner", text:"第 3 回合", duration:5000})
+                tryCompare(banner, "opacity", 1)
+                tryCompare(banner, "slide", 0)
+                for(const size of test_layout_data()) {
+                    ui.width = size.w
+                    ui.height = size.h
+                    wait(100)
+                    verifyFieldCenter(banner)
+                    if(captureDirectory && size.tag === "standard")
+                        grabImage(ui.contentItem).save(captureDirectory + "/field-turn.png")
+                }
+            } finally {
+                animation.clear()
+            }
+        }
         function test_largeCardCenteredOnField() {
-            const animation=item("duelAnimations"),field=item("duelField")
+            const animation=item("duelAnimations")
             for(const size of [[1100,760],[1440,940],[2560,1440]]) {
                 ui.width=size[0];ui.height=size[1];wait(100)
                 for(const style of ["activate","special"]) {
                     animation.play({kind:"showCard",style:style,card:{code:89631139,known:true},duration:1000})
                     const show=animation.flights[0]
-                    const middle=findChild(field,"duelPlane").mapToItem(animation,500,360)
-                    verify(Math.abs(show.x+show.width/2-middle.x)<1)
-                    verify(Math.abs(show.y+show.height/2-middle.y)<1)
+                    verifyFieldCenter(show)
                     compare(show.scale,1);compare(show.opacity,1);compare(show.clip,false)
                     animation.clear()
                 }
@@ -1500,6 +1522,11 @@ Item {
             controls.surrenderEnabled=true
             try {
                 mouseClick(flag);tryCompare(dialog,"opened",true)
+                verifyFieldCenter(dialog.background)
+                ui.width = 1920
+                ui.height = 800
+                wait(100)
+                verifyFieldCenter(dialog.background)
                 compare(client.session.chainMode,savedMode,"白旗不能修改时点模式")
                 mouseClick(findChild(dialog.contentItem,"cancelSurrenderButton"))
                 tryCompare(dialog,"visible",false)
@@ -2152,6 +2179,7 @@ Item {
             mouseClick(findChild(menu.contentItem,"searchButton"))
             const dialog = item("cardSearchDialog")
             tryCompare(dialog, "opened", true)
+            verify(dialog.y >= 0 && dialog.y + dialog.height <= ui.height, "最小窗口下高弹窗不能越界")
             const input = item("cardSearchInput")
             input.text = "89631139"
             compare(dialog.matches.length, 1)
@@ -2415,6 +2443,7 @@ Item {
             tryVerify(()=>client.scene.ownExtra.every(c=>c.code===89631139))
             const ownExtra=item("duelInteraction").extraDeck,opponentExtra=item("opponentExtraPanel")
             mouseClick(item("pile-0-64"));tryCompare(ownExtra,"opened",true)
+            verifyFieldCenter(ownExtra.background)
             compare(ownExtra.cards.length,15)
             tryCompare(opponentExtra,"cards",[client.scene.opponentExtra[0]])
             verify(client.scene.opponentExtra[1].known && client.scene.opponentExtra[1].faceDown)
@@ -2433,6 +2462,7 @@ Item {
             tryVerify(()=>client.session.request.message===15)
             wait(100)
             tryCompare(item("duelInteraction").gallery,"opened",true)
+            verifyFieldCenter(item("duelInteraction").gallery.background)
             mouseClick(findChild(item("duelInteraction").gallery.contentItem,"galleryCard-0"))
             tryVerify(()=>client.session.request.serial===undefined)
             testDriver.showIdleCommand()
@@ -2449,6 +2479,7 @@ Item {
             client.session.chainMode=mode
             mouseClick(findChild(room.contentItem,"leaveRoomButton"))
             const leave=findChild(room,"leaveRoomConfirm");tryCompare(leave,"opened",true)
+            verifyFieldCenter(leave.background)
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/leave-room.png")
             mouseClick(leave.contentItem,10,10,Qt.RightButton)
             tryCompare(leave,"visible",false);verify(client.session.active)
@@ -2531,11 +2562,15 @@ Item {
             // 状态刷新会重建卡片委托，检查当前实例对应的新控件。
             tryVerify(()=>{const card=findChild(ui.contentItem,"card-"+sourceId);return card && card.effectActive===false})
             const question=item("chainQuestion")
+            tryCompare(question,"opened",true)
+            verifyFieldCenter(question.background)
+            if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/field-chain.png")
             mouseClick(findChild(question.contentItem,"chainNo"))
             tryVerify(()=>{const card=findChild(ui.contentItem,"card-"+availableId);return card && !card.activatable})
             testDriver.sendFixtureMessage("0d0000000000")
             tryVerify(()=>client.session.request.message===13)
             tryCompare(item("responseDialog"),"opened",true)
+            verifyFieldCenter(item("responseDialog").background)
             mouseClick(item("duelStage"),40,220,Qt.RightButton)
             tryVerify(()=>client.session.request.serial===undefined)
             testDriver.sendFixtureMessage("8e00020100000002010040")

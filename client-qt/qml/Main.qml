@@ -75,6 +75,10 @@ ApplicationWindow {
     Item {
     id: workspace
     anchors.fill: parent
+    // 动画层和操作层铺满工作区，共用场地中央格的投影坐标。
+    readonly property point fieldCenter: duelField.presentationCenterFor(workspace)
+    readonly property point dialogCenter: window.preparingPractice || deckEditorDialog.visible
+        ? Qt.point(width / 2, height / 2) : fieldCenter
     ColumnLayout {
         anchors.fill: parent
         // 从投影展开时保留背景，进入编辑后整页替换，避免操作穿透到对局。
@@ -565,7 +569,7 @@ ApplicationWindow {
     DuelAnimations {
         id: duelAnimations; objectName: "duelAnimations"
         anchors.fill: parent; z: 50
-        presentationCenter: duelField.presentationCenterFor(duelAnimations)
+        presentationCenter: workspace.fieldCenter
         onPracticeCollected:client.engine.stopPractice()
         onTransitionBusyChanged:window.session.setAnimationBusy(transitionBusy)
         locate: location => location.location === 2
@@ -586,11 +590,11 @@ ApplicationWindow {
             function onReplayReset() {duelAnimations.clear()}
         }
     }
-    MyCardDialog {id:mycardDialog;anchors.centerIn:parent;avatarLookupEnabled:window.avatarLookupEnabled}
-    ConnectionDialog { id: connectionDialog; anchors.centerIn: parent; onEditDeckRequested: {connectionDialog.close();deckEditorDialog.open()} }
+    MyCardDialog {id:mycardDialog;presentationCenter:workspace.dialogCenter;avatarLookupEnabled:window.avatarLookupEnabled}
+    ConnectionDialog { id: connectionDialog; presentationCenter: workspace.dialogCenter; onEditDeckRequested: {connectionDialog.close();deckEditorDialog.open()} }
     AnimatedDialog {
         id: duelLogDialog; objectName: "duelLogDialog"
-        anchors.centerIn: parent; title: "对局记录"
+        presentationCenter: workspace.dialogCenter; title: "对局记录"
         width: Math.min(620, window.width - 64); height: Math.min(480, window.height - 80)
         modal: true; rightClickEnabled: true; onRightClicked: close()
         ColumnLayout {
@@ -623,13 +627,13 @@ ApplicationWindow {
         }
         onOpened: duelLogList.positionViewAtEnd()
     }
-    ReplayLibrary { id: replayLibrary }
+    ReplayLibrary { id: replayLibrary; presentationCenter: workspace.dialogCenter }
     Connections {
         target: client
         function onLibraryWarning(message) { libraryWarningText.text=message; libraryWarning.open() }
     }
     AnimatedDialog {
-        id: libraryWarning; anchors.centerIn: parent; modal: true; width: 450; title: "未能保存本地副本"
+        id: libraryWarning; presentationCenter: workspace.dialogCenter; modal: true; width: 450; title: "未能保存本地副本"
         standardButtons: Dialog.Ok
         Label { id: libraryWarningText; textFormat: Text.PlainText; color: Theme.text; wrapMode: Text.Wrap }
     }
@@ -651,7 +655,7 @@ ApplicationWindow {
     }
 
     AnimatedDialog {
-        id: exitDialog; objectName: "exitDialog"; anchors.centerIn: parent; z: 3000
+        id: exitDialog; objectName: "exitDialog"; presentationCenter: workspace.dialogCenter; z: 3000
         title: "退出游戏？"; width: 430; modal: true; closePolicy: Popup.NoAutoClose
         rightClickEnabled: true; onRightClicked: close()
         ColumnLayout {
@@ -685,7 +689,7 @@ ApplicationWindow {
         onAccepted: client.deckEditor.saveDraft(selectedFile)
     }
     AnimatedDialog {
-        id:replayDialog;anchors.centerIn:parent;title:"保存录像";width:570;height:400;modal:true
+        id:replayDialog;presentationCenter:workspace.dialogCenter;title:"保存录像";width:570;height:400;modal:true
         property var selectedReplayId:0
         ColumnLayout {
             anchors.fill:parent
@@ -707,7 +711,7 @@ ApplicationWindow {
         onAccepted:window.session.saveReplayById(replayDialog.selectedReplayId,selectedFile)
     }
     AnimatedDialog {
-        id: surrenderDialog; objectName: "surrenderDialog"; anchors.centerIn: parent; width: 320; title: "确认投降？"
+        id: surrenderDialog; objectName: "surrenderDialog"; presentationCenter: workspace.dialogCenter; width: 320; title: "确认投降？"
         modal: true; closePolicy: Popup.NoAutoClose; rightClickEnabled: true; onRightClicked: close()
         ColumnLayout {
             width: parent.width
@@ -720,6 +724,7 @@ ApplicationWindow {
     }
     DuelInteraction {
         id: duelInteraction; objectName: "duelInteraction"; anchors.fill: parent; z: 100
+        presentationCenter: workspace.fieldCenter
         ownExtraCards: window.scene.ownExtra || []
         handCardHeight: ownHand.heightFor(ownHand.cards.length)
     }
@@ -730,7 +735,7 @@ ApplicationWindow {
     }
     ResponseDialog {
         autoOpen: !duelInteraction.handlesRequest
-        id: responseDialog; anchors.centerIn: parent
+        id: responseDialog; presentationCenter: workspace.fieldCenter
     }
     FolderDialog {
         id: folderDialog
@@ -742,7 +747,7 @@ ApplicationWindow {
         objectName: "cardSearchDialog"
         closePolicy: Popup.CloseOnPressOutside
         title: "查找卡片"
-        anchors.centerIn: parent
+        presentationCenter: workspace.dialogCenter
         width: Math.min(720, window.width - 80)
         height: Math.min(600, window.height - 80)
         modal: true
@@ -782,7 +787,7 @@ ApplicationWindow {
         id: duelResult
         objectName: "duelResultDialog"
         closePolicy: Popup.CloseOnPressOutside
-        anchors.centerIn: parent
+        presentationCenter: workspace.fieldCenter
         title: window.session.info.winner === 2 ? "平局" : window.session.observer
             ? ((window.session.info.winner === 0 ? window.session.info.ownName : window.session.info.opponentName) || "获胜方") + " 获胜"
             : window.session.info.winner === 0 ? "我方胜利" : "对方胜利"

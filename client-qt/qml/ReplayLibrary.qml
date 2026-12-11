@@ -7,7 +7,6 @@ import "Theme.js" as Theme
 AnimatedDialog {
     id: library
     objectName: "replayLibrary"
-    anchors.centerIn: parent
     width: Math.min(670, parent.width - 48)
     height: Math.min(570, parent.height - 64)
     title: "本地录像"

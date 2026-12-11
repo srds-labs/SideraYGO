@@ -137,11 +137,15 @@ AnimatedDialog {
         }
     }
     AnimatedDialog {
-        id:kickConfirm;anchors.centerIn:parent;width:320;modal:true;title:"移出这位玩家？"
+        id:kickConfirm;width:320;modal:true;title:"移出这位玩家？"
+        parent: dialog.parent
+        presentationCenter: dialog.presentationCenter
         RowLayout {UiButton {text:"取消";onClicked:kickConfirm.close()} UiButton {text:"移出房间";onClicked:{dialog.session.kickPlayer(dialog.kickSeat);kickConfirm.close()}}}
     }
     AnimatedDialog {
-        id:leaveConfirm;objectName:"leaveRoomConfirm";anchors.centerIn:parent;width:360;modal:true;title:"离开当前对战？"
+        id:leaveConfirm;objectName:"leaveRoomConfirm";width:360;modal:true;title:"离开当前对战？"
+        parent: dialog.parent
+        presentationCenter: dialog.presentationCenter
         closePolicy:Popup.NoAutoClose;rightClickEnabled:true;onRightClicked:close()
         ColumnLayout {
             anchors.fill:parent

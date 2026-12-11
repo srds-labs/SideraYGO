@@ -456,11 +456,11 @@ Item {
     }
     Label {
         id: banner
+        objectName: "duelBanner"
         property int duration: 500
         property real slide: 0
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.horizontalCenterOffset: slide
-        y: parent.height * 0.36
+        x: animationSurface.presentationCenter.x - width / 2 + slide
+        y: animationSurface.presentationCenter.y - height / 2
         opacity: 0; padding: 12
         font.pixelSize: 26; color: Theme.text
         background: Rectangle { color: Theme.badge; radius: 6; border.color: Theme.own }

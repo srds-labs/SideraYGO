@@ -4,6 +4,11 @@ import QtQuick.Controls
 
 Dialog {
     id: dialog
+    // 中心点使用弹窗父项坐标。大窗口放不下时只沿越界的轴平移。
+    property point presentationCenter: parent ? Qt.point(parent.width / 2, parent.height / 2) : Qt.point(0, 0)
+    x: presentationCenter.x - width / 2
+    y: presentationCenter.y - height / 2
+    margins: 8
     padding: 16
     topPadding: 12
     background: Rectangle { color: Theme.panelRaised; radius: 12; border.color: Theme.border; border.width: 1 }

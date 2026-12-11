@@ -41,7 +41,6 @@ AnimatedDialog {
     readonly property int waveMargin: Math.ceil(tileWidth * 12 / 80)
     readonly property int cellWidth: Math.ceil(tileWidth) + 2 * waveMargin
     readonly property int rowStep: Math.ceil(tileHeight) + 2 * waveMargin + 22
-    anchors.centerIn: parent
     width: leftPadding + rightPadding + columns * cellWidth
     height: Math.min(parent.height - 32, header.implicitHeight + topPadding + bottomPadding + rows * rowStep + headings)
     modal: true

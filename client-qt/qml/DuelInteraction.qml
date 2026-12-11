@@ -6,6 +6,7 @@ import QtQuick.Layouts
 // 展示层只保存服务器选项索引；卡名、位置与视觉排列不能替代响应索引。
 Item {
     id: interaction
+    property point presentationCenter: Qt.point(width / 2, height / 2)
     property var session: client.session
     property var ownExtraCards: []
     required property real handCardHeight
@@ -217,6 +218,7 @@ Item {
     ExtraDeckDialog {
         id: extraDeckDialog
         parent: interaction
+        presentationCenter: interaction.presentationCenter
         cards: interaction.ownExtraCards
         tileHeight: interaction.handCardHeight
         choices: interaction.actionRequest || interaction.cardRequest
@@ -249,7 +251,7 @@ Item {
         property int requestSerial: -1
         property string questionText: ""
         parent: interaction
-        anchors.centerIn: parent
+        presentationCenter: interaction.presentationCenter
         width: Math.min(440, interaction.width - 24)
         title: "连锁确认"
         onOpened: client.playUiSound("question")
@@ -317,7 +319,7 @@ Item {
         id: cardGallery
         objectName: "cardChoiceGallery"
         parent: interaction
-        anchors.centerIn: parent
+        presentationCenter: interaction.presentationCenter
         width: Math.min(760, interaction.width - 24)
         height: Math.min(470, interaction.height - 24)
         title: interaction.actionRequest ? "选择要操作的卡片" : (interaction.request.title || "选择卡片")
