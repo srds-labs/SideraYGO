@@ -1,0 +1,30 @@
+version = 1
+name = "SideraYGO"
+
+[setup]
+script = 'pwsh -NoProfile -File ./tools/windows/dev.ps1 -Action Setup'
+
+[[actions]]
+name = "准备环境"
+icon = "run"
+command = 'pwsh -NoProfile -File ./tools/windows/dev.ps1 -Action Setup'
+
+[[actions]]
+name = "构建并测试"
+icon = "run"
+command = 'pwsh -NoProfile -File ./tools/windows/dev.ps1 -Action Build'
+
+[[actions]]
+name = "运行测试"
+icon = "run"
+command = 'pwsh -NoProfile -File ./tools/windows/dev.ps1 -Action Test'
+
+[[actions]]
+name = "生成运行包"
+icon = "run"
+command = 'pwsh -NoProfile -File ./tools/windows/dev.ps1 -Action Package'
+
+[[actions]]
+name = "Run"
+icon = "run"
+command = 'pwsh -NoProfile -File ./tools/windows/dev.ps1 -Action Run'

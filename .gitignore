@@ -24,6 +24,7 @@
 /irrKlang.dll
 
 /.vscode/
+/.codex/local.psd1
 /bin/
 /build
 /obj/

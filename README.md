@@ -89,4 +89,33 @@ Sidera YGO 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关�
 
 ## 继续开发
 
-新工作区接手请先阅读[开发交接文档](docs/DEVELOPMENT_HANDOFF.md)，其中记录了迁移状态、构建验证边界和本地资源注意事项。
+从 [AGENTS.md](AGENTS.md) 的按需索引开始：环境配置阅读本页构建与日常命令章节，界面/启动问题阅读[后台调试指南](docs/debugging.md)，引擎/协议/录像改动阅读[兼容性指南](docs/engine-compatibility.md)。涉及旧工作区恢复、品牌或配置迁移、历史验收与公开发行时，再读取[开发交接](docs/DEVELOPMENT_HANDOFF.md)和[迁移验收](docs/MIGRATION_VALIDATION.md)的对应章节；普通改动无需全文重读历史文档。
+
+### Codex 项目与日常命令
+
+仓库的 [AGENTS.md](AGENTS.md) 记录开发约定，[Actions 配置](.codex/environments/environment.toml) 提供准备环境、构建并测试、运行测试、生成运行包和 Run。这些按钮统一调用 `tools/windows/dev.ps1`，需要 PowerShell 7（`pwsh`）；完整补充回归还需要 PATH 中的 `g++`。
+
+先在本机创建 `.codex/local.psd1`（已被 Git 忽略），填写实际路径：
+
+```powershell
+@{
+    QtPath = 'C:/Qt/6.8.3/msvc2022_64'
+    DataSource = 'D:/Games/isolated-ygo-data'
+    # 可选：与卡库、脚本匹配的本地录像，不提交到 Git。
+    # Replay = 'D:/Replays/example.yrp'
+}
+```
+
+`DataSource` 应包含 `cards.cdb` 和展开的 `script/`，可包含 `lflist.conf`、`strings.conf`。Setup 首次复制这些资源到 `build/dev-data/`，生成 40 张青眼白龙的测试卡组；不会复制账号或玩家卡组，也不会更新已有测试目录。真实卡库/脚本需自行保持匹配，不要将资源包中的扩展覆盖机制误当成已展开资源。Qt 也可用进程环境变量 `SIDERA_QT_PATH` 或命令行 `-QtPath` 指定。
+
+```powershell
+./tools/windows/dev.ps1 -Action Setup
+./tools/windows/dev.ps1 -Action Build
+./tools/windows/dev.ps1 -Action Test
+./tools/windows/dev.ps1 -Action Package
+./tools/windows/dev.ps1 -Action Run
+```
+
+Build 包含 Release 构建、CTest、Python 单元测试、录像手牌可见性及两个独立 C++ 回归；Test 只测试当前已有构建。Package 另外生成并验证独立运行包。Run 打开上次打包的可见程序，使用正常用户配置与独立测试资源，不自动构建；供用户主动使用，代理调用前需获明确许可。修改源码后需重新 Package。`-DataRoot` 可显式指定另一份独立测试资源，`-Replay` 可指定录像；未提供录像会明确跳过该外部样本用例。
+
+每个 worktree 有独立的 build 目录；本地配置不随 Git 复制，需要在新工作树中配置后再次 Setup。可复用只读 Qt SDK，不要复制旧 CMake 缓存，也不要共享可写测试卡组。自动测试默认离屏、软件渲染；实际窗口、硬件声画和真实服务验收属于独立范围，代理不得因此自行操作桌面。

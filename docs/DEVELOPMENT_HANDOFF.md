@@ -15,7 +15,7 @@
 
 两代旧配置目录与 `build/sidera-portable/` 中的旧名称部署包均保留；最终程序包使用 `build/sideraygo-portable/`，不要启动混淆。最终更名前另有 `build/sidera-before-final-name.bundle` 作为额外历史备份。
 
-当前工作区仍在 `D:/github/ygopro`，目录名不是产品标识。不要因为旧目录名再做一次迁移。
+品牌迁移时的工作区位于 `D:/github/ygopro`，目录名不是产品标识。2026-12-11 已另行克隆独立 Codex 工作区 `D:/github/srds-lab/SideraYGO`；旧工作区保留，不要因为旧目录名再次迁移产品。
 
 ```text
 origin    https://github.com/srds-labs/SideraYGO.git
@@ -128,3 +128,27 @@ GitHub Actions 转移前运行 `48450626784` 成功且已随仓库保留；最�
 - 保留 GPL 和上游署名。Qt 及其插件、字体、音频等遵循各自许可证，见 `THIRD_PARTY_NOTICES.md`。MyCard 图标/默认头像的独立再分发授权、完整公开二进制所需对应源码与插件许可清单仍待逐项核实。此时不发布正式 Release。
 - 新品牌不代表 KONAMI 授权，也不授予卡图、文字、音频再分发权利。私有资源、录像、账号数据不可提交到 Public 仓库。
 - 下步优先：在新工作区复现构建；核实公开发布素材及 Qt 包的合规清单；再单独规划产品功能。不要把迁移任务扩展为无关 UI 或引擎重构。
+
+## 7. 独立 Codex 工作区复现（2026-12-11）
+
+`D:/github/srds-lab/SideraYGO` 已从 `b781a702` 克隆并初始化两个固定子模块。使用本机 VS 2022、CMake 4.1.0、Python 3.12.7，复用旧工作区内 Qt 6.8.3 MSVC 2022 x64；SDK 路径仅保存在忽略的 `.codex/local.psd1`。独立测试资源位于新工作区 `build/dev-data/`，没有修改旧源码、玩家卡组或 MyCard 安装目录。
+
+- 初次 Release 构建及新 `dev.ps1 -Action Package` 均通过。6 组 Qt 测试共 282 项通过、5 项明确跳过：MyCard 真实认证 1 项、旧客户端/房间夹具 2 项、线上头像/分数 2 项。
+- Python 25 项、录像手牌可见性回归、卡库兼容和卡组分享的独立 C++ 回归通过。补充 C++ 测试采用与已有录像回归一致的静态 MinGW 运行库，避免当前 PATH 中动态运行库冲突。
+- 历史录像样本通过 124 个响应、241 批消息、原版消息边界、完整确定性事件流及损坏响应检查。额外的分析桥接构建和 `tests/replay_log_integration.py` 已执行；它们不包含在日常 Actions 的默认测试中。
+- `build/sideraygo-portable/` 独立启动检查通过，读取 14949 张卡；检查进程的 PATH 不含 Qt SDK。Run 对应命令已实际打开运行包窗口并正常关闭。
+- 默认图形后端下人工检查了真实窗口：首页、切换测试卡组、卡图显示、独立引擎练习和五张起手牌正常。测试客户端及引擎均已退出；没有发起真实登录或匹配，没有进行音频听感、GPU 性能或全硬件验收。
+- Setup 首次创建及重复执行已验证；自动生成的 40 张青眼白龙卡组通过额外 10 项练习界面测试。原用户卡组选择已恢复，注册表导出与备份逐字节一致，加密账号文件未变。
+- `AGENTS.md`、README、`tools/windows/dev.ps1` 和 `.codex/environments/environment.toml` 为日常入口；PowerShell 语法、Actions TOML 解析和 Git 差异检查通过。已验证 Actions 对应脚本，未操作 Codex 桌面按钮本身。
+
+本机日志：`build/initial-build-test.log`、`build/package-action.log`、`build/replay-integration.log`、`build/setup-practice-test-results.txt` 和运行包内 `deployment-smoke.log`。配置备份位于忽略的 `build/profile-backup/`，不可提交。
+
+仍存在上游/Qt 编译警告以及 windeployqt 的可选翻译、DX 编译器、VCINSTALLDIR 提示；现有打包脚本已显式复制 CRT。启动与测试通过不代表已消除这些提示或完成正式发布验收。后续可优先处理发布合规清单或明确的产品任务，无需重复品牌迁移。
+
+### 阶段收尾复核（2026-12-11）
+
+用户已确认开发环境、Actions 与文档阶段完成。提交前重新运行 `dev.ps1 -Action Build`：Release 构建、6 组 CTest（282 项通过、5 项跳过）、Python 25 项、录像手牌可见性及两个独立 C++ 回归均通过，日志为 `build/stage-close-build.log`。跳过范围与上文一致，不代表真实服务验收通过。
+
+当前 Release 的客户端及引擎 SHA-256 均与本阶段已通过独立启动检查的运行包一致；收尾未重复启动正式客户端，也未操作桌面。PowerShell 语法、Actions TOML 与命令映射、文档链接及 Git 差异检查通过。清理了已退出验证进程的 PID 文件和空 Run 日志；本地配置、独立资源、测试日志和恢复备份保留在忽略路径中。
+
+根 `AGENTS.md` 仅保留常用约束，并按任务指向 [后台调试](debugging.md) 与 [引擎兼容性](engine-compatibility.md)。全局偏好和基础设施资料留在用户的 Codex 目录，不进入项目仓库。此次推送 `main` 将触发现有 Windows CI，仅上传测试诊断，不发布正式 Release；远程 CI 结果以对应提交的运行记录为准。
