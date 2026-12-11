@@ -1,4 +1,5 @@
 import "Theme.js" as Theme
+import "CardGeometry.js" as Geometry
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -10,20 +11,21 @@ Rectangle {
     property var cards: []
     property real cardHeight: 100
     readonly property real cardWidth: cardHeight * 177 / 254
-    readonly property int columns: Math.max(1, Math.floor((width - cardGap) / (cardWidth + cardGap)))
-    readonly property real distributedGap: Math.max(0, (width - columns * cardWidth) / (columns + 1))
+    readonly property int columns: compact ? Geometry.sideColumns : Math.max(1, Math.floor((width - cardGap) / (cardWidth + cardGap)))
+    readonly property real distributedGap: compact ? Math.max(0, (width - Geometry.sideRowSpan * cardWidth) / 2)
+        : Math.max(0, (width - columns * cardWidth) / (columns + 1))
     readonly property real cardStep: columns > 1 ? (cardsView.width - cardWidth) / (columns - 1) : 0
     property int visibleRows: 0
     property bool compact: false
-    // 先用完可用高度，再逐行压叠。每行至少露出六成，超过容量仍可滚动。
-    readonly property real minimumStep: cardHeight * 0.60
+    // 放得下时整行展示，卡多时下排最多压住上排的三分之一。
+    readonly property real minimumStep: cardHeight * 2 / 3
     readonly property real headerHeight: compact ? 30 : 41
     property bool dimFaceDown: false
     readonly property real cardGap: 2
-    readonly property real horizontalPadding: 7
+    readonly property real horizontalPadding: Geometry.sidePadding
     readonly property real verticalPadding: 5
     implicitHeight: visibleRows <= 0 ? 200 : compact
-        ? Math.ceil(headerHeight + 10 + cardHeight + (visibleRows - 1) * cardHeight * 0.65)
+        ? Math.ceil(headerHeight + 10 + cardHeight + (visibleRows - 1) * cardHeight * Geometry.sideStep)
         : 54 + visibleRows * (cardHeight + cardGap)
     property var interaction: null
     property var movingInstances: []
@@ -63,7 +65,7 @@ Rectangle {
             Layout.rightMargin: panel.distributedGap - panel.horizontalPadding
             Layout.topMargin: panel.compact ? 5 : 8
             clip: true
-            // 列数由最小间距决定，剩余空间均分到卡片之间和左右两侧。
+            // 网格负责换行，实际卡面按 cardStep 错开放置。
             cellWidth: width / panel.columns
             readonly property int rows: Math.ceil(count / panel.columns)
             cellHeight: !panel.compact || rows <= 1 ? panel.cardHeight + panel.cardGap
@@ -80,7 +82,7 @@ Rectangle {
                 width: panel.cardWidth
                 height: panel.cardHeight
                 z: index + 1
-                // GridView 的等宽格子负责换行，卡面补齐间距，使首尾两张贴齐内容区。
+                // 后一张压住前一张，绘制和点击都遵循同一顺序。
                 transform: Translate { x: (index % panel.columns) * (panel.cardStep - cardsView.cellWidth) }
                 compact: true
                 chosen: !!panel.interaction && panel.interaction.chosen(modelData.instance)

@@ -3,6 +3,12 @@
 // 手牌正常展开时的卡间距，额外卡组弹窗也沿用这个值。
 var handGap = 8
 
+// 侧栏按实卡叠放，六张共占四张半的宽度，最后一张完整露出。
+var sideColumns = 6
+var sideStep = 0.70
+var sideRowSpan = 1 + (sideColumns - 1) * sideStep
+var sidePadding = 7
+
 // 用户实测带卡套尺寸：65 × 93 mm，40 张共厚 30 mm。
 function sleeveAspectRatio() { return 65 / 93 }
 function stackDepth(count, cardHeight) {

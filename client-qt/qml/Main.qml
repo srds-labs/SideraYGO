@@ -47,14 +47,13 @@ ApplicationWindow {
         }
     }
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
-    readonly property int sidePanelWidth: Math.round(Math.max(210, width * 276 / 1440))
-    // 左栏随五张卡收放，包含两侧留白和卡间距。宽而矮的窗口把多余宽度留给场地。
-    readonly property int sideSpacing: 2 * 7 + 5 * 3
+    // 沿用侧栏卡图的尺寸，按叠放后的实际宽度收窄两侧，录像控制保留最小宽度。
     readonly property real sideCardHeight: Math.max(32, Math.min(
-        (sidePanelWidth - sideSpacing) / 5 * 254 / 177,
+        Math.max(40, width * 0.034) * 254 / 177,
         (duelBody.height - (session.replayMode ? 480 : 380)) / 5.6,
         duelStage.heightScale * 96))
-    readonly property int detailWidth: Math.min(sidePanelWidth, Math.ceil(5 * sideCardHeight * 177 / 254 + sideSpacing))
+    readonly property int sidePanelWidth: Math.max(session.replayMode ? 210 : 196,
+        Math.ceil(sideCardHeight * 177 / 254 * Geometry.sideRowSpan + 2 * Geometry.sidePadding))
 
     component SideZone: ZonePanel {
         Layout.fillWidth: true
@@ -104,8 +103,8 @@ ApplicationWindow {
             id: duelBody
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
             ColumnLayout {
-                Layout.minimumWidth: window.detailWidth
-                Layout.maximumWidth: window.detailWidth
+                Layout.minimumWidth: window.sidePanelWidth
+                Layout.maximumWidth: window.sidePanelWidth
                 Layout.fillHeight: true; spacing: 6
                 CardInformationPanel {
                     objectName: "cardInformationPanel"
