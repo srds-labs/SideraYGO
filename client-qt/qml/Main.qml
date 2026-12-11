@@ -46,17 +46,19 @@ ApplicationWindow {
             exitDialog.open()
         }
     }
-    readonly property real informationHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
-    // 侧栏共用卡图尺寸，至少容纳五张；高度为八行卡片和操作区预留空间。
-    readonly property real sideCardHeight: Math.max(36, Math.min(
-        (Math.max(210, width * 276 / 1440) - 29) / 5 * 254 / 177,
-        (duelBody.height - 458) / 8))
-    readonly property real sidePanelWidth: Math.max(Math.max(210, width * 276 / 1440),
-        5 * (Math.ceil(sideCardHeight * 177 / 254) + 3) + 14)
+    readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
+    readonly property int detailWidth: Math.round(Math.max(280, width * 0.255))
+    readonly property int sidePanelWidth: Math.round(Math.max(210, width * 276 / 1440))
+    // 卡图同尺寸，窄侧栏每行至少五张。回放时额外预留进度条和播放按钮的高度。
+    readonly property real sideCardHeight: Math.max(32, Math.min(
+        (sidePanelWidth - 29) / 5 * 254 / 177,
+        (duelBody.height - (session.replayMode ? 480 : 380)) / 5.6,
+        duelStage.sceneScale * 96))
 
     component SideZone: ZonePanel {
         Layout.fillWidth: true
         Layout.preferredHeight: implicitHeight; Layout.minimumHeight: implicitHeight; Layout.maximumHeight: implicitHeight
+        compact: true
         cardHeight: window.sideCardHeight
         movingInstances: duelAnimations.movingInstances
         interaction: duelInteraction
@@ -70,9 +72,13 @@ ApplicationWindow {
     component OperationButton: ActionButton { leftPadding: 8; rightPadding: 8 }
 
     Item {
+    id: workspace
     anchors.fill: parent
     ColumnLayout {
         anchors.fill: parent
+        // 从投影展开时保留背景，进入编辑后整页替换，避免操作穿透到对局。
+        enabled: deckEditorDialog.parent !== workspace || !deckEditorDialog.visible
+        visible: enabled || deckEditorDialog.reveal < 1
         anchors.margins: 12
         spacing: 10
 
@@ -84,7 +90,7 @@ ApplicationWindow {
             Label {
                 id: errorLabel
                 anchors.fill: parent; anchors.margins: 6
-                text: client.error + "\n请通过左下角“资源目录”选择包含 cards.cdb 的 YGOPro 文件夹。"
+                text: client.error + "\n请通过右上角“菜单”中的“资源目录”选择包含 cards.cdb 的 YGOPro 文件夹。"
                 wrapMode: Text.Wrap; color: "#f5d4c1"
             }
         }
@@ -93,143 +99,26 @@ ApplicationWindow {
             id: duelBody
             Layout.fillWidth: true; Layout.fillHeight: true; spacing: 10
             ColumnLayout {
-                Layout.preferredWidth: window.sidePanelWidth
-                Layout.minimumWidth: window.sidePanelWidth; Layout.maximumWidth: window.sidePanelWidth
+                Layout.minimumWidth: window.detailWidth
+                Layout.maximumWidth: window.detailWidth
                 Layout.fillHeight: true; spacing: 6
+                CardInformationPanel {
+                    objectName: "cardInformationPanel"
+                    Layout.fillWidth: true; Layout.fillHeight: true
+                    Layout.minimumHeight: 0
+                    inSidebar: true
+                    card: window.preparingPractice && !client.detail.name
+                        ? (client.deckEditor.sections[0].cards[0] || ({})) : client.detail
+                }
                 SideZone {
-                    objectName: "opponentGravePanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
+                    objectName: "opponentGravePanel"
                     title: "对方墓地"; visibleRows: 3
                     cards: window.scene.opponentGrave || []
                 }
                 SideZone {
-                    objectName: "opponentBanishedPanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
+                    objectName: "opponentBanishedPanel"
                     title: "对方除外"; visibleRows: 2
                     cards: window.scene.opponentBanished || []
-                }
-                SideZone {
-                    objectName: "ownExtraPanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
-                    title: "我方额外"; visibleRows: 3
-                    dimFaceDown: true
-                    cards: window.scene.ownExtra || []
-                }
-                Rectangle {
-                    visible: deckEditorDialog.visible && !deckEditorDialog.editor.siding
-                    Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:300
-                    color:Theme.panel;radius:8;border.color:Theme.border
-                    Item {id:editorLibraryHost;anchors.fill:parent;anchors.margins:10}
-                }
-                Rectangle {
-                    objectName: "operationPanel"
-                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 240
-                    color: Theme.panelRaised; radius: 8; border.color: Theme.border
-                    ColumnLayout {
-                        objectName: "duelInformationPanel"
-                        anchors.fill: parent; anchors.margins: 8
-                        spacing: 3
-                        ColumnLayout {
-                            visible:window.session.replayMode;Layout.fillWidth:true;spacing:4
-                            Label {text:"录像回放";color:Theme.own;font.bold:true}
-                            RowLayout {
-                                Layout.fillWidth:true;spacing:4
-                                UiButton {objectName:"replayPlay";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:window.session.replayPlaying?"暂停":"播放";onClicked:window.session.playReplay(!window.session.replayPlaying)}
-                                UiButton {objectName:"replayPrevious";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"上一步";enabled:window.session.replayPosition>1;onClicked:window.session.seekReplay(window.session.replayPosition-1)}
-                                UiButton {objectName:"replayNext";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"下一步";enabled:window.session.replayPosition<window.session.replayLength;onClicked:{window.session.playReplay(false);window.session.stepReplay()}}
-                            }
-                            Slider {Layout.fillWidth:true;Layout.preferredHeight:22;from:1;to:Math.max(1,window.session.replayLength);stepSize:1;value:window.session.replayPosition;onMoved:window.session.seekReplay(Math.round(value))}
-                            RowLayout {
-                                Layout.fillWidth:true;spacing:4
-                                ComboBox {Layout.preferredWidth:66;Layout.preferredHeight:32;font.pixelSize:12;model:["0.5×","1×","2×","4×"];currentIndex:1;onActivated:window.session.replaySpeed=[0.5,1,2,4][currentIndex]}
-                                UiButton {objectName:"replaySwap";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"切换视角";onClicked:window.session.swapReplayView()}
-                                UiButton {objectName:"replayExit";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"退出录像";onClicked:window.session.leave()}
-                            }
-                        }
-                        Label {visible:client.engine.busy || !!client.engine.error;Layout.fillWidth:true;wrapMode:Text.Wrap;text:client.engine.error || client.engine.status;color:client.engine.error?Theme.error:Theme.own}
-                        UiButton {visible:client.engine.busy;text:"取消加载";onClicked:client.engine.cancel()}
-                        Label { visible: !client.liveMode && !client.homeMode; text: client.liveMode ? window.session.status : client.selecting ? "选择手牌  ·  " + client.selectedCount + " / 2" : "选卡交互"; color: Theme.own; font.weight: Font.DemiBold }
-                        Label {
-                            Layout.fillWidth: true
-                            visible: window.session.replayMode || !!window.session.error || !client.liveMode
-                            text: window.session.replayMode ? (window.session.error || "第 "+window.session.replayPosition+" / "+window.session.replayLength+" 步") : client.liveMode ? window.session.error : client.feedback
-                            maximumLineCount: 1; elide: Text.ElideRight
-                            wrapMode: Text.Wrap
-                            color: Theme.secondary
-                            font.pixelSize: 12
-                        }
-                        Flow {
-                            objectName: "mainTools"; Layout.fillWidth: true; spacing: 5
-                            ActionButton { objectName: "connectButton"; text: "联机"; enabled: !client.mycard.busy; onClicked: {client.engine.stopPractice();connectionDialog.open()} }
-                            ActionButton { objectName: "deckEditorButton"; visible:!window.preparingPractice; text: window.session.siding ? "换备" : "卡组编辑"; enabled: !client.mycard.busy && (!window.session.inDuel || window.session.practiceMode); onClicked: window.editHomeDeck() }
-                            ActionButton { text: "保存录像"; enabled: window.session.replays.length>0; onClicked: replayDialog.open() }
-                            ActionButton { text: "播放录像"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onClicked: {client.engine.stopPractice();replayOpenFile.open()} }
-                            ActionButton { objectName: "searchButton"; text: "查找卡片"; enabled: client.cardCount>0; onClicked: searchDialog.open() }
-                            ActionButton { text: "资源目录"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onClicked: {client.engine.stopPractice();folderDialog.open()} }
-                        }
-                        Item { Layout.fillHeight: true }
-                        Flow {
-                            Layout.fillWidth: true; spacing: 4
-                            visible: duelInteraction.utilityOptions.length > 0
-                            Repeater {
-                                model: duelInteraction.utilityOptions
-                                delegate: OperationButton {
-                                    required property var modelData
-                                    objectName: "utilityAction-" + modelData.index
-                                    text: modelData.label
-                                    onClicked: duelInteraction.send(modelData.index, window.session.request.serial)
-                                }
-                            }
-                        }
-                        Flow {
-                            Layout.fillWidth: true; spacing: 4
-                            objectName: "cardResponseActions"
-                            visible: client.liveMode && (duelInteraction.cardRequest || duelInteraction.placeRequest)
-                            OperationButton {
-                                text: "确认"; enabled: duelInteraction.canConfirm; onClicked: duelInteraction.confirm()
-                                SelectionOutline {anchors.fill: parent;visible: duelInteraction.canConfirm;accent: Theme.available}
-                            }
-                            OperationButton {
-                                text: window.session.request.cancelLabel || "取消";visible: window.session.request.cancelable===true;onClicked: window.session.cancelRequest(window.session.request.serial)
-                                SelectionOutline {anchors.fill: parent;visible: window.session.request.finishable===true;accent: Theme.available}
-                            }
-                            OperationButton { text: "卡图选卡"; visible: duelInteraction.cardRequest; onClicked: duelInteraction.showChoices() }
-                        }
-                        Flow {
-                            Layout.fillWidth: true; spacing: 4
-                            visible: client.liveMode && duelInteraction.chainChoosing
-                            OperationButton { text: "返回询问"; visible: !!duelInteraction.declineOption; onClicked: duelInteraction.askChain() }
-                            OperationButton { text: "卡图选卡"; visible: duelInteraction.chainOptions.some(o => !duelInteraction.onBoard(o)); onClicked: duelInteraction.showChoices() }
-                        }
-                        OperationButton { visible: client.liveMode && window.session.request.serial !== undefined && !duelInteraction.handlesRequest; text: "处理当前操作"; primary: true; onClicked: responseDialog.open() }
-                        Flow {
-                            Layout.fillWidth: true; spacing: 4
-                            OperationButton {
-                                objectName: "duelLogButton"; text: "对局记录"
-                                onClicked: duelLogDialog.open()
-                            }
-                        }
-                        Flow {
-                            Layout.fillWidth: true; spacing: 4
-                            visible: !client.liveMode && !client.homeMode
-                            OperationButton {
-                                objectName: "beginSelectionButton"
-                                visible: !client.selecting
-                                text: "体验选卡"; primary: true
-                                enabled: client.cardCount > 0
-                                onClicked: client.beginSelection()
-                            }
-                            OperationButton {
-                                objectName: "confirmSelectionButton"
-                                visible: client.selecting
-                                text: "确认选择"; primary: true
-                                enabled: client.canConfirm
-                                onClicked: client.confirmSelection()
-                            }
-                            OperationButton {
-                                visible: client.selecting
-                                text: "取消"
-                                onClicked: client.cancelSelection()
-                            }
-                        }
-                    }
                 }
             }
             ColumnLayout {
@@ -281,7 +170,8 @@ ApplicationWindow {
                         }
                         readonly property real closedBottom:closedSourceY-Math.max(18,26*duelStage.sceneScale)
                         readonly property real closedAvailable:Math.max(100,(closedSourceY-Math.max(36,65*duelStage.sceneScale)-fieldStatus.height-34)*1.12)
-                        readonly property real closedMaximum:Math.max(100,closedBottom-Math.max(20,duelStage.height*0.03))
+                        // 满卡组反算卡高会有浮点误差，给顶部 20 像素安全区留一像素余量。
+                        readonly property real closedMaximum:Math.max(100,closedBottom-Math.max(21,duelStage.height*0.03))
                         property point lightSource:Qt.point(0,0)
                         beamLength:Math.max(0,lightSource.y-y-height)
                         sourceX:lightSource.x-x
@@ -511,86 +401,155 @@ ApplicationWindow {
                     }
                 }
                 Rectangle {
-                    objectName: "cardInformationPanel"
+                    objectName: "bottomReserve"
                     Layout.fillWidth: true
-                    Layout.preferredHeight: window.informationHeight
-                    Layout.minimumHeight: window.informationHeight; Layout.maximumHeight: window.informationHeight
-                    color: Theme.panelRaised; radius: 8; border.color: Theme.border
-                    RowLayout {
-                        anchors.fill: parent; anchors.margins: 8; spacing: 12
-                        CardTile {
-                            Layout.preferredHeight: Math.min(156, window.height * 0.19)
-                            Layout.preferredWidth: Layout.preferredHeight * 177 / 254
-                            cardData: client.detail
-                            enabled: false
-                        }
-                        ColumnLayout {
-                            Layout.fillWidth: true; Layout.fillHeight: true
-                            spacing: 7
-                            Label {
-                                objectName: "detailName"
-                                Layout.fillWidth: true
-                                text: client.detail.name || "卡片详情"
-                                color: Theme.text; font.pixelSize: 20; font.weight: Font.DemiBold
-                                elide: Text.ElideRight
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                text: [client.detail.typeLabel, client.detail.attribute, client.detail.race, client.detail.stats].filter(x => !!x).join("  ·  ")
-                                color: Theme.muted; font.pixelSize: 12; elide: Text.ElideRight
-                            }
-                            ScrollView {
-                                Layout.fillWidth: true; Layout.fillHeight: true
-                                clip: true
-                                contentWidth: availableWidth
-                                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                                TextArea {
-                                    objectName: "cardEffectText"
-                                    readOnly: true
-                                    activeFocusOnPress: false
-                                    cursorVisible: false
-                                    cursorDelegate: Item {}
-                                    selectByMouse: true
-                                    text: client.detail.text || ""
-                                    textFormat: TextEdit.PlainText
-                                    wrapMode: TextEdit.Wrap
-                                    color: Theme.secondary
-                                    font.pixelSize: 14
-                                    padding: 0
-                                    background: null
-                                }
-                            }
-                        }
-                    }
+                    Layout.preferredHeight: window.reserveHeight
+                    Layout.minimumHeight: window.reserveHeight
+                    Layout.maximumHeight: window.reserveHeight
+                    color: Theme.input; radius: 8; border.color: Theme.panel
                 }
             }
             ColumnLayout {
                 Layout.preferredWidth: window.sidePanelWidth
                 Layout.minimumWidth: window.sidePanelWidth; Layout.maximumWidth: window.sidePanelWidth
                 Layout.fillHeight: true; spacing: 6
+                RowLayout {
+                    Layout.fillWidth: true
+                    ActionButton {
+                        objectName: "duelLogButton"
+                        text: "对局记录"
+                        Layout.fillWidth: true
+                        onClicked: duelLogDialog.open()
+                    }
+                    ActionButton {
+                        objectName: "mainMenuButton"
+                        text: "菜单"
+                        Layout.fillWidth: true
+                        onClicked: mainMenu.open()
+                        Menu {
+                            id: mainMenu
+                            objectName: "mainMenu"
+                            x: parent.width - width
+                            y: parent.height + 4
+                            MenuItem { objectName: "connectButton"; text: "联机"; enabled: !client.mycard.busy; onTriggered: {client.engine.stopPractice();connectionDialog.open()} }
+                            MenuItem { objectName: "deckEditorButton"; visible:!window.preparingPractice; text: window.session.siding ? "换备" : "卡组编辑"; enabled: !client.mycard.busy && (!window.session.inDuel || window.session.practiceMode); onTriggered: window.editHomeDeck() }
+                            MenuItem { text: "保存录像"; enabled: window.session.replays.length>0; onTriggered: replayDialog.open() }
+                            MenuItem { text: "播放录像"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onTriggered: {client.engine.stopPractice();replayOpenFile.open()} }
+                            MenuItem { objectName: "searchButton"; text: "查找卡片"; enabled: client.cardCount>0; onTriggered: searchDialog.open() }
+                            MenuItem { text: "资源目录"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onTriggered: {client.engine.stopPractice();folderDialog.open()} }
+                        }
+                    }
+                }
                 SideZone {
-                    objectName: "opponentExtraPanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
+                    objectName: "opponentExtraPanel"
                     title: "对方额外（表侧）"; visibleRows: 1
                     cards: (window.scene.opponentExtra || []).filter(c => c.faceDown === false && c.known === true && c.code > 0)
                 }
                 SideZone {
-                    objectName: "ownBanishedPanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
+                    objectName: "ownBanishedPanel"
                     title: "我方除外"; visibleRows: 2
                     cards: window.scene.ownBanished || []
                 }
                 SideZone {
-                    objectName: "ownGravePanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
+                    objectName: "ownGravePanel"
                     title: "我方墓地"; visibleRows: 3
                     cards: window.scene.ownGrave || []
                 }
-                Rectangle {
-                    id: editorSearchHost; objectName: "editorSearchHost"
-                    visible: deckEditorDialog.visible && !deckEditorDialog.editor.siding
-                    Layout.fillWidth:true;Layout.fillHeight:true
-                    color:Theme.panel;radius:8
+                ColumnLayout {
+                    objectName: "duelInformationPanel"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: false
+                    Layout.maximumHeight: implicitHeight
+                    spacing: 3
+                    ColumnLayout {
+                        visible:window.session.replayMode;Layout.fillWidth:true;spacing:4
+                        Label {text:"录像回放";color:Theme.own;font.bold:true}
+                        RowLayout {
+                            Layout.fillWidth:true;spacing:4
+                            UiButton {objectName:"replayPlay";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:window.session.replayPlaying?"暂停":"播放";onClicked:window.session.playReplay(!window.session.replayPlaying)}
+                            UiButton {objectName:"replayPrevious";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"上一步";enabled:window.session.replayPosition>1;onClicked:window.session.seekReplay(window.session.replayPosition-1)}
+                            UiButton {objectName:"replayNext";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"下一步";enabled:window.session.replayPosition<window.session.replayLength;onClicked:{window.session.playReplay(false);window.session.stepReplay()}}
+                        }
+                        Slider {Layout.fillWidth:true;Layout.preferredHeight:22;from:1;to:Math.max(1,window.session.replayLength);stepSize:1;value:window.session.replayPosition;onMoved:window.session.seekReplay(Math.round(value))}
+                        RowLayout {
+                            Layout.fillWidth:true;spacing:4
+                            ComboBox {Layout.preferredWidth:66;Layout.preferredHeight:32;font.pixelSize:12;model:["0.5×","1×","2×","4×"];currentIndex:1;onActivated:window.session.replaySpeed=[0.5,1,2,4][currentIndex]}
+                            UiButton {objectName:"replaySwap";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"切换视角";onClicked:window.session.swapReplayView()}
+                            UiButton {objectName:"replayExit";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"退出录像";onClicked:window.session.leave()}
+                        }
+                    }
+                    Label {visible:client.engine.busy || !!client.engine.error;Layout.fillWidth:true;wrapMode:Text.Wrap;text:client.engine.error || client.engine.status;color:client.engine.error?Theme.error:Theme.own}
+                    UiButton {visible:client.engine.busy;text:"取消加载";onClicked:client.engine.cancel()}
+                    Label { visible: !client.liveMode && !client.homeMode; text: client.liveMode ? window.session.status : client.selecting ? "选择手牌  ·  " + client.selectedCount + " / 2" : "选卡交互"; color: Theme.own; font.weight: Font.DemiBold }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: window.session.replayMode || !!window.session.error || (!client.liveMode && !client.homeMode)
+                        text: window.session.replayMode ? (window.session.error || "第 "+window.session.replayPosition+" / "+window.session.replayLength+" 步") : client.liveMode ? window.session.error : client.feedback
+                        maximumLineCount: 1; elide: Text.ElideRight
+                        wrapMode: Text.Wrap
+                        color: Theme.secondary
+                        font.pixelSize: 12
+                    }
+                    Flow {
+                        Layout.fillWidth: true; spacing: 4
+                        visible: duelInteraction.utilityOptions.length > 0
+                        Repeater {
+                            model: duelInteraction.utilityOptions
+                            delegate: OperationButton {
+                                required property var modelData
+                                objectName: "utilityAction-" + modelData.index
+                                text: modelData.label
+                                onClicked: duelInteraction.send(modelData.index, window.session.request.serial)
+                            }
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true; spacing: 4
+                        objectName: "cardResponseActions"
+                        visible: client.liveMode && (duelInteraction.cardRequest || duelInteraction.placeRequest)
+                        OperationButton {
+                            text: "确认"; enabled: duelInteraction.canConfirm; onClicked: duelInteraction.confirm()
+                            SelectionOutline {anchors.fill: parent;visible: duelInteraction.canConfirm;accent: Theme.available}
+                        }
+                        OperationButton {
+                            text: window.session.request.cancelLabel || "取消";visible: window.session.request.cancelable===true;onClicked: window.session.cancelRequest(window.session.request.serial)
+                            SelectionOutline {anchors.fill: parent;visible: window.session.request.finishable===true;accent: Theme.available}
+                        }
+                        OperationButton { text: "卡图选卡"; visible: duelInteraction.cardRequest; onClicked: duelInteraction.showChoices() }
+                    }
+                    Flow {
+                        Layout.fillWidth: true; spacing: 4
+                        visible: client.liveMode && duelInteraction.chainChoosing
+                        OperationButton { text: "返回询问"; visible: !!duelInteraction.declineOption; onClicked: duelInteraction.askChain() }
+                        OperationButton { text: "卡图选卡"; visible: duelInteraction.chainOptions.some(o => !duelInteraction.onBoard(o)); onClicked: duelInteraction.showChoices() }
+                    }
+                    OperationButton { visible: client.liveMode && window.session.request.serial !== undefined && !duelInteraction.handlesRequest; text: "处理当前操作"; primary: true; onClicked: responseDialog.open() }
+                    Flow {
+                        Layout.fillWidth: true; spacing: 4
+                        visible: !client.liveMode && !client.homeMode
+                        OperationButton {
+                            objectName: "beginSelectionButton"
+                            visible: !client.selecting
+                            text: "体验选卡"; primary: true
+                            enabled: client.cardCount > 0
+                            onClicked: client.beginSelection()
+                        }
+                        OperationButton {
+                            objectName: "confirmSelectionButton"
+                            visible: client.selecting
+                            text: "确认选择"; primary: true
+                            enabled: client.canConfirm
+                            onClicked: client.confirmSelection()
+                        }
+                        OperationButton {
+                            visible: client.selecting
+                            text: "取消"
+                            onClicked: client.cancelSelection()
+                        }
+                    }
                 }
                 ChatPanel {
-                    objectName: "chatPanel"; visible: !deckEditorDialog.visible || deckEditorDialog.editor.siding
+                    objectName: "chatPanel"
                     Layout.fillWidth: true; Layout.minimumHeight: 130
                     Layout.fillHeight: true
                     session: window.session
@@ -667,7 +626,11 @@ ApplicationWindow {
         defaultSuffix:"yrp";nameFilters:["YGOPro 录像 (*.yrp)"]
         onAccepted:client.engine.savePracticeReplay(selectedFile)
     }
-    DeckEditorDialog {id:deckEditorDialog;parent:duelStage;searchHost:editorSearchHost;libraryHost:editorLibraryHost}
+    DeckEditorDialog {
+        id: deckEditorDialog
+        parent: editor.siding ? duelStage : workspace
+        z: editor.siding ? 30 : 110
+    }
     PracticeOpeningDialog {id:practiceOpening;anchors.centerIn:parent}
     DeckBoxPicker {
         id:practiceDeckPicker;parent:duelStage;sourceBox:practiceStorage;projectionItem:homeProjection
@@ -743,7 +706,10 @@ ApplicationWindow {
             }
         }
     }
-    DuelInteraction { id: duelInteraction; objectName: "duelInteraction"; anchors.fill: parent; z: 100 }
+    DuelInteraction {
+        id: duelInteraction; objectName: "duelInteraction"; anchors.fill: parent; z: 100
+        ownExtraCards: window.scene.ownExtra || []
+    }
     MouseArea {anchors.fill:parent;z:2000;visible:duelAnimations.exitingPractice;acceptedButtons:Qt.AllButtons;onWheel:wheel=>wheel.accepted=true}
     MouseArea {
         anchors.fill:parent;z:101;enabled:!deckEditorDialog.visible;acceptedButtons:Qt.RightButton

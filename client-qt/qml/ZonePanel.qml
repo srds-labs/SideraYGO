@@ -14,11 +14,17 @@ Rectangle {
     readonly property real distributedGap: Math.max(0, (width - columns * cardWidth) / (columns + 1))
     readonly property real cardStep: columns > 1 ? (cardsView.width - cardWidth) / (columns - 1) : 0
     property int visibleRows: 0
+    property bool compact: false
+    // 先用完可用高度，再逐行压叠。每行至少露出六成，超过容量仍可滚动。
+    readonly property real minimumStep: cardHeight * 0.60
+    readonly property real headerHeight: compact ? 30 : 41
     property bool dimFaceDown: false
     readonly property real cardGap: 2
     readonly property real horizontalPadding: 7
     readonly property real verticalPadding: 5
-    implicitHeight: visibleRows > 0 ? 54 + visibleRows * (cardHeight + cardGap) : 200
+    implicitHeight: visibleRows <= 0 ? 200 : compact
+        ? Math.ceil(headerHeight + 10 + cardHeight + (visibleRows - 1) * cardHeight * 0.65)
+        : 54 + visibleRows * (cardHeight + cardGap)
     property var interaction: null
     property var movingInstances: []
     // 与场上牌堆一致：飞行中的卡尚未入列，不能隐藏卡面却留下空格。
@@ -29,8 +35,8 @@ Rectangle {
     radius: 10
     border.color: Theme.border; border.width: 1
     readonly property color zoneAccent: title.indexOf("对方")===0 ? Theme.opponent : title.indexOf("额外")>=0 ? Theme.gold : Theme.own
-    Rectangle { x: 1; y: 1; width: parent.width-2; height: 40; radius: 9; color: Theme.header }
-    Rectangle { x: 1; y: 31; width: parent.width-2; height: 10; color: Theme.header }
+    Rectangle { x: 1; y: 1; width: parent.width-2; height: panel.headerHeight-1; radius: 9; color: Theme.header }
+    Rectangle { x: 1; y: panel.headerHeight-10; width: parent.width-2; height: 10; color: Theme.header }
     ColumnLayout {
         anchors.fill: parent
         anchors.leftMargin: panel.horizontalPadding; anchors.rightMargin: panel.horizontalPadding
@@ -38,13 +44,13 @@ Rectangle {
         spacing: 4
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 32
-            Rectangle { Layout.preferredWidth: 25; Layout.preferredHeight: 25; radius: 6; color: Theme.button
-                Text { anchors.centerIn: parent; text: panel.title.indexOf("额外")>=0?"◇":panel.title.indexOf("除外")>=0?"↗":"≋"; color: panel.zoneAccent; font.pixelSize: 20 }
+            Layout.preferredHeight: panel.headerHeight - 9
+            Rectangle { Layout.preferredWidth: panel.compact ? 20 : 25; Layout.preferredHeight: Layout.preferredWidth; radius: 6; color: Theme.button
+                Text { anchors.centerIn: parent; text: panel.title.indexOf("额外")>=0?"◇":panel.title.indexOf("除外")>=0?"↗":"≋"; color: panel.zoneAccent; font.pixelSize: panel.compact ? 16 : 20 }
             }
             Label { Layout.fillWidth: true; text: panel.title; font.pixelSize: 13; font.weight: Font.DemiBold; color: Theme.text; elide: Text.ElideRight }
             Item { Layout.fillWidth: true }
-            Rectangle { Layout.preferredWidth: 34; Layout.preferredHeight: 23; radius: 5; color: Theme.panel
+            Rectangle { Layout.preferredWidth: 34; Layout.preferredHeight: panel.compact ? 20 : 23; radius: 5; color: Theme.panel
                 Text { anchors.centerIn: parent; text: panel.cards.length; color: panel.zoneAccent; font.pixelSize: 14; font.family: zoneDigits.name; font.weight: Font.Medium }
             }
         }
@@ -55,11 +61,17 @@ Rectangle {
             Layout.fillHeight: true
             Layout.leftMargin: panel.distributedGap - panel.horizontalPadding
             Layout.rightMargin: panel.distributedGap - panel.horizontalPadding
-            Layout.topMargin: 8
+            Layout.topMargin: panel.compact ? 5 : 8
             clip: true
             // 列数由最小间距决定，剩余空间均分到卡片之间和左右两侧。
             cellWidth: width / panel.columns
-            cellHeight: panel.cardHeight + panel.cardGap
+            readonly property int rows: Math.ceil(count / panel.columns)
+            cellHeight: !panel.compact || rows <= 1 ? panel.cardHeight + panel.cardGap
+                : Math.max(panel.minimumStep, Math.min(panel.cardHeight + panel.cardGap,
+                    (height - panel.cardHeight) / (rows - 1)))
+            // GridView 以步长计算内容高度，最后一行还需留出卡片下半截。
+            footer: Item { width: cardsView.width; height: Math.max(0, panel.cardHeight - cardsView.cellHeight) }
+            boundsBehavior: Flickable.StopAtBounds
             model: panel.locked ? [] : panel.restingCards.slice().reverse()
             ScrollBar.vertical: ScrollBar {}
             delegate: CardTile {
@@ -67,6 +79,7 @@ Rectangle {
                 required property int index
                 width: panel.cardWidth
                 height: panel.cardHeight
+                z: index + 1
                 // GridView 的等宽格子负责换行，卡面补齐间距，使首尾两张贴齐内容区。
                 transform: Translate { x: (index % panel.columns) * (panel.cardStep - cardsView.cellWidth) }
                 compact: true

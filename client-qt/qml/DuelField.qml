@@ -293,6 +293,8 @@ Item {
                         readonly property var restingCards: cards.filter(c => field.movingInstances.indexOf(c.instance)<0)
                         readonly property var topCard: restingCards.length ? restingCards[restingCards.length - 1] : pending || collection && displayedCount>0?({kind:"hidden",faceDown:true,empty:false}):({empty: true})
                         readonly property bool actionable: !!field.interaction && field.interaction.zoneSelectable(modelData.player, modelData.location)
+                        readonly property bool browsable: !!field.interaction && modelData.key === "ownExtra"
+                            && cards.length > 0 && !field.collectingPractice
                         color: "transparent"; border.color: Theme.own; border.width: actionable ? 2.5 : 0
                         antialiasing: true
                         HoverHandler {id: pileHover}
@@ -304,7 +306,12 @@ Item {
                                 NumberAnimation {to: 0.06;duration: 450}
                             }
                         }
-                        MouseArea { anchors.fill: parent; enabled: parent.actionable; onClicked: field.interaction.activateZone(modelData.player, modelData.location) }
+                        MouseArea {
+                            anchors.fill: parent
+                            enabled: parent.actionable || parent.browsable
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: field.interaction.activateZone(modelData.player, modelData.location)
+                        }
                         CardPile {
                             id: zonePile
                             objectName: "cardPile-" + modelData.player + "-" + modelData.location
@@ -320,7 +327,7 @@ Item {
                             moving: field.movingInstances.indexOf(topCard.instance) >= 0
                             activatable: !!field.interaction && field.interaction.zoneActivatable(modelData.player, modelData.location)
                             onActivated: (instance, anchor) => {
-                                if(parent.actionable) field.interaction.activateZone(modelData.player,modelData.location)
+                                if(parent.actionable || parent.browsable) field.interaction.activateZone(modelData.player,modelData.location)
                                 else if(instance) field.cardActivated(instance,anchor)
                             }
                         }

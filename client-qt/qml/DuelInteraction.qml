@@ -7,6 +7,7 @@ import QtQuick.Layouts
 Item {
     id: interaction
     property var session: client.session
+    property var ownExtraCards: []
     readonly property var request: session.request
     readonly property var options: request.options || []
     readonly property bool commandRequest: request.message === 10 || request.message === 11
@@ -38,7 +39,8 @@ Item {
     property int gallerySerial: -1
     readonly property alias menu: cardMenu
     readonly property alias gallery: cardGallery
-    readonly property bool promptOpen: cardGallery.visible || cardMenu.visible || chainQuestion.visible
+    readonly property alias extraDeck: extraDeckDialog
+    readonly property bool promptOpen: cardGallery.visible || cardMenu.visible || chainQuestion.visible || extraDeckDialog.visible
 
     function selectionNeedsGallery() {
         if(request.message === 25) return true
@@ -114,7 +116,9 @@ Item {
     }
     function activateCard(instance, anchor) {
         if(!actionRequest && !cardRequest) return
-        const choices = optionsFor(instance)
+        activateOptions(optionsFor(instance), anchor)
+    }
+    function activateOptions(choices, anchor) {
         if(!choices.length) return
         if(actionRequest || choices.length > 1) {
             const order={"发动效果":0,"通常召唤":1,"特殊召唤":2,"盖放怪兽":3,"盖放魔陷":4,"改变表示":5,"攻击":6}
@@ -131,6 +135,11 @@ Item {
         } else toggle(choices[0].index)
     }
     function activateZone(relativePlayer, location) {
+        if(relativePlayer === 0 && location === 64 && ownExtraCards.length) {
+            extraDeckDialog.requestSerial = request.serial
+            extraDeckDialog.open()
+            return
+        }
         if(!actionRequest) return
         const choices = options.filter(o => o.relativePlayer === relativePlayer && o.location === location)
         if(!choices.length) return
@@ -143,6 +152,7 @@ Item {
             && options.some(o => o.relativePlayer === relativePlayer && o.location === location)
     }
     function cancelOrFinish() {
+        if(extraDeckDialog.visible) { extraDeckDialog.close(); return }
         if(request.message === 12 || request.message === 13) { session.answer(request.serial, [1]); return }
         if(cardMenu.visible) { cardMenu.close(); return }
         if(chainRequest) {
@@ -184,6 +194,7 @@ Item {
         if(chainRequest && declineOption) send(declineOption.index, request.serial)
     }
     function syncRequest() {
+        extraDeckDialog.close()
         selected = []
         acceptedChainSerial = -1
         chainQuestion.close()
@@ -202,6 +213,24 @@ Item {
     }
     onRequestChanged: Qt.callLater(syncRequest)
     Component.onCompleted: Qt.callLater(syncRequest)
+    ExtraDeckDialog {
+        id: extraDeckDialog
+        parent: interaction
+        cards: interaction.ownExtraCards
+        choices: interaction.actionRequest || interaction.cardRequest
+            ? interaction.options.filter(o => o.relativePlayer === 0 && o.location === 64 && !o.decline) : []
+        onChosen: (options, anchor) => {
+            if(requestSerial !== interaction.request.serial || !opened) return
+            if(options.length > 1) {
+                interaction.activateOptions(options, anchor)
+            } else if(interaction.actionRequest) {
+                interaction.send(options[0].index, requestSerial)
+            } else if(interaction.cardRequest) {
+                interaction.toggle(options[0].index)
+                close()
+            }
+        }
+    }
     UiButton {
         objectName: "operationEffectsButton"
         anchors.right: parent.right;anchors.top: parent.top;anchors.rightMargin: 24;anchors.topMargin: 78
