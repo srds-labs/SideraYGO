@@ -1,6 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 import "Theme.js" as Theme
+import "CardGeometry.js" as Geometry
 
 AnimatedDialog {
     id: dialog
@@ -31,22 +32,23 @@ AnimatedDialog {
         }
         return result
     }
-    readonly property bool showSections: groups.length > 1 || cards.some(c => c.faceDown === false)
+    readonly property bool showSections: cards.some(c => c.faceDown === false)
     readonly property int columns: 5
     readonly property int rows: groups.reduce((n, group) => n + Math.ceil(group.entries.length / columns), 0)
-    readonly property int headings: showSections ? groups.length * 30 : 0
+    readonly property int sectionHeight: 26
+    readonly property int headings: showSections ? groups.length * sectionHeight : 0
     required property real tileHeight
     readonly property real tileWidth: tileHeight * 177 / 254
-    // 按 CardActivity 的外扩范围给每张卡四周留白，波纹不裁切也不盖住操作名。
-    readonly property int waveMargin: Math.ceil(tileWidth * 12 / 80)
-    readonly property int cellWidth: Math.ceil(tileWidth) + 2 * waveMargin
-    readonly property int rowStep: Math.ceil(tileHeight) + 2 * waveMargin + 22
+    readonly property real cellWidth: tileWidth + Geometry.handGap
+    readonly property real rowStep: tileHeight + Geometry.handGap
+    padding: 10
+    topPadding: 8
     width: leftPadding + rightPadding + columns * cellWidth
     height: Math.min(parent.height - 32, header.implicitHeight + topPadding + bottomPadding + rows * rowStep + headings)
     modal: true
     // 收到下一条请求时立即释放模态遮罩，不拦截新场面的第一次点击。
     exit: Transition {}
-    title: "我方额外卡组  ·  " + cards.length
+    title: "我方额外卡组"
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     rightClickEnabled: true
     onRightClicked: close()
@@ -79,7 +81,8 @@ AnimatedDialog {
                     width: stack.width
                     Label {
                         visible: dialog.showSections
-                        height: 30
+                        height: dialog.sectionHeight
+                        verticalAlignment: Text.AlignVCenter
                         text: section.modelData.title + "  " + section.modelData.entries.length
                         font.bold: true
                         color: Theme.secondary
@@ -93,9 +96,10 @@ AnimatedDialog {
                                 required property var modelData
                                 readonly property bool playable: modelData.actions.length > 0
                                 readonly property var info: modelData.card
-                                readonly property string actionText: [...new Set(modelData.actions.map(o => o.action || "选择"))].join(" / ")
                                 width: dialog.cellWidth
                                 height: dialog.rowStep
+                                // 波纹只占用卡片自身和一半间距，避免覆盖邻卡。
+                                clip: true
                                 HoverHandler {
                                     cursorShape: entry.playable ? Qt.PointingHandCursor : Qt.ArrowCursor
                                     onHoveredChanged: if (hovered && entry.info.code && entry.info.known !== false)
@@ -109,8 +113,8 @@ AnimatedDialog {
                                 CardTile {
                                     id: tile
                                     objectName: "extraDeckCard-" + entry.modelData.sequence
-                                    x: dialog.waveMargin
-                                    y: dialog.waveMargin
+                                    x: Geometry.handGap / 2
+                                    y: Geometry.handGap / 2
                                     width: dialog.tileWidth
                                     height: dialog.tileHeight
                                     enabled: entry.playable
@@ -120,17 +124,6 @@ AnimatedDialog {
                                     compact: true
                                     cardData: entry.info
                                     onClicked: dialog.chosen(entry.modelData.actions, tile)
-                                }
-                                Label {
-                                    y: dialog.tileHeight + 2 * dialog.waveMargin
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    width: parent.width - 4
-                                    text: entry.playable ? entry.actionText : entry.info.name || "未公开卡片"
-                                    color: entry.playable ? Theme.available : Theme.muted
-                                    font.pixelSize: 12
-                                    font.bold: entry.playable
-                                    elide: Text.ElideRight
-                                    horizontalAlignment: Text.AlignHCenter
                                 }
                             }
                         }

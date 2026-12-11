@@ -16,7 +16,7 @@ Item {
     function heightFor(count) { return Math.min(maximumCardHeight,height,width*254/177) }
     function stepFor(count) {
         const w=heightFor(count)*177/254
-        return count>1 ? Math.min(w+8,Math.max(0,(width-leftInset-rightInset-w)/(count-1))) : 0
+        return count>1 ? Math.min(w+Geometry.handGap,Math.max(0,(width-leftInset-rightInset-w)/(count-1))) : 0
     }
     function firstX(count) { return Math.max(leftInset,(width+leftInset-rightInset-heightFor(count)*177/254-Math.max(0,count-1)*stepFor(count))/2) }
     function pointFor(sequence,target,count) {

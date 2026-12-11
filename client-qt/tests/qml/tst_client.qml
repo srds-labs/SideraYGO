@@ -1982,6 +1982,7 @@ Item {
             mouseClick(pile);tryCompare(popup,"opened",true)
             const tile=i=>findChild(popup.contentItem,"extraDeckCard-"+i)
             const place=i=>tile(i).mapToItem(popup.contentItem,0,0)
+            compare(popup.title,"我方额外卡组")
             compare(popup.groups.length,2)
             compare(popup.groups[0].entries.map(e=>e.sequence),[2,0,1])
             compare(popup.groups[1].entries.map(e=>e.sequence),[7,3,4,5,6,8,9,10,11,12,13,14])
@@ -1997,8 +1998,13 @@ Item {
             wait(120)
             verify(wave.item.waveSpread!==spread,"可发动的额外卡片使用外扩波纹")
             compare(wave.item.progress,0,"可操作提示不能播放正在发动的绕边流光")
-            verify(place(2).x>=wave.item.wavePadding && place(2).y>=wave.item.wavePadding)
-            verify(place(0).x-place(2).x>=tile(2).width+2*wave.item.wavePadding)
+            const gapX=place(0).x-place(2).x-tile(2).width
+            const gapY=place(8).y-place(7).y-tile(7).height
+            const hand=item("ownHandRow")
+            const gap=hand.stepFor(2)-hand.heightFor(2)*177/254
+            fuzzyCompare(gapX,gap,0.01,"每列间距与展开的手牌相同")
+            fuzzyCompare(gapY,gap,0.01,"每行只留卡间距，不留文字行")
+            verify(tile(2).parent.clip && tile(2).x>0 && tile(2).y>0,"波纹只在本格内扩散")
             verify(!tile(0).enabled && tile(0).opacity<0.6 && !tile(0).effectActive && !tile(0).activatable)
             mouseClick(tile(0));compare(testSession.answerCount,0)
             mouseClick(tile(7));tryCompare(board.control.menu,"opened",true)
@@ -2008,6 +2014,7 @@ Item {
             board.field.scene={ownExtra:cards.slice(3)}
             mouseClick(pile);tryCompare(popup,"opened",true)
             compare(popup.groups.length,1);verify(!popup.showSections)
+            compare(popup.title,"我方额外卡组")
             verify(!tile(0).enabled);mouseClick(tile(0));compare(testSession.answerCount,1)
             testSession.request={serial:78,message:11,options:[option(6,5,"发动效果")]}
             tryCompare(popup,"visible",false)
@@ -2030,6 +2037,7 @@ Item {
             tryCompare(popup,"opened",true)
             compare(popup.groups.length,1)
             compare(popup.groups[0].title,"表侧表示")
+            compare(popup.title,"我方额外卡组")
             compare(popup.groups[0].entries.map(e=>e.sequence),[1,0])
             mouseClick(findChild(popup.contentItem,"extraDeckCard-1"))
             compare(testSession.answeredChoices,[12])

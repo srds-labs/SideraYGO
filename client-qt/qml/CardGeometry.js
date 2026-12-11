@@ -1,5 +1,8 @@
 .pragma library
 
+// 手牌正常展开时的卡间距，额外卡组弹窗也沿用这个值。
+var handGap = 8
+
 // 用户实测带卡套尺寸：65 × 93 mm，40 张共厚 30 mm。
 function sleeveAspectRatio() { return 65 / 93 }
 function stackDepth(count, cardHeight) {
