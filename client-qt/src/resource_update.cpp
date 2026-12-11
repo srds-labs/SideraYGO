@@ -63,16 +63,19 @@ void writeAtomic(const QString& path, const QByteArray& bytes) {
 QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit,
                    QIODevice* output = nullptr, const QByteArray& body = {},
                    std::function<void(qint64)> onBytes = {}) {
+    QElapsedTimer requestTime;requestTime.start();
+    constexpr int metadataDeadlineMs=8000;
     for (int redirect=0; redirect<5; ++redirect) {
         checkCancelled();
+        if(!output && requestTime.elapsed()>=metadataDeadlineMs)fail(QStringLiteral("检查资源服务器超时。"));
         if (!officialUrl(url)) fail(QStringLiteral("更新源返回了不受支持的下载地址。"));
         QNetworkRequest req(url);
         req.setRawHeader("User-Agent", "SideraYGO/0.1 (MyCard resource protocol)");
         req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
-        req.setTransferTimeout(30000);
+        req.setTransferTimeout(output?30000:metadataDeadlineMs);
         if(!body.isEmpty())req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
         auto reply = body.isEmpty() ? network.get(req) : network.post(req,body);
-        QEventLoop loop; QTimer cancel; cancel.setInterval(100);
+        QEventLoop loop; QTimer cancel,deadline; cancel.setInterval(100);deadline.setSingleShot(true);
         QByteArray result; qint64 received=0; QString problem;
         const auto drain=[&] {
             if(reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=200){reply->readAll();return;}
@@ -85,7 +88,9 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit,
         QObject::connect(reply,&QIODevice::readyRead,&loop,drain);
         QObject::connect(reply,&QNetworkReply::finished,&loop,&QEventLoop::quit);
         QObject::connect(&cancel,&QTimer::timeout,&loop,[&]{if(QThread::currentThread()->isInterruptionRequested())reply->abort();});
-        cancel.start();loop.exec();drain();cancel.stop();
+        QObject::connect(&deadline,&QTimer::timeout,&loop,[&]{problem=QStringLiteral("检查资源服务器超时。");reply->abort();});
+        if(!output)deadline.start(qMax(1,metadataDeadlineMs-int(requestTime.elapsed())));
+        cancel.start();loop.exec();drain();cancel.stop();deadline.stop();
         const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto next=reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         const auto netError=reply->error(); const auto errorText=reply->errorString(); delete reply;
@@ -255,6 +260,7 @@ void ResourceUpdate::run() {
         const auto checksumBytes=fetch(network,QUrl(api("checksums",version)),32*1024*1024);
         const auto id=QString::fromLatin1(QCryptographicHash::hash(checksumBytes,QCryptographicHash::Sha256).toHex());
         const auto previous=activeResourceRoot(home_),destination=home_+"/versions/"+id;
+        emit versionCheckFinished();
         // 指针仅在完整校验成功后写入；清单未变时复用快照，不遍历或读取所有资源。
         if(previous==destination && !verifyInstalled_){resultRoot=previous;succeeded=true;emit progress(QStringLiteral("资源已是最新版本"),1);return;}
         const auto manifest=parseResourceChecksums(checksumBytes);

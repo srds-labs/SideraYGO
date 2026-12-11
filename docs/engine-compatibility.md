@@ -38,7 +38,7 @@
 | 录像手牌可见性 | `tests/replay_hand_visibility_test.py` |
 | 录像分析工具与消息边界 | `tests/replay_log_test.py`、`tests/replay_log_integration.py`，再读[录像工具说明](../tools/replay_log/README.md) |
 
-日常 Build/Test/Package 入口覆盖 7 组 CTest、Python discovery、手牌可见性和两个独立 C++ 回归；额外 native 分析桥接与 `replay_log_integration.py` 不在默认 Actions 内。计数和跳过项以本次日志为准。
+日常 Build/Test/Package 入口覆盖 8 组 CTest（含资源与离屏启动流程）、程序包维护测试、Python discovery、手牌可见性和两个独立 C++ 回归；额外 native 分析桥接与 `replay_log_integration.py` 不在默认 Actions 内。计数和跳过项以本次日志为准。
 
 `Replay` 本地配置或 `-Replay` 可指定匹配的外部 YRP；未提供时对应测试会跳过。通过少量样本不等于支持所有历史核心、卡片脚本或录像。
 

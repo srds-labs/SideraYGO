@@ -54,7 +54,7 @@ main      tracks origin/main
 - `client-qt/engine/`：独立引擎进程；复用 `gframe/netserver.cpp`、`single_duel.cpp`、`deck_manager.cpp`、`replay.cpp` 和 LZMA。
 - `gframe/`：保留上游，不能因新品牌删除。默认产品不编译旧 GUI，也不依赖 Irrlicht。
 - `ocgcore/`、`script/`：上游子模块。URL 仍为 Fluorohydride 的真实上游，组织迁移无需改写。
-- `client-qt/tests/`：7 组 Qt/QML 测试，含独立资源更新回归；`tests/`：原有 C++ 数据/卡组和 Python 录像测试。
+- `client-qt/tests/`：8 组 Qt/QML 测试，含独立资源更新及启动回退回归；`tests/`：原有 C++ 数据/卡组和 Python 录像测试。
 - `tools/replay_log/`、`tools/replay_native/`：录像分析及 native bridge；`tools/windows/`：可重复依赖准备和许可证部署。
 - 根 `CMakeLists.txt` 是 Sidera 默认构建入口；`cmake/`、`premake5.lua` 是原版历史入口。
 - `.github/workflows/build.yml`：Windows Sidera CI；`legacy-build.yml`：原版构建，仅手动触发，不用于 Sidera 验收。
@@ -185,3 +185,14 @@ GitHub Actions 转移前运行 `48450626784` 成功且已随仓库保留；最�
 发布成功后新增自动清理：保留当前程序、指针记录的上一已验证程序和仍被占用的更老程序。进程、整版文件占用、维护锁、路径链接及回退信息检查任一不确定时保留；退出的旧程序在下次发布或主动维护时重试。共享资源、玩家数据、旧平铺安装和未知目录不清理，详细范围见 [资源管理说明](resource-updates.md#程序版本保留与清理)。
 
 本次仅修改程序包维护脚本和文档，定向执行 `tests/runtime_publish_test.ps1` 的 13 项检查，均通过；包含自己的隐藏 loopback 进程运行时保留整版、退出后清理，不涉及玩家进程。实际安装目录检查通过，当时仅有一个版本，删除 0 个版本；未重建客户端或重复无关 Qt/游戏回归。证据为 `build/runtime-retention-tests.log` 与 `build/runtime-retention-local.log`。
+
+### 已有资源时的启动等待修复（2026-12-12）
+
+用户反馈停留在“正在检查官方资源版本”。本机已安装快照及关键文件存在；旧启动流程仍强制等待网络，只在失败后提供手动使用已有资源，缺少短等待回退。新增直接调用真实启动流程的离屏测试，先复现网络失败与长等待不能进入的问题，再修复为：已有资源时版本检查约等待 3 秒，超时或更新失败自动进入；检查期间始终可点“使用已有资源”。明确取消仍退出，首次安装仍要求下载成功，后台更新/修复命令仍严格报告失败。确认需要更新后的下载不受 3 秒检查期限限制；元数据请求另有 8 秒总期限，包含持续小流量和重定向，保留证书校验。
+
+- 最终 `dev.ps1 -Action Package` 成功：8 组 CTest，310 项通过、6 项明确跳过；13 项版本维护检查、Python 25 项、录像手牌可见性与两个独立 C++ 回归通过。跳过项为既有 5 项外部条件检查及新增默认关闭的真实资源服务器检查。
+- 定向显式启用真实元数据检查时，使用与已安装清单一致的隔离夹具，10 项启动检查通过，其中在线检查约 0.59 秒；未下载资源包。模拟测试覆盖失败回退、超时、手动跳过、明确取消、首次安装及真实更新不被短期限中断；资源测试覆盖持续流量仍受总期限约束。
+- 新增测试最初与正式 QML 模块共用生成目录，独立包验收发现缺少 Main；测试现使用独立 CMake 子目录。失败包未启用，修正后无 SDK 搜索路径的完整运行包 smoke 通过，载入 14949 张隔离测试卡；主目录启动器 `--check` 返回 0，部署 EXE 与构建产物摘要一致。
+- 已原子切换至新程序版本，当前版和上一版均保留，共享官方资源不变。启动界面的程序自身离屏截图已检查；未控制桌面、打开可见窗口、关闭玩家进程或宣称完成真实线上/硬件验收。
+
+证据：`build/startup-fix-package-final.log`、`build/sidera-main/client-qt/resource-startup-test-results.txt`、`build/startup-fix-captures/resource-existing.png` 与新版本的 `deployment-smoke.log`。早期复现和失败打包日志保留在忽略的 build 目录，失败暂存包可清理，不用它回退。

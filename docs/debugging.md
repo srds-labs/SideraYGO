@@ -12,6 +12,7 @@
 | 界面与动画交互 | `client-qt/tests/qml/`、`client-qt/tests/practice-qml/` | Qt Quick 在测试进程内部模拟交互，不注入系统键鼠 |
 | 练习、房间、录像重建 | `client-qt/tests/engine_test.cpp` | 驱动无界面的 `SideraEngine.exe`，参见[引擎与兼容性](engine-compatibility.md) |
 | 账号与网络协议 | `client-qt/tests/mycard_test.cpp`、`network_test.cpp` | 优先本机模拟服务，明确区分线上可选检查 |
+| 资源检查卡住、缓存回退 | `sidera_resource_startup` CTest | 离屏执行真实启动流程，用故障更新器重现网络失败/等待；可选联网检查见[资源管理](resource-updates.md) |
 
 `Run` 会打开上次打包的可见客户端，并使用正常用户配置，不自动登录或加入房间。它供用户主动使用；代理执行须事先获得本次可见操作许可，不作为自动排障的默认入口。
 

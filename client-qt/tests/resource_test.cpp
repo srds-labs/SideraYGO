@@ -11,9 +11,41 @@
 #include <QSqlQuery>
 #include <QCryptographicHash>
 #include <QNetworkAccessManager>
+#include <QNetworkReply>
+#include <QTimer>
+#include <QElapsedTimer>
 #include <stdexcept>
 #include <archive.h>
 #include <archive_entry.h>
+
+class TrickleReply : public QNetworkReply {
+    QByteArray pending_;
+    QTimer pulse_;
+public:
+    explicit TrickleReply(const QNetworkRequest& request,QObject* parent):QNetworkReply(parent) {
+        setRequest(request);setUrl(request.url());setAttribute(QNetworkRequest::HttpStatusCodeAttribute,200);open(QIODevice::ReadOnly);
+        connect(&pulse_,&QTimer::timeout,this,[this]{pending_+="x";emit readyRead();});pulse_.start(10);
+    }
+    void abort() override {if(isFinished())return;pulse_.stop();setError(OperationCanceledError,"fixture aborted");setFinished(true);emit finished();}
+    qint64 bytesAvailable() const override {return pending_.size()+QNetworkReply::bytesAvailable();}
+protected:
+    qint64 readData(char* data,qint64 maximum) override {
+        const auto size=qMin(maximum,qint64(pending_.size()));if(!size)return isFinished()?-1:0;
+        std::memcpy(data,pending_.constData(),size);pending_.remove(0,size);return size;
+    }
+};
+class TrickleNetwork : public QNetworkAccessManager {
+protected:
+    QNetworkReply* createRequest(Operation,const QNetworkRequest& request,QIODevice*) override {
+        auto* reply=new TrickleReply(request,this);
+        QTimer::singleShot(10000,reply,&QNetworkReply::abort);return reply;
+    }
+};
+class RequestProbe : public sidera::ResourceUpdate {
+public:
+    using ResourceUpdate::ResourceUpdate;
+    using ResourceUpdate::fetch;
+};
 
 class FixtureUpdate:public sidera::ResourceUpdate {
 public:
@@ -76,6 +108,11 @@ class ResourceTest:public QObject {
     }
     void execute(FixtureUpdate& update) {QSignalSpy finished(&update,&QThread::finished);update.start();QVERIFY(finished.wait(30000));update.wait();}
 private slots:
+    void metadataHasTotalDeadlineEvenWithContinuousTraffic() {
+        QTemporaryDir temp;RequestProbe update(temp.path());TrickleNetwork network;QElapsedTimer elapsed;elapsed.start();QString error;
+        try{update.fetch(network,QUrl("https://cdntx.moecube.com/apps.json"),1024*1024);}catch(const std::exception& e){error=QString::fromUtf8(e.what());}
+        QVERIFY2(error.contains(QStringLiteral("超时")),qPrintable(error));QVERIFY(elapsed.elapsed()<9500);
+    }
     void rejectsTraversalAndWindowsAliases() {
         for(const auto& path:{"../cards.cdb","pics/../../x","C:/x","//host/x","pics\\x","pics/x:ads","pics/NUL.jpg","pics/COM1.png","pics/x.","pics/x ","pics/./x","pics/-x","pics/a\nb"})QVERIFY2(!sidera::safeResourcePath(path),path);
         QVERIFY(sidera::safeResourcePath(QStringLiteral("pics/field/123.jpg")));
