@@ -1,6 +1,6 @@
 # Sidera YGO 开发交接
 
-更新日期：2026-12-11（Asia/Tokyo）。本文面向新工作区及新的 Codex 项目，记录实际状态，不代表所有卡片和线上环境已验收。
+更新日期：2026-12-12（Asia/Tokyo）。本文面向新工作区及新的 Codex 项目，记录实际状态，不代表所有卡片和线上环境已验收。
 
 ## 1. 仓库与身份
 
@@ -54,7 +54,7 @@ main      tracks origin/main
 - `client-qt/engine/`：独立引擎进程；复用 `gframe/netserver.cpp`、`single_duel.cpp`、`deck_manager.cpp`、`replay.cpp` 和 LZMA。
 - `gframe/`：保留上游，不能因新品牌删除。默认产品不编译旧 GUI，也不依赖 Irrlicht。
 - `ocgcore/`、`script/`：上游子模块。URL 仍为 Fluorohydride 的真实上游，组织迁移无需改写。
-- `client-qt/tests/`：6 组 Qt/QML 测试；`tests/`：原有 C++ 数据/卡组和 Python 录像测试。
+- `client-qt/tests/`：7 组 Qt/QML 测试，含独立资源更新回归；`tests/`：原有 C++ 数据/卡组和 Python 录像测试。
 - `tools/replay_log/`、`tools/replay_native/`：录像分析及 native bridge；`tools/windows/`：可重复依赖准备和许可证部署。
 - 根 `CMakeLists.txt` 是 Sidera 默认构建入口；`cmake/`、`premake5.lua` 是原版历史入口。
 - `.github/workflows/build.yml`：Windows Sidera CI；`legacy-build.yml`：原版构建，仅手动触发，不用于 Sidera 验收。
@@ -152,3 +152,17 @@ GitHub Actions 转移前运行 `48450626784` 成功且已随仓库保留；最�
 当前 Release 的客户端及引擎 SHA-256 均与本阶段已通过独立启动检查的运行包一致；收尾未重复启动正式客户端，也未操作桌面。PowerShell 语法、Actions TOML 与命令映射、文档链接及 Git 差异检查通过。清理了已退出验证进程的 PID 文件和空 Run 日志；本地配置、独立资源、测试日志和恢复备份保留在忽略路径中。
 
 根 `AGENTS.md` 仅保留常用约束，并按任务指向 [后台调试](debugging.md) 与 [引擎兼容性](engine-compatibility.md)。全局偏好和基础设施资料留在用户的 Codex 目录，不进入项目仓库。此次推送 `main` 将触发现有 Windows CI，仅上传测试诊断，不发布正式 Release；远程 CI 结果以对应提交的运行记录为准。
+
+## 8. 原生 EXE 与独立资源更新（2026-12-12）
+
+项目主目录的 `SideraYGO.exe` 由 Package 生成，启动 `build/sideraygo-portable/` 内的运行包。已取消 CMD 主入口及日常 Run 强制使用缺图测试资源的行为。普通启动使用运行包自己的 `resources/`，从 MyCard 相同官方源下载并检查更新；不再默认寻找本机 MyCard 资源。目录、更新协议和恢复边界见 [资源管理说明](resource-updates.md)。稳定偏好已补入 `AGENTS.md`。
+
+用户已批准随程序携带独立解包依赖：libarchive 3.8.11 与 Zstandard 1.6.0，固定下载摘要、静态链接，许可证随包保存。Windows 自带 tar 在实际官方包的部分多语言文件名上失败；改用内置解包后，同一官方包完整通过，不需要 MyCard 的解包程序。
+
+- 完整 `dev.ps1 -Action Package` 通过：7 组 CTest，297 项通过、5 项跳过；Python 25 项、录像手牌可见性及两个独立 C++ 回归通过。跳过项仍为公开认证、旧版可见客户端/房间、线上头像/分数，未宣称真实服务验收。
+- 官方 `1.036.2-20` 的 3 个包共 1,108,443,216 字节，完整下载、包及逐文件 SHA-256、卡库校验和快照启用通过。载入 15,250 张卡，资源含 15,597 个卡图文件、13,719 个脚本和 428 个卡包文件；玩家目录未导入或改写旧玩家数据。
+- 运行包在移除 Qt SDK DLL/插件搜索路径后，默认 `--update-resources`、卡图 smoke、首页首帧和下载界面离屏检查通过；再次检查约 13.5 秒，已有下载包未重写或重复下载。主目录 EXE 的 `--check` 通过。
+- 新官方资源下额外运行 15 项引擎回归，全部通过，含练习、撤销、本机对局及历史录像重建；测试程序使用开发用 QtTest，实际引擎与运行包引擎 SHA-256 一致。此结果不代表所有新卡片脚本或全部历史录像兼容。
+- 更新回归覆盖中文路径、资源与玩家目录隔离、增量更新、损坏包保留旧版、缓存修复、取消后重试及恶意路径/链接。`--smoke-test` 和 `--home-smoke-test` 改为临时配置，自动验收不会读取或迁移正式账号及卡组选择。
+
+证据：`build/resource-package.log`、`build/resource-live-update.err.log`、`build/resource-package-verification.log`、`build/resource-official-engine-results.txt`、`build/resource-packaged-cards.png`、`build/resource-packaged-startup.png`。本次未启动可见窗口、控制桌面或验收硬件声画。资源、EXE、依赖源码、日志及恢复备份均在忽略路径中，不上传游戏资源或发布 Release。旧快照与完整包缓存保留，未实现单包断点续传或自动清理。

@@ -1,10 +1,11 @@
-param(
+﻿param(
     [ValidateSet('Setup', 'Build', 'Test', 'Package', 'Run')][string]$Action = 'Build',
     [string]$QtPath,
     [string]$DataRoot,
     [string]$Replay
 )
 $ErrorActionPreference = 'Stop'
+$explicitDataRoot = $PSBoundParameters.ContainsKey('DataRoot') -and $DataRoot
 $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $localFile = Join-Path $repoRoot '.codex/local.psd1'
 $local = if (Test-Path -LiteralPath $localFile) { Import-PowerShellDataFile -LiteralPath $localFile } else { @{} }
@@ -38,6 +39,23 @@ foreach ($name in @('PATH', 'QT_QPA_PLATFORM', 'QT_QUICK_BACKEND', 'YGO_ENGINE_T
     $savedEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
 }
 try {
+    if ($Action -eq 'Run') {
+        $executable = Join-Path $repoRoot 'build/sideraygo-portable/SideraYGO.exe'
+        if (-not (Test-Path -LiteralPath $executable)) { throw '请先运行 Package 生成运行包。' }
+        Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
+        $launchOptions = @{
+            FilePath = $executable
+            WorkingDirectory = Split-Path $executable
+            WindowStyle = 'Normal'
+            PassThru = $true
+            Wait = $true
+        }
+        # 日常入口与双击 EXE 一致；只有明确传入 DataRoot 才使用外部资源。
+        if ($explicitDataRoot) { $launchOptions.ArgumentList = @('--data-root', ('"' + (Resolve-Path -LiteralPath $DataRoot).Path + '"')) }
+        $process = Start-Process @launchOptions
+        if ($process.ExitCode -ne 0) { throw "客户端退出码：$($process.ExitCode)" }
+        return
+    }
     if ($Action -eq 'Setup') {
         & (Join-Path $PSScriptRoot 'prepare-dependencies.ps1')
         # 只在新目录复制白名单资源；不复制账号、配置或玩家卡组，不覆盖既有测试数据。
@@ -75,16 +93,6 @@ try {
     } else {
         Remove-Item Env:YGO_ENGINE_TEST_REPLAY -ErrorAction SilentlyContinue
         Write-Output '未指定 Replay；外部历史录像用例会明确跳过。'
-    }
-
-    if ($Action -eq 'Run') {
-        $executable = Join-Path $repoRoot 'build/sideraygo-portable/SideraYGO.exe'
-        if (-not (Test-Path -LiteralPath $executable)) { throw '请先运行 Package 生成运行包。' }
-        # 正常启动使用正式用户配置；仅自动测试启用离屏渲染。
-        Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
-        $process = Start-Process -FilePath $executable -ArgumentList @('--data-root', ('"' + $DataRoot + '"')) -WorkingDirectory (Split-Path $executable) -WindowStyle Normal -PassThru -Wait
-        if ($process.ExitCode -ne 0) { throw "客户端退出码：$($process.ExitCode)" }
-        return
     }
 
     $QtPath = (Resolve-Path -LiteralPath $QtPath).Path

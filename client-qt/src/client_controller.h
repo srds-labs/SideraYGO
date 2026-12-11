@@ -7,6 +7,7 @@
 #include "mycard_service.h"
 #include <QObject>
 #include <QUrl>
+#include <QDir>
 
 namespace sidera {
 
@@ -14,6 +15,8 @@ class ClientController : public QObject {
     Q_OBJECT
     Q_PROPERTY(int cardCount READ cardCount NOTIFY catalogChanged)
     Q_PROPERTY(QString dataRoot READ dataRoot NOTIFY catalogChanged)
+    Q_PROPERTY(QUrl deckDirectory READ deckDirectory NOTIFY catalogChanged)
+    Q_PROPERTY(QUrl replayDirectory READ replayDirectory NOTIFY catalogChanged)
     Q_PROPERTY(QVariantMap assets READ assets NOTIFY catalogChanged)
     Q_PROPERTY(QString error READ error NOTIFY catalogChanged)
     Q_PROPERTY(QVariantMap detail READ detail NOTIFY detailChanged)
@@ -34,6 +37,9 @@ class ClientController : public QObject {
     Q_PROPERTY(QVariantMap hoveredPosition READ hoveredPosition NOTIFY hoveredChanged)
 public:
     explicit ClientController(QObject* parent = nullptr);
+    void setManagedUserRoot(const QString& root) { userRoot_ = root; }
+    QUrl deckDirectory() const { return QUrl::fromLocalFile(QDir(userRoot_.isEmpty()?root_:userRoot_).filePath("deck")); }
+    QUrl replayDirectory() const { return QUrl::fromLocalFile(QDir(userRoot_.isEmpty()?root_:userRoot_).filePath("replay")); }
     QObject* session() { return &session_; }
     QObject* deckEditor() {return &deckEditor_;}
     QObject* engine() {return &engine_;}
@@ -94,7 +100,7 @@ private:
     QVariantMap enrich(QVariantMap raw) const;
     void setFeedback(const QString& value);
     CardCatalog catalog_;
-    QString root_, error_, feedback_;
+    QString root_, userRoot_, error_, feedback_;
     QVariantMap detail_;
     QHash<QString, QVector<Instance>> zones_;
     SelectionSession selection_;

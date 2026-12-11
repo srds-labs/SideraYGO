@@ -30,6 +30,7 @@
 | 改动范围 | 对应验证 |
 | --- | --- |
 | 客户端数据模型/用户配置 | `client-qt/tests/model_test.cpp` |
+| 资源下载、校验、解包与增量更新 | `client-qt/tests/resource_test.cpp`，另做官方资源实测 |
 | MyCard 账号流程 | `client-qt/tests/mycard_test.cpp` 的模拟服务；线上检查需单独明确范围 |
 | 网络协议 | `client-qt/tests/network_test.cpp`；旧 GUI/房间夹具缺失须报告跳过 |
 | 练习、撤销、录像保存/重建 | `client-qt/tests/engine_test.cpp`，配置匹配的卡库与脚本 |
@@ -37,7 +38,7 @@
 | 录像手牌可见性 | `tests/replay_hand_visibility_test.py` |
 | 录像分析工具与消息边界 | `tests/replay_log_test.py`、`tests/replay_log_integration.py`，再读[录像工具说明](../tools/replay_log/README.md) |
 
-日常 Build/Test/Package 入口覆盖 6 组 CTest、Python discovery、手牌可见性和两个独立 C++ 回归；额外 native 分析桥接与 `replay_log_integration.py` 不在默认 Actions 内。计数和跳过项以本次日志为准。
+日常 Build/Test/Package 入口覆盖 7 组 CTest、Python discovery、手牌可见性和两个独立 C++ 回归；额外 native 分析桥接与 `replay_log_integration.py` 不在默认 Actions 内。计数和跳过项以本次日志为准。
 
 `Replay` 本地配置或 `-Replay` 可指定匹配的外部 YRP；未提供时对应测试会跳过。通过少量样本不等于支持所有历史核心、卡片脚本或录像。
 

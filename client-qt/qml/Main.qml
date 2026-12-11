@@ -663,7 +663,7 @@ ApplicationWindow {
     }
     FileDialog {id:replayOpenFile;title:"播放录像";nameFilters:["YGOPro 录像 (*.yrp)"];onAccepted:client.engine.openReplay(selectedFile)}
     FileDialog {
-        id:practiceReplaySaveFile;title:"保存练习录像";fileMode:FileDialog.SaveFile
+        id:practiceReplaySaveFile;title:"保存练习录像";currentFolder:client.replayDirectory;fileMode:FileDialog.SaveFile
         defaultSuffix:"yrp";nameFilters:["YGOPro 录像 (*.yrp)"]
         onAccepted:client.engine.savePracticeReplay(selectedFile)
     }
@@ -706,7 +706,7 @@ ApplicationWindow {
         }
     }
     FileDialog {
-        id: exitDeckSaveFile; title: "保存卡组"; fileMode: FileDialog.SaveFile; defaultSuffix: "ydk"; nameFilters: ["YGOPro 卡组 (*.ydk)"]
+        id: exitDeckSaveFile; title: "保存卡组"; currentFolder:client.deckDirectory; fileMode: FileDialog.SaveFile; defaultSuffix: "ydk"; nameFilters: ["YGOPro 卡组 (*.ydk)"]
         onAccepted: client.deckEditor.saveDraft(selectedFile)
     }
     AnimatedDialog {
@@ -728,7 +728,7 @@ ApplicationWindow {
         }
     }
     FileDialog {
-        id:replaySaveFile;title:"保存本局录像";fileMode:FileDialog.SaveFile;defaultSuffix:"yrp";nameFilters:["YGOPro 录像 (*.yrp)"]
+        id:replaySaveFile;title:"保存本局录像";currentFolder:client.replayDirectory;fileMode:FileDialog.SaveFile;defaultSuffix:"yrp";nameFilters:["YGOPro 录像 (*.yrp)"]
         onAccepted:window.session.saveReplayById(replayDialog.selectedReplayId,selectedFile)
     }
     AnimatedDialog {

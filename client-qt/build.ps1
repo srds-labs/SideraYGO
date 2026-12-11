@@ -34,6 +34,7 @@ try {
         New-Item -ItemType Directory -Path $deployPath -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraYGO.exe") -Destination $deployPath
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraEngine.exe") -Destination $deployPath
+        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraLauncher.exe") -Destination (Join-Path $repoRoot 'SideraYGO.exe')
         & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'SideraYGO.exe')
         if ($LASTEXITCODE -ne 0) { throw 'Qt 运行库部署失败' }
         # windeployqt 默认只带 Windows 显示插件；离屏验收使用同版本插件。

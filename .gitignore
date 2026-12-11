@@ -25,6 +25,7 @@
 
 /.vscode/
 /.codex/local.psd1
+/SideraYGO.exe
 /bin/
 /build
 /obj/
@@ -36,6 +37,8 @@
 /lua
 /miniaudio
 /sqlite3
+/libarchive
+/zstd
 /gframe/*.ico
 /gframe/ygopro.rc
 /gframe/ygopro.aps

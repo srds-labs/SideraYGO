@@ -62,6 +62,8 @@ void ClientController::enableHome() {
     if(session_.active() || homeEnabled_)return;
     homeEnabled_=true;zones_.clear();detail_.clear();
     auto selected=QSettings().value("home/deck").toUrl();
+    // 独立资源模式不自动打开旧 MyCard 路径中的玩家卡组；用户仍可显式导入。
+    if(!userRoot_.isEmpty() && !QDir::cleanPath(selected.toLocalFile()).startsWith(QDir(userRoot_).absolutePath()+"/",Qt::CaseInsensitive))selected={};
     if(!QFileInfo::exists(selected.toLocalFile())) {
         QString deck,category;QFile config(QDir(root_).filePath("system.conf"));
         if(config.open(QIODevice::ReadOnly|QIODevice::Text)) {
@@ -71,7 +73,7 @@ void ClientController::enableHome() {
                 if(key=="lastdeck")deck=value;else if(key=="lastcategory")category=value;
             }
         }
-        selected=QUrl::fromLocalFile(QDir(root_).filePath("deck/"+(category.isEmpty()?QString():category+"/")+deck+".ydk"));
+        selected=QUrl::fromLocalFile(QDir(deckDirectory().toLocalFile()).filePath((category.isEmpty()?QString():category+"/")+deck+".ydk"));
         if(!QFileInfo::exists(selected.toLocalFile())) {const auto files=deckFiles();selected=files.isEmpty()?QUrl():files.first().toMap()["file"].toUrl();}
     }
     if(!selected.isEmpty())deckEditor_.open(selected);
@@ -80,7 +82,7 @@ void ClientController::enableHome() {
 bool ClientController::restartPractice(){return engine_.startPractice(deckEditor_.data());}
 
 QVariantList ClientController::deckFiles() const {
-    QVariantList result;const QDir folder(QDir(root_).filePath("deck"));QHash<quint32,quint32> types;
+    QVariantList result;const QDir folder(deckDirectory().toLocalFile());QHash<quint32,quint32> types;
     QDirIterator files(folder.path(),{"*.ydk"},QDir::Files,QDirIterator::Subdirectories);
     while(files.hasNext() && result.size()<2000) {
         const auto path=files.next();const QFileInfo info(path);const auto name=folder.relativeFilePath(path).chopped(4);

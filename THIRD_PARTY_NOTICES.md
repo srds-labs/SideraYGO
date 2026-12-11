@@ -9,6 +9,8 @@ Sidera YGO 由 SRDS 继续开发，基于 Fluorohydride/ygopro 及后续贡献�
 | 卡片脚本 | 子模块 `66232744a40518620b921940292e4e6998753acc` | GPL v2，见 `script/LICENSE`；脚本各自保留贡献者信息 |
 | Qt | 6.8.3，Core/Gui/Quick/QuickControls2/Qml/Sql/Network 等 | 多许可证，按具体文件及模块声明选择；本次 SDK 中所用主要模块头文件均列出 LGPL-3.0-only、GPL-2.0-only、GPL-3.0-only 或商业授权选项；不是将所有 Qt 模块一概视为 GPL v2 |
 | libevent | 2.1.12-stable，`event/` | BSD 3-Clause 及随附的个别文件声明，保留 `event/LICENSE` |
+| libarchive | 3.8.11，`libarchive/`，静态链接的资源解包组件 | BSD 类许可证及各文件声明，原文 `libarchive/COPYING`；[固定发布版本](https://github.com/libarchive/libarchive/releases/tag/v3.8.11) |
+| Zstandard | 1.6.0，`zstd/`，静态链接 | 采用 BSD 3-Clause，原文 `zstd/LICENSE`；[固定发布版本](https://github.com/meta/zstd/releases/tag/v1.6.0) |
 | Lua | 5.4.8，`lua/` | MIT，原文在 `lua/src/lua.h` 末尾 |
 | SQLite | 3.50.1 头文件，`sqlite3/`；运行时 SQLite 随 Qt Sql 插件 | SQLite 公共领域声明，见源码；Qt 插件本身遵循 Qt 许可 |
 | miniaudio | `b04047d31e5e6184be728264c2e058772a6b963f` 的 `extras/miniaudio_split/` | 公共领域或 MIT-0，原文在 `miniaudio.h` 末尾；[来源](https://github.com/mackron/miniaudio/commit/b04047d31e5e6184be728264c2e058772a6b963f) |

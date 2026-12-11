@@ -10,6 +10,7 @@ if(MSVC)
 endif()
 
 qt_add_library(sidera_client_model STATIC
+    src/resource_update.cpp src/resource_update.h
     src/app_identity.cpp src/app_identity.h
     src/card_catalog.cpp src/card_catalog.h
     src/deck_document.cpp src/deck_document.h
@@ -18,26 +19,32 @@ qt_add_library(sidera_client_model STATIC
     src/mycard_service.cpp src/mycard_service.h
     src/selection_session.h src/duel_protocol.h
     src/duel_session.cpp src/duel_session.h src/duel_state.cpp src/duel_state.h)
-target_link_libraries(sidera_client_model PUBLIC Qt6::Core Qt6::Sql Qt6::Network)
+target_link_libraries(sidera_client_model PUBLIC Qt6::Core Qt6::Sql Qt6::Network PRIVATE archive_static)
+target_compile_definitions(sidera_client_model PRIVATE LIBARCHIVE_STATIC)
 if(WIN32)
     target_link_libraries(sidera_client_model PRIVATE Crypt32)
 endif()
 target_include_directories(sidera_client_model PUBLIC src)
 
-qt_add_executable(SideraYGO src/main.cpp src/duel_audio.cpp src/duel_audio.h)
+qt_add_executable(SideraYGO src/main.cpp src/duel_audio.cpp src/duel_audio.h src/resource_startup.cpp src/resource_startup.h)
 target_include_directories(SideraYGO PRIVATE ../miniaudio)
 add_library(sidera_client_audio STATIC ../miniaudio/miniaudio.c)
 target_link_libraries(SideraYGO PRIVATE sidera_client_audio sidera_client_model Qt6::Quick Qt6::QuickControls2)
 qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0
-    QML_FILES qml/Main.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
+    QML_FILES qml/Main.qml qml/ResourceStartup.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
     qml/ConnectionDialog.qml qml/MyCardDialog.qml qml/PracticeOpeningDialog.qml qml/DeckStorageBox.qml qml/ResponseDialog.qml qml/DuelInteraction.qml qml/CardStatus.qml qml/TimingControls.qml qml/DuelStatusPanel.qml qml/DuelAnimations.qml qml/FieldPrompt.qml qml/ControlIcon.qml
     qml/Theme.js qml/UiButton.qml qml/HomeActionButton.qml qml/DeckProjection.qml qml/DeckCaseButton.qml qml/DeckBoxPicker.qml qml/ChatPanel.qml qml/ChatMessage.qml qml/MetricBadge.qml qml/CardGeometry.js qml/CardPile.qml qml/AnimatedDialog.qml qml/FieldGrid.qml qml/CardActivity.qml qml/SelectionOutline.qml qml/HandGesture.qml qml/AccountAvatar.qml qml/AccountRating.qml qml/DeckEditorDialog.qml
     RESOURCES qml/art/rps-scissors.svg qml/art/rps-rock.svg qml/art/rps-paper.svg
     qml/art/mycard-icon.png qml/art/default-avatar.jpg qml/art/Oxanium.ttf qml/art/Oxanium-LICENSE.txt)
 set_target_properties(SideraYGO PROPERTIES WIN32_EXECUTABLE TRUE)
 if(WIN32)
+    add_executable(SideraLauncher WIN32 windows/launcher.cpp)
+    target_link_libraries(SideraLauncher PRIVATE user32)
+    if(MSVC)
+        set_property(TARGET SideraLauncher PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
     set(SIDERA_BINARY_NAME "SideraYGO")
     set(SIDERA_FILE_DESCRIPTION "Sidera YGO")
     configure_file(windows/version.rc.in client-version.rc @ONLY)
@@ -47,6 +54,10 @@ endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 6.8 REQUIRED COMPONENTS Test QuickTest)
+    qt_add_executable(sidera_resource_tests tests/resource_test.cpp)
+    target_link_libraries(sidera_resource_tests PRIVATE sidera_client_model Qt6::Test archive_static)
+    target_compile_definitions(sidera_resource_tests PRIVATE LIBARCHIVE_STATIC)
+    add_test(NAME sidera_resources COMMAND sidera_resource_tests -o "${CMAKE_CURRENT_BINARY_DIR}/resource-test-results.txt,txt")
     qt_add_executable(sidera_client_mycard_tests tests/mycard_test.cpp)
     target_link_libraries(sidera_client_mycard_tests PRIVATE sidera_client_model Qt6::Test)
     add_test(NAME sidera_client_mycard COMMAND sidera_client_mycard_tests -o "${CMAKE_CURRENT_BINARY_DIR}/mycard-test-results.txt,txt")

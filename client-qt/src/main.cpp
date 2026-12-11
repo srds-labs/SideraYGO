@@ -1,6 +1,8 @@
 #include "client_controller.h"
 #include "app_identity.h"
 #include "duel_audio.h"
+#include "resource_startup.h"
+#include "resource_update.h"
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
@@ -11,11 +13,15 @@
 #include <QQuickWindow>
 #include <QTimer>
 #include <QImage>
+#include <QLockFile>
+#include <QSettings>
+#include <QTemporaryDir>
 #include <cstdio>
 #include <cstring>
 #include <memory>
 
 int main(int argc, char* argv[]) {
+    for(int i=1;i<argc;++i)if(std::strcmp(argv[i],"--update-resources")==0 || std::strcmp(argv[i],"--resource-startup-smoke")==0){qputenv("QT_QPA_PLATFORM","offscreen");qputenv("QT_QUICK_BACKEND","software");qputenv("QT_QPA_FONTDIR",(qEnvironmentVariable("SystemRoot")+"/Fonts").toUtf8());}
     // 截图或显卡兼容性诊断时可选择软件渲染；正常启动仍使用 Qt 默认后端。
     for(int i = 1; i < argc; ++i)
         if(std::strcmp(argv[i], "--software") == 0) qputenv("QT_QUICK_BACKEND", "software");
@@ -25,12 +31,15 @@ int main(int argc, char* argv[]) {
         std::fflush(stderr);
     });
     QGuiApplication app(argc, argv);
-    sidera::initializeIdentity();
     QGuiApplication::setApplicationDisplayName("Sidera YGO");
     QQuickStyle::setStyle("Basic");
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Sidera YGO — SRDS"));
     parser.addOptions({{"help", QStringLiteral("显示帮助")},
+                       {"resource-home", QStringLiteral("Sidera 自有资源和玩家数据目录"), "directory"},
+                       {"update-resources", QStringLiteral("无窗口下载并校验自有资源，然后退出")},
+                       {"offline", QStringLiteral("使用已有自有资源，跳过本次更新检查")},
+                       {"resource-startup-smoke", QStringLiteral("离屏验证资源下载界面，不联网")},
                        {"data-root", QStringLiteral("包含 cards.cdb 的 YGOPro 资源目录"), "directory"},
                        {{"h", "host"}, QStringLiteral("服务器地址"), "host", "mygo.superpre.pro"},
                        {{"p", "port"}, QStringLiteral("服务器端口"), "port", "888"},
@@ -50,27 +59,36 @@ int main(int argc, char* argv[]) {
                        {"window-size", QStringLiteral("初始窗口大小，如 1280x800"), "size"}});
     parser.process(app);
     if(parser.isSet("help")) parser.showHelp();
+    if(parser.isSet("resource-startup-smoke"))return sidera::resourceStartupSmoke(app,parser.value("capture"));
     if(parser.isSet("join") && (parser.value("host").isEmpty() || parser.isSet("smoke-test"))) {
         qWarning("连接需要指定服务器，且不能同时运行示例场面测试"); return 2;
     }
     QString root = parser.value("data-root");
-    if(root.isEmpty()) {
-        QString databaseOnly;
-        QDir candidate(QCoreApplication::applicationDirPath());
-        do {
-            if(candidate.exists("cards.cdb")) {
-                if(databaseOnly.isEmpty()) databaseOnly = candidate.absolutePath();
-                if(candidate.exists("pics")) { root = candidate.absolutePath(); break; }
-            }
-        } while(candidate.cdUp());
-        // 开发仓库通常只有卡库；优先发现本机 MyCard 的完整资源，不复制或修改安装目录。
-        const auto roaming = qEnvironmentVariable("APPDATA");
-        const QDir mycard(QDir(roaming).filePath("MyCardLibrary/ygopro"));
-        if(root.isEmpty() && !roaming.isEmpty() && mycard.exists("cards.cdb") && mycard.exists("pics"))
-            root = mycard.absolutePath();
-        if(root.isEmpty()) root = databaseOnly.isEmpty() ? QDir::currentPath() : databaseOnly;
+    QString managedHome;
+    std::unique_ptr<QLockFile> resourceSession;
+    if(parser.isSet("update-resources") && (!root.isEmpty() || parser.isSet("offline") || parser.isSet("smoke-test") || parser.isSet("home-smoke-test") || parser.isSet("connection-check"))){qWarning("资源更新不能与其他启动模式同时使用。");return 2;}
+    if(root.isEmpty() && !parser.isSet("smoke-test") && !parser.isSet("home-smoke-test") && !parser.isSet("connection-check")) {
+        managedHome=parser.value("resource-home");
+        if(managedHome.isEmpty())managedHome=QDir(QCoreApplication::applicationDirPath()).filePath("resources");
+        managedHome=QDir(managedHome).absolutePath();
+        try{sidera::validateResourceLocation(managedHome+"/session.lock");}catch(const std::exception& e){qWarning("%s",e.what());return 2;}
+        if(!QDir().mkpath(managedHome)){qWarning("软件资源目录不可写。");return 2;}
+        resourceSession=std::make_unique<QLockFile>(managedHome+"/session.lock");resourceSession->setStaleLockTime(0);
+        if(!resourceSession->tryLock()){qWarning("此资源目录已有 Sidera 进程正在使用。");return 2;}
+        root=sidera::prepareResources(app,managedHome,parser.isSet("update-resources"),parser.isSet("offline"));
+        if(root.isEmpty())return 2;
+        if(parser.isSet("update-resources")){qInfo().noquote()<<"Sidera resource update: PASS; root="+root;return 0;}
     }
+    if(root.isEmpty())root=QCoreApplication::applicationDirPath();
+    std::unique_ptr<QTemporaryDir> smokeProfile;
+    if(parser.isSet("smoke-test") || parser.isSet("home-smoke-test")){
+        // 无人值守验收不读取/迁移正式账号，也不更改用户的卡组选择。
+        smokeProfile=std::make_unique<QTemporaryDir>();if(!smokeProfile->isValid())return 2;
+        QCoreApplication::setOrganizationName("SRDS.Tests");QCoreApplication::setApplicationName("SideraSmoke");
+        QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,smokeProfile->path());
+    }else sidera::initializeIdentity();
     sidera::ClientController controller;
+    if(!managedHome.isEmpty())controller.setManagedUserRoot(managedHome+"/user");
     controller.duelSession().setPresentationEnabled(true);
     controller.loadData(QUrl::fromLocalFile(root));
     // 在 QML 窗口创建前准备首页，首帧不再短暂显示示例对局。
@@ -110,7 +128,10 @@ int main(int argc, char* argv[]) {
         if(parser.isSet("deck")) {
             QString deck=parser.value("deck");
             if(!deck.endsWith(".ydk",Qt::CaseInsensitive)) deck+=".ydk";
-            if(!QFileInfo(deck).isAbsolute()) deck=QDir(root).filePath("deck/"+parser.value("deck-category")+"/"+deck);
+            if(!QFileInfo(deck).isAbsolute()) {
+                const auto category=parser.value("deck-category");
+                deck=QDir(controller.deckDirectory().toLocalFile()).filePath(category.isEmpty()?deck:category+"/"+deck);
+            }
             auto submitted=std::make_shared<bool>(false);
             QObject::connect(&session,&sidera::DuelSession::changed,&app,[&,deck,submitted]{
                 if(session.joined()&&!session.observer()&&!*submitted) {

@@ -35,7 +35,8 @@ A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 | `client-qt/tests/`、`tests/` | Qt/QML 与原有数据、录像回归测试 |
 | `tools/` | 依赖准备、录像分析及开发工具 |
 | `docs/` | 维护说明、上游说明和历史开发记录 |
-| `cmake/`、`premake5.lua`、`resource/` | 原版构建及资源历史，非 Sidera 默认入口 |
+| `cmake/` | Sidera 资源解包依赖配置及原版 CMake 辅助文件 |
+| `premake5.lua`、`resource/` | 原版构建及资源历史，非 Sidera 默认入口 |
 
 客户端通过现有 TCP 协议连接房间，使用独立进程完成练习与录像重建。保留 `ygo` 命名空间的上游代码和 `YGOPRO_HEADLESS` 等兼容标识，不按品牌名称替换协议内容。
 
@@ -50,9 +51,11 @@ cd SideraYGO
 ./client-qt/build.ps1 -QtPath C:/Qt/6.8.3/msvc2022_64 -Deploy
 ```
 
-依赖脚本只准备当前引擎所需的固定版本源码，校验下载摘要；已有目录不会被覆盖。构建入口位于仓库根目录，输出在 `build/sidera-main/Release/`；部署输出为 `build/sideraygo-portable/`。两个可执行文件必须放在同一目录。
+依赖脚本准备客户端与引擎所需的固定版本源码，校验下载摘要；已有目录不会被覆盖。构建入口位于仓库根目录，输出在 `build/sidera-main/Release/`；部署输出为 `build/sideraygo-portable/`。运行包中的客户端与引擎两个可执行文件必须放在同一目录。
 
-游戏资源不包含在程序包中。将 `--data-root` 指向自己已有的合法资源目录（含 `cards.cdb`，以及相配套的 `script/`、`pics/` 等）：
+游戏资源不包含在程序包中。普通启动会从 MyCard 相同的官方源下载中文资源，保存在本软件运行目录的 `resources/`，之后启动时自动检查更新；不再依赖本机 MyCard 的安装目录。首次下载约 1.1 GB，进度在启动界面显示；更新失败可重试，已有资源时也可离线使用。卡组与录像另存于 `resources/user/`，不会被资源更新覆盖。详见[资源管理说明](docs/resource-updates.md)。
+
+开发或手动资源模式仍可将 `--data-root` 指向自己已有的合法资源目录（含 `cards.cdb`，以及相配套的 `script/`、`pics/` 等）；显式指定时不自动更新该目录：
 
 ```powershell
 ./build/sideraygo-portable/SideraYGO.exe --data-root D:/Games/MyCard/ygopro
@@ -93,6 +96,8 @@ Sidera YGO 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关�
 
 ### Codex 项目与日常命令
 
+本机已有运行包时，双击项目主目录的 `SideraYGO.exe` 即可打开测试版。这是原生 Windows EXE 入口，不经过 CMD 或 PowerShell，也不强制指定 `build/dev-data/`。程序及依赖仍位于 `build/sideraygo-portable/`，不要单独移动运行包中的 EXE。入口由 Package 生成并被 Git 忽略；它不自动构建，更新源码后先执行 Package。
+
 仓库的 [AGENTS.md](AGENTS.md) 记录开发约定，[Actions 配置](.codex/environments/environment.toml) 提供准备环境、构建并测试、运行测试、生成运行包和 Run。这些按钮统一调用 `tools/windows/dev.ps1`，需要 PowerShell 7（`pwsh`）；完整补充回归还需要 PATH 中的 `g++`。
 
 先在本机创建 `.codex/local.psd1`（已被 Git 忽略），填写实际路径：
@@ -116,6 +121,6 @@ Sidera YGO 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关�
 ./tools/windows/dev.ps1 -Action Run
 ```
 
-Build 包含 Release 构建、CTest、Python 单元测试、录像手牌可见性及两个独立 C++ 回归；Test 只测试当前已有构建。Package 另外生成并验证独立运行包。Run 打开上次打包的可见程序，使用正常用户配置与独立测试资源，不自动构建；供用户主动使用，代理调用前需获明确许可。修改源码后需重新 Package。`-DataRoot` 可显式指定另一份独立测试资源，`-Replay` 可指定录像；未提供录像会明确跳过该外部样本用例。
+Build 包含 Release 构建、CTest、Python 单元测试、录像手牌可见性及两个独立 C++ 回归；Test 只测试当前已有构建。Package 另外生成并验证独立运行包，同时生成主目录 EXE 入口。Run 打开上次打包的可见程序，默认与双击运行包 EXE 的参数一致，不自动构建；供用户主动使用，代理调用前需获明确许可。修改源码后需重新 Package。`-DataRoot` 可显式指定另一份独立测试资源，`-Replay` 可指定录像；未提供录像会明确跳过该外部样本用例。
 
 每个 worktree 有独立的 build 目录；本地配置不随 Git 复制，需要在新工作树中配置后再次 Setup。可复用只读 Qt SDK，不要复制旧 CMake 缓存，也不要共享可写测试卡组。自动测试默认离屏、软件渲染；实际窗口、硬件声画和真实服务验收属于独立范围，代理不得因此自行操作桌面。

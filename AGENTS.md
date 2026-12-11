@@ -2,6 +2,7 @@
 ## 约定与偏好
 - 通用开发、授权、Git 和用户确认阶段完成后的收尾遵循全局 AGENTS.md，不新增逐任务确认；本项目另遵循以下后台调试和桌面许可偏好。主动根据用户明确表达、纠正或反复一致的稳定偏好维护本文件；不固化临时要求，不自行增加审批或扩大授权，并说明改动与恢复方式。用户本轮只读要求优先，不修改文件。
 - 默认后台代码、日志和测试调试。未经针对该操作的明确许可，不控制桌面、切换/激活窗口、注入系统键鼠、截桌面或启动可见窗口；不得用其他脚本绕过。确需操作先说明后台方法不足、对象、影响和结束方式，已有同范围明确许可不重复申请。
+- 用户日常入口使用主目录原生 EXE，不提供 CMD 作为主入口；日常启动不得强制使用缺图的测试资源。资源应由 Sidera 自行从 MyCard 同源下载、保存和更新，不默认依赖本机 MyCard 安装目录。
 ## 项目边界
 - Windows 优先的 Qt Quick 客户端。根 CMakeLists.txt 为构建入口；client-qt/src 为模型/协议，client-qt/qml 为界面，client-qt/engine 为无界面 SideraEngine；gframe 仍复用上游，ocgcore 与 script 是固定子模块。
 - 不顺手升级核心、删除上游或全局改名。保持 MyCard/YGOPRO、YDK/YRP、资源格式和旧用户配置迁移兼容；保留 GPL 和第三方署名。不自动发布 Release 或上传游戏资源/录像；历史修改遵循全局授权。
@@ -15,5 +16,6 @@
 ## 按需阅读
 - 初次认识架构：[README](README.md#架构与目录) 的架构章节。准备环境、依赖、Actions 或 worktree：[README](README.md#windows-构建与运行) 的构建与日常命令章节。
 - 界面/启动/动画调试前：[docs/debugging.md](docs/debugging.md)，含 Qt Quick 测试、YGO_TEST_CAPTURE_DIR、smoke/home-smoke、程序截图及隔离设置。
+- 资源下载/更新/启动入口改动前：[docs/resource-updates.md](docs/resource-updates.md)，遵守快照切换、官方源校验和玩家目录隔离约束。
 - 引擎/协议/录像改动前：[docs/engine-compatibility.md](docs/engine-compatibility.md)；录像分析工具再读 [tools/replay_log/README.md](tools/replay_log/README.md)。
 - 品牌/配置迁移、恢复旧工作区、核对历史验证或公开发行：[开发交接](docs/DEVELOPMENT_HANDOFF.md)、[迁移验收](docs/MIGRATION_VALIDATION.md) 对应章节；历史路径和验证记录不当作当前事实。

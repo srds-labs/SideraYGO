@@ -11,6 +11,8 @@ $files = @{
     'lua/src/lua.h' = 'Lua-license-and-header.h'
     'miniaudio/miniaudio.h' = 'miniaudio-license-and-header.h'
     'sqlite3/sqlite3.h' = 'sqlite-license-and-header.h'
+    'libarchive/COPYING' = 'libarchive-COPYING.txt'
+    'zstd/LICENSE' = 'zstd-LICENSE.txt'
     'client-qt/qml/art/Oxanium-LICENSE.txt' = 'Oxanium-LICENSE.txt'
 }
 foreach ($item in $files.GetEnumerator()) { Copy-Item -LiteralPath (Join-Path $RepositoryRoot $item.Key) -Destination (Join-Path $notices $item.Value) }

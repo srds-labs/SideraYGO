@@ -311,7 +311,7 @@ FocusScope {
     }
     Timer {id:searchDelay;interval:180;onTriggered:dialog.refreshSearch()}
     FileDialog {id:openFile;title:"打开卡组";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:dialog.editor.open(selectedFile)}
-    FileDialog {id:saveFile;title:"保存卡组";fileMode:FileDialog.SaveFile;defaultSuffix:"ydk";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:{if(dialog.editor.save(selectedFile))dialog.files=client.deckFiles()}}
+    FileDialog {id:saveFile;title:"保存卡组";currentFolder:client.deckDirectory;fileMode:FileDialog.SaveFile;defaultSuffix:"ydk";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:{if(dialog.editor.save(selectedFile))dialog.files=client.deckFiles()}}
     AnimatedDialog {
         id:discardDialog;anchors.centerIn:parent;width:340;modal:true;title:"当前卡组尚未保存"
         ColumnLayout {
