@@ -179,3 +179,9 @@ GitHub Actions 转移前运行 `48450626784` 成功且已随仓库保留；最�
 - 首次在线探测曾遇到 TLS 主机名不匹配错误；未绕过证书验证，后续重试两次成功。未对网络或官方源配置作更改。
 
 证据在 `build/resource-fast-start-package.log`、`build/resource-fast-start-verification.log`、`build/resource-fast-start-1.log` 和 `build/resource-fast-start-2.log`。本次没有关闭用户窗口、控制桌面或改写玩家数据；旧版目录及指针备份保留用于回退。
+
+### 程序版本自动保留（2026-12-12）
+
+发布成功后新增自动清理：保留当前程序、指针记录的上一已验证程序和仍被占用的更老程序。进程、整版文件占用、维护锁、路径链接及回退信息检查任一不确定时保留；退出的旧程序在下次发布或主动维护时重试。共享资源、玩家数据、旧平铺安装和未知目录不清理，详细范围见 [资源管理说明](resource-updates.md#程序版本保留与清理)。
+
+本次仅修改程序包维护脚本和文档，定向执行 `tests/runtime_publish_test.ps1` 的 13 项检查，均通过；包含自己的隐藏 loopback 进程运行时保留整版、退出后清理，不涉及玩家进程。实际安装目录检查通过，当时仅有一个版本，删除 0 个版本；未重建客户端或重复无关 Qt/游戏回归。证据为 `build/runtime-retention-tests.log` 与 `build/runtime-retention-local.log`。
