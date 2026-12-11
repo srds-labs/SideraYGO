@@ -21,7 +21,7 @@
 #include <memory>
 
 int main(int argc, char* argv[]) {
-    for(int i=1;i<argc;++i)if(std::strcmp(argv[i],"--update-resources")==0 || std::strcmp(argv[i],"--resource-startup-smoke")==0){qputenv("QT_QPA_PLATFORM","offscreen");qputenv("QT_QUICK_BACKEND","software");qputenv("QT_QPA_FONTDIR",(qEnvironmentVariable("SystemRoot")+"/Fonts").toUtf8());}
+    for(int i=1;i<argc;++i)if(std::strcmp(argv[i],"--update-resources")==0 || std::strcmp(argv[i],"--repair-resources")==0 || std::strcmp(argv[i],"--resource-startup-smoke")==0){qputenv("QT_QPA_PLATFORM","offscreen");qputenv("QT_QUICK_BACKEND","software");qputenv("QT_QPA_FONTDIR",(qEnvironmentVariable("SystemRoot")+"/Fonts").toUtf8());}
     // 截图或显卡兼容性诊断时可选择软件渲染；正常启动仍使用 Qt 默认后端。
     for(int i = 1; i < argc; ++i)
         if(std::strcmp(argv[i], "--software") == 0) qputenv("QT_QUICK_BACKEND", "software");
@@ -37,7 +37,8 @@ int main(int argc, char* argv[]) {
     parser.setApplicationDescription(QStringLiteral("Sidera YGO — SRDS"));
     parser.addOptions({{"help", QStringLiteral("显示帮助")},
                        {"resource-home", QStringLiteral("Sidera 自有资源和玩家数据目录"), "directory"},
-                       {"update-resources", QStringLiteral("无窗口下载并校验自有资源，然后退出")},
+                       {"update-resources", QStringLiteral("无窗口检查资源更新，无更新时快速退出")},
+                       {"repair-resources", QStringLiteral("无窗口完整校验并修复自有资源，然后退出")},
                        {"offline", QStringLiteral("使用已有自有资源，跳过本次更新检查")},
                        {"resource-startup-smoke", QStringLiteral("离屏验证资源下载界面，不联网")},
                        {"data-root", QStringLiteral("包含 cards.cdb 的 YGOPro 资源目录"), "directory"},
@@ -66,18 +67,19 @@ int main(int argc, char* argv[]) {
     QString root = parser.value("data-root");
     QString managedHome;
     std::unique_ptr<QLockFile> resourceSession;
-    if(parser.isSet("update-resources") && (!root.isEmpty() || parser.isSet("offline") || parser.isSet("smoke-test") || parser.isSet("home-smoke-test") || parser.isSet("connection-check"))){qWarning("资源更新不能与其他启动模式同时使用。");return 2;}
+    const bool resourceOnly=parser.isSet("update-resources") || parser.isSet("repair-resources");
+    if(resourceOnly && (!root.isEmpty() || parser.isSet("offline") || parser.isSet("smoke-test") || parser.isSet("home-smoke-test") || parser.isSet("connection-check"))){qWarning("资源更新不能与其他启动模式同时使用。");return 2;}
     if(root.isEmpty() && !parser.isSet("smoke-test") && !parser.isSet("home-smoke-test") && !parser.isSet("connection-check")) {
         managedHome=parser.value("resource-home");
-        if(managedHome.isEmpty())managedHome=QDir(QCoreApplication::applicationDirPath()).filePath("resources");
+        if(managedHome.isEmpty())managedHome=sidera::resourceHomeForRuntime(QCoreApplication::applicationDirPath());
         managedHome=QDir(managedHome).absolutePath();
         try{sidera::validateResourceLocation(managedHome+"/session.lock");}catch(const std::exception& e){qWarning("%s",e.what());return 2;}
         if(!QDir().mkpath(managedHome)){qWarning("软件资源目录不可写。");return 2;}
         resourceSession=std::make_unique<QLockFile>(managedHome+"/session.lock");resourceSession->setStaleLockTime(0);
         if(!resourceSession->tryLock()){qWarning("此资源目录已有 Sidera 进程正在使用。");return 2;}
-        root=sidera::prepareResources(app,managedHome,parser.isSet("update-resources"),parser.isSet("offline"));
+        root=sidera::prepareResources(app,managedHome,resourceOnly,parser.isSet("offline"),parser.isSet("repair-resources"));
         if(root.isEmpty())return 2;
-        if(parser.isSet("update-resources")){qInfo().noquote()<<"Sidera resource update: PASS; root="+root;return 0;}
+        if(resourceOnly){qInfo().noquote()<<"Sidera resource update: PASS; root="+root;return 0;}
     }
     if(root.isEmpty())root=QCoreApplication::applicationDirPath();
     std::unique_ptr<QTemporaryDir> smokeProfile;

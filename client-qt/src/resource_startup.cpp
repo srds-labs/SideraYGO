@@ -9,12 +9,12 @@
 #include <QDebug>
 
 namespace sidera {
-QString prepareResources(QGuiApplication& app,const QString& home,bool headless,bool offline) {
+QString prepareResources(QGuiApplication& app,const QString& home,bool headless,bool offline,bool repair) {
     QString existing;
     try { existing=activeResourceRoot(home); }
     catch(const std::exception& e){qWarning("%s",e.what());return {};}
     if(offline){if(existing.isEmpty())qWarning("尚未下载资源，无法离线启动。");return existing;}
-    ResourceUpdate update(home);QEventLoop loop;QString result;
+    ResourceUpdate update(home,repair);QEventLoop loop;QString result;
     QQmlApplicationEngine engine;QObject* window=nullptr;
     const bool quitOnClose=app.quitOnLastWindowClosed();app.setQuitOnLastWindowClosed(false);
     if(!headless){

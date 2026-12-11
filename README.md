@@ -58,7 +58,7 @@ cd SideraYGO
 开发或手动资源模式仍可将 `--data-root` 指向自己已有的合法资源目录（含 `cards.cdb`，以及相配套的 `script/`、`pics/` 等）；显式指定时不自动更新该目录：
 
 ```powershell
-./build/sideraygo-portable/SideraYGO.exe --data-root D:/Games/MyCard/ygopro
+./SideraYGO.exe --data-root D:/Games/MyCard/ygopro
 ```
 
 也可手动构建：
@@ -96,7 +96,7 @@ Sidera YGO 是非官方社区项目，与 KONAMI 无隶属、赞助或授权关�
 
 ### Codex 项目与日常命令
 
-本机已有运行包时，双击项目主目录的 `SideraYGO.exe` 即可打开测试版。这是原生 Windows EXE 入口，不经过 CMD 或 PowerShell，也不强制指定 `build/dev-data/`。程序及依赖仍位于 `build/sideraygo-portable/`，不要单独移动运行包中的 EXE。入口由 Package 生成并被 Git 忽略；它不自动构建，更新源码后先执行 Package。
+本机已有运行包时，双击项目主目录的 `SideraYGO.exe` 即可打开测试版。这是原生启动器，不经过 CMD 或 PowerShell，也不强制指定 `build/dev-data/`。它根据 `build/sideraygo-portable/current.txt` 打开 `versions/` 中的当前程序；资源和卡组共用安装目录下的 `resources/`。Package 在独立版本目录生成并验证新版后切换指针，不覆盖旧窗口使用的 EXE/DLL；下次启动使用新版。不要单独移动版本目录内的 EXE，也不要再从安装目录顶层遗留的旧 EXE 启动。入口由 Package 生成并被 Git 忽略；它不自动构建，更新源码后先执行 Package。
 
 仓库的 [AGENTS.md](AGENTS.md) 记录开发约定，[Actions 配置](.codex/environments/environment.toml) 提供准备环境、构建并测试、运行测试、生成运行包和 Run。这些按钮统一调用 `tools/windows/dev.ps1`，需要 PowerShell 7（`pwsh`）；完整补充回归还需要 PATH 中的 `g++`。
 

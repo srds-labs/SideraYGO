@@ -21,11 +21,12 @@ QList<ResourcePackage> parseResourcePackages(const QByteArray& data);
 QString resourceVersion(const QByteArray& catalog);
 QString activeResourceRoot(const QString& home);
 void validateResourceLocation(const QString& home);
+QString resourceHomeForRuntime(const QString& applicationDirectory);
 
 class ResourceUpdate : public QThread {
     Q_OBJECT
 public:
-    explicit ResourceUpdate(QString home, QObject* parent = nullptr);
+    explicit ResourceUpdate(QString home, bool verifyInstalled = false, QObject* parent = nullptr);
     QString home() const { return home_; }
     QString resultRoot, error;
     bool succeeded = false;
@@ -38,5 +39,6 @@ protected:
                              std::function<void(qint64)> onBytes = {});
 private:
     QString home_;
+    bool verifyInstalled_;
 };
 }

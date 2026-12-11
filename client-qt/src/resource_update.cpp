@@ -222,11 +222,23 @@ QString activeResourceRoot(const QString& home) {
     const auto id=QJsonDocument::fromJson(file.readAll()).object().value("snapshot").toString();
     if(!QRegularExpression("^[0-9a-f]{64}$").match(id).hasMatch())return {};
     const auto path=QDir(home).filePath("versions/"+id);rejectLinks(path);
-    if(!QFileInfo::exists(path+"/cards.cdb") || !QFileInfo::exists(path+"/script/utility.lua"))return {};
+    for(const auto& required:{"cards.cdb","script/utility.lua","strings.conf","lflist.conf"}) {
+        const auto file=path+"/"+required;rejectLinks(file);
+        if(!QFileInfo(file).isFile())return {};
+    }
     return path;
 }
 void validateResourceLocation(const QString& home) { rejectLinks(home); }
-ResourceUpdate::ResourceUpdate(QString home,QObject* parent):QThread(parent),home_(QDir(home).absolutePath()){}
+QString resourceHomeForRuntime(const QString& applicationDirectory) {
+    QDir directory(applicationDirectory);
+    const auto version=directory.dirName();
+    if(QRegularExpression("^[0-9a-f]{32}$").match(version).hasMatch() && directory.cdUp() && directory.dirName()=="versions") {
+        directory.cdUp();
+        if(QFileInfo(directory.filePath("current.txt")).isFile())return directory.filePath("resources");
+    }
+    return QDir(applicationDirectory).filePath("resources");
+}
+ResourceUpdate::ResourceUpdate(QString home,bool verifyInstalled,QObject* parent):QThread(parent),home_(QDir(home).absolutePath()),verifyInstalled_(verifyInstalled){}
 QByteArray ResourceUpdate::fetch(QNetworkAccessManager& network,const QUrl& url,qint64 limit,QIODevice* output,const QByteArray& body,std::function<void(qint64)> onBytes) {
     return request(network,url,limit,output,body,onBytes);
 }
@@ -241,10 +253,12 @@ void ResourceUpdate::run() {
         emit progress(QStringLiteral("正在检查官方资源版本…"),-1);
         const auto version=resourceVersion(fetch(network,QUrl("https://cdntx.moecube.com/apps.json"),16*1024*1024));
         const auto checksumBytes=fetch(network,QUrl(api("checksums",version)),32*1024*1024);
-        const auto manifest=parseResourceChecksums(checksumBytes);
         const auto id=QString::fromLatin1(QCryptographicHash::hash(checksumBytes,QCryptographicHash::Sha256).toHex());
         const auto previous=activeResourceRoot(home_),destination=home_+"/versions/"+id;
-        // 每次核对本地摘要，既支持增量更新，也修复缺失或损坏资源。
+        // 指针仅在完整校验成功后写入；清单未变时复用快照，不遍历或读取所有资源。
+        if(previous==destination && !verifyInstalled_){resultRoot=previous;succeeded=true;emit progress(QStringLiteral("资源已是最新版本"),1);return;}
+        const auto manifest=parseResourceChecksums(checksumBytes);
+        // 仅新清单、缺少关键文件或主动修复时核对本地摘要。
         QJsonArray changed;QSet<QString> changedNames;int checked=0;
         for(auto it=manifest.cbegin();it!=manifest.cend();++it){
             checkCancelled();const auto file=previous+"/"+it.key();rejectLinks(file);

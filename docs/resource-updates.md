@@ -4,12 +4,15 @@
 
 ## 用户入口与目录
 
-Package 在项目主目录生成原生 `SideraYGO.exe`。它打开 `build/sideraygo-portable/SideraYGO.exe`，不经过 CMD，不附加测试资源路径。两种 EXE 入口使用同一运行包和资源，运行包内的 EXE 与 DLL、插件、引擎应一起保留。
+Package 在项目主目录生成原生 `SideraYGO.exe` 启动器。它读取 `build/sideraygo-portable/current.txt`，打开 `versions/<程序版本>/SideraYGO.exe`，不经过 CMD，不附加测试资源路径。运行包内的 EXE 与 DLL、插件、引擎一起保存于该版本目录。启动器启动客户端后退出，不驻留。
 
-未指定 `--data-root` 时，客户端使用运行包下的 `resources/`，首次启动下载，之后每次启动检查。默认不搜索、复制或修改本机 MyCard 的资源、卡组或账号文件。更新在进入主界面前完成，不在对局中替换卡库或脚本。
+未指定 `--data-root` 时，各程序版本共用安装目录下的 `resources/`，不会每次更换程序版本都重新下载。首次启动下载，之后仅比较远端清单摘要与已启用资源快照；摘要相同且四个关键文件存在时直接复用，不遍历或计算卡图、脚本等资源摘要。默认不搜索、复制或修改本机 MyCard 的资源、卡组或账号文件。资源更新在进入主界面前完成，不在对局中替换卡库或脚本。
+
+程序打包先在新的暂存目录部署、验证，再安装到独立的 `versions/<程序版本>/`，原子切换 `current.txt`。旧版程序及其 DLL 不覆盖、不删除，当前窗口继续运行旧版；正常退出后从主目录启动器打开新版。同一资源目录仍只允许一个客户端会话。没有指针的旧运行包仍可由启动器兼容打开；迁移后安装目录顶层旧 EXE 属于旧版，请使用项目主目录启动器。
 
 | 相对运行包的路径 | 内容 |
 | --- | --- |
+| `current.txt`、`versions/<程序版本>/` | 当前程序版本与完整运行文件；不包含共享资源 |
 | `resources/active.json` | 当前启用的资源快照指针，原子写入 |
 | `resources/versions/<清单摘要>/` | 完整、校验后的资源版本 |
 | `resources/downloads/` | 已下载的官方资源包，可复用以减少失败重试流量 |
@@ -35,16 +38,26 @@ Package 在项目主目录生成原生 `SideraYGO.exe`。它打开 `build/sidera
 
 下载按包缓存；已完成且校验正确的包可复用，尚未完成的单包失败后重新下载。现阶段不承诺单包断点续传。资源与玩家目录分离；同一资源目录的普通客户端和后台更新命令通过会话锁避免并发更新。
 
+清单变化、首次安装或缺少关键文件时才进行完整本地校验；即使官方版本号没变，清单变化也会触发更新。普通启动不主动发现单张卡图的损坏或缺失，需要时执行 `--repair-resources` 完整核对并修复。所有新下载文件仍保留 SHA-256 校验，快速启动不会绕过安装校验。
+
 ## 开发验证
 
 ```powershell
-# 无窗口更新独立资源；不会初始化正式账号和用户配置。
-./build/sideraygo-portable/SideraYGO.exe --update-resources --resource-home D:/SideraTest/resources
+# 获取当前程序路径；直接运行此 EXE 也会共用安装目录的 resources。
+$install = Join-Path (Get-Location) 'build/sideraygo-portable'
+$version = (Get-Content (Join-Path $install 'current.txt')).Trim()
+$program = Join-Path $install "versions/$version/SideraYGO.exe"
+
+# 无窗口检查更新；清单未变时快速返回，不初始化正式账号和配置。
+& $program --update-resources --resource-home D:/SideraTest/resources
+
+# 仅资源有问题时主动执行完整校验与修复。
+& $program --repair-resources --resource-home D:/SideraTest/resources
 
 # 仅离屏检查下载界面，不联网；输出目录须已存在。
-./build/sideraygo-portable/SideraYGO.exe --resource-startup-smoke --capture D:/SideraTest/startup.png
+& $program --resource-startup-smoke --capture D:/SideraTest/startup.png
 ```
 
 普通 `--offline` 启动跳过网络检查并使用已有快照，仍是可见客户端；代理执行前须有桌面许可。`--data-root` 显式外部资源模式跳过自动管理，供开发夹具使用。Build/Test/Package 仍使用隔离测试资源，不能以它们的少量卡图代替用户日常资源。
 
-`client-qt/tests/resource_test.cpp` 覆盖清单、包摘要、中文路径、增量更新、缓存修复、失败保持旧版、玩家目录隔离和恶意路径/链接。首次同源下载、第二次更新检查及新资源的引擎/卡图验证需要单独记录实际结果。依赖源码版本和下载摘要位于 `tools/windows/prepare-dependencies.ps1`；许可证见 [第三方声明](../THIRD_PARTY_NOTICES.md)。
+`client-qt/tests/resource_test.cpp` 覆盖清单、包摘要、中文路径、快速检查、主动修复、增量更新、缓存修复、失败保持旧版、玩家目录隔离和恶意路径/链接。`tests/runtime_publish_test.ps1` 验证旧 EXE 被占用时发布新版、拒绝不完整运行包和切换失败保留原指针。首次同源下载、第二次更新检查及新资源的引擎/卡图验证需要单独记录实际结果。依赖源码版本和下载摘要位于 `tools/windows/prepare-dependencies.ps1`；许可证见 [第三方声明](../THIRD_PARTY_NOTICES.md)。

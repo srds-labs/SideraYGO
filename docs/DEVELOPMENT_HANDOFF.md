@@ -166,3 +166,16 @@ GitHub Actions 转移前运行 `48450626784` 成功且已随仓库保留；最�
 - 更新回归覆盖中文路径、资源与玩家目录隔离、增量更新、损坏包保留旧版、缓存修复、取消后重试及恶意路径/链接。`--smoke-test` 和 `--home-smoke-test` 改为临时配置，自动验收不会读取或迁移正式账号及卡组选择。
 
 证据：`build/resource-package.log`、`build/resource-live-update.err.log`、`build/resource-package-verification.log`、`build/resource-official-engine-results.txt`、`build/resource-packaged-cards.png`、`build/resource-packaged-startup.png`。本次未启动可见窗口、控制桌面或验收硬件声画。资源、EXE、依赖源码、日志及恢复备份均在忽略路径中，不上传游戏资源或发布 Release。旧快照与完整包缓存保留，未实现单包断点续传或自动清理。
+
+### 快速检查与固定启动器（2026-12-12）
+
+按用户反馈，普通启动改为比较官方清单摘要；清单未变且关键文件存在时复用已校验快照，不再遍历计算所有卡图和脚本摘要。首次安装、清单变化、缺少关键文件仍完整校验；新增 `--repair-resources` 供主动修复。即使版本号不变，清单变化也能触发更新。普通启动不会主动发现单张卡图损坏，修复入口见 [资源管理说明](resource-updates.md)。
+
+主目录 EXE 作为稳定启动器，按 `build/sideraygo-portable/current.txt` 选择 `versions/<程序版本>/SideraYGO.exe`。Package 先在新目录部署并离屏验证，再原子切换指针，旧程序和 DLL 保留，正在运行的旧窗口无需关闭或覆盖。各程序版本共用安装目录下的 `resources/`；下一次正常启动才使用新版，不在运行中的窗口热切换程序。同一资源目录仍限制一个会话。安装目录顶层的旧 EXE 保留作历史版本，日常使用主目录启动器。
+
+- 完整 Package 通过 7 组 CTest（300 项通过、5 项既有条件跳过）、Python 25 项、录像手牌可见性及两个 C++ 回归。资源组 18 项包含快速检查、主动修复、关键文件缺失和程序版本共用资源目录。
+- 发布脚本回归验证旧 EXE 锁定时切换新版、拒绝不完整包、指针写入失败保持原版本。原生启动器另验证无旧 EXE 时选择版本目录，以及拒绝越界指针；均未打开可见窗口。
+- 同一份已安装的完整官方资源，在移除 SDK 搜索路径的新版程序中两次检查分别为 0.660、0.658 秒；前一实现观测约 13.5 秒。资源指针及包缓存未变化，没有重新下载；这是资源检查耗时，不是完整可见窗口启动时间，网络延迟仍会影响结果。
+- 首次在线探测曾遇到 TLS 主机名不匹配错误；未绕过证书验证，后续重试两次成功。未对网络或官方源配置作更改。
+
+证据在 `build/resource-fast-start-package.log`、`build/resource-fast-start-verification.log`、`build/resource-fast-start-1.log` 和 `build/resource-fast-start-2.log`。本次没有关闭用户窗口、控制桌面或改写玩家数据；旧版目录及指针备份保留用于回退。

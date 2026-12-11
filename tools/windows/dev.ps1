@@ -40,7 +40,7 @@ foreach ($name in @('PATH', 'QT_QPA_PLATFORM', 'QT_QUICK_BACKEND', 'YGO_ENGINE_T
 }
 try {
     if ($Action -eq 'Run') {
-        $executable = Join-Path $repoRoot 'build/sideraygo-portable/SideraYGO.exe'
+        $executable = Join-Path $repoRoot 'SideraYGO.exe'
         if (-not (Test-Path -LiteralPath $executable)) { throw '请先运行 Package 生成运行包。' }
         Remove-Item Env:QT_QPA_PLATFORM, Env:QT_QUICK_BACKEND -ErrorAction SilentlyContinue
         $launchOptions = @{

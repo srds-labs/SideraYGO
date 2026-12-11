@@ -113,6 +113,12 @@ private slots:
         controller.loadData(QUrl::fromLocalFile(temp.filePath("versions/second")));
         QCOMPARE(controller.replayDirectory().toLocalFile(),temp.filePath("user/replay"));
     }
+    void programVersionsShareResourceHome() {
+        QTemporaryDir temp;const auto id=QString(32,'a');QDir().mkpath(temp.filePath("versions/"+id));
+        QFile pointer(temp.filePath("current.txt"));QVERIFY(pointer.open(QIODevice::WriteOnly));pointer.write(id.toUtf8());pointer.close();
+        QCOMPARE(sidera::resourceHomeForRuntime(temp.filePath("versions/"+id)),temp.filePath("resources"));
+        QCOMPARE(sidera::resourceHomeForRuntime(temp.path()),temp.filePath("resources"));
+    }
     void installsIncrementallyAndKeepsUserData() {
         QTemporaryDir temp;FixtureUpdate update(temp.filePath("resources"));prepareFixture(update,temp.path());execute(update);
         QVERIFY2(update.succeeded,qPrintable(update.error));const auto first=update.resultRoot;QCOMPARE(update.downloads,1);
@@ -131,9 +137,20 @@ private slots:
         update.offline=true;execute(update);QVERIFY(!update.succeeded);QCOMPARE(sidera::activeResourceRoot(update.home()),first);
     }
     void repairsMissingFileUsingVerifiedDownloadCache() {
-        QTemporaryDir temp;FixtureUpdate update(temp.filePath("resources"));prepareFixture(update,temp.path());execute(update);QVERIFY(update.succeeded);
+        QTemporaryDir temp;FixtureUpdate update(temp.filePath("resources"),true);prepareFixture(update,temp.path());execute(update);QVERIFY(update.succeeded);
         const auto root=update.resultRoot;QVERIFY(QFile::remove(root+"/pics/123.jpg"));execute(update);
         QVERIFY2(update.succeeded,qPrintable(update.error));QVERIFY(QFileInfo::exists(root+"/pics/123.jpg"));QCOMPARE(update.downloads,1);
+    }
+    void unchangedManifestSkipsResourceScan() {
+        QTemporaryDir temp;FixtureUpdate update(temp.filePath("resources"));prepareFixture(update,temp.path());execute(update);QVERIFY(update.succeeded);
+        const auto root=update.resultRoot;QVERIFY(QFile::remove(root+"/pics/123.jpg"));update.lastChanges.clear();execute(update);
+        QVERIFY2(update.succeeded,qPrintable(update.error));QCOMPARE(update.resultRoot,root);QCOMPARE(update.downloads,1);
+        QVERIFY(update.lastChanges.isEmpty());QVERIFY(!QFileInfo::exists(root+"/pics/123.jpg"));
+    }
+    void missingCriticalFileTriggersRepair() {
+        QTemporaryDir temp;FixtureUpdate update(temp.filePath("resources"));prepareFixture(update,temp.path());execute(update);QVERIFY(update.succeeded);
+        const auto root=update.resultRoot;QVERIFY(QFile::remove(root+"/strings.conf"));execute(update);
+        QVERIFY2(update.succeeded,qPrintable(update.error));QVERIFY(QFileInfo::exists(root+"/strings.conf"));QCOMPARE(update.downloads,1);
     }
     void cancelledUpdateKeepsOldResourcesAndCanRetry() {
         QTemporaryDir temp;FixtureUpdate update(temp.filePath("resources"));prepareFixture(update,temp.path());execute(update);QVERIFY(update.succeeded);

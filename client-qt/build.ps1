@@ -28,13 +28,16 @@ try {
     if (Test-Path -LiteralPath (Join-Path $DataRoot 'cards.cdb')) { $env:YGO_ENGINE_TEST_DATA = $DataRoot }
     & ctest --test-dir $buildPath -C $Configuration --output-on-failure
     if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端测试失败；详情见 build/sidera-main/Testing/Temporary/LastTest.log 和 ui-test-results.txt' }
+    & (Join-Path $repoRoot 'tests/runtime_publish_test.ps1')
     if ($Deploy) {
         if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/sideraygo-portable' }
-        $deployPath = [System.IO.Path]::GetFullPath($DeployPath)
+        $installPath = [System.IO.Path]::GetFullPath($DeployPath)
+        $packageVersion = [guid]::NewGuid().ToString('N')
+        # 先在新目录构建并验证，永不覆盖当前窗口使用的 EXE/DLL。
+        $deployPath = Join-Path $installPath ('.package-' + $packageVersion)
         New-Item -ItemType Directory -Path $deployPath -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraYGO.exe") -Destination $deployPath
         Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraEngine.exe") -Destination $deployPath
-        Copy-Item -LiteralPath (Join-Path $buildPath "$Configuration/SideraLauncher.exe") -Destination (Join-Path $repoRoot 'SideraYGO.exe')
         & (Join-Path $QtPath 'bin/windeployqt.exe') "--$($Configuration.ToLowerInvariant())" --no-translations --verbose 0 --qmldir (Join-Path $PSScriptRoot 'qml') --dir $deployPath (Join-Path $deployPath 'SideraYGO.exe')
         if ($LASTEXITCODE -ne 0) { throw 'Qt 运行库部署失败' }
         # windeployqt 默认只带 Windows 显示插件；离屏验收使用同版本插件。
@@ -76,7 +79,13 @@ try {
         $probeOutput | Set-Content -LiteralPath (Join-Path $deployPath 'deployment-smoke.log') -Encoding utf8
         if ($process.ExitCode -ne 0) { throw "独立运行包启动失败：$probeOutput" }
         Write-Output $probeOutput
-        Write-Output "可运行程序：$deployPath/SideraYGO.exe"
+        & (Join-Path $repoRoot 'tools/windows/publish-runtime.ps1') -StagingPath $deployPath -InstallPath $installPath -Version $packageVersion
+        $launcher = Join-Path $repoRoot 'SideraYGO.exe'
+        $builtLauncher = Join-Path $buildPath "$Configuration/SideraLauncher.exe"
+        if (-not (Test-Path -LiteralPath $launcher) -or (Get-FileHash -LiteralPath $launcher).Hash -ne (Get-FileHash -LiteralPath $builtLauncher).Hash) {
+            Copy-Item -LiteralPath $builtLauncher -Destination $launcher
+        }
+        Write-Output "可运行入口：$launcher；程序版本：$installPath/versions/$packageVersion/SideraYGO.exe"
     }
 } finally {
     $env:PATH = $originalPath
