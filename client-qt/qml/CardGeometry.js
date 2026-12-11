@@ -3,9 +3,9 @@
 // 手牌正常展开时的卡间距，额外卡组弹窗也沿用这个值。
 var handGap = 8
 
-// 侧栏按实卡叠放，六张共占四张半的宽度，最后一张完整露出。
+// 侧栏横纵共用同一叠放比例，每张卡沿两个方向都露出四分之三。
 var sideColumns = 6
-var sideStep = 0.70
+var sideStep = 0.75
 var sideRowSpan = 1 + (sideColumns - 1) * sideStep
 var sidePadding = 7
 

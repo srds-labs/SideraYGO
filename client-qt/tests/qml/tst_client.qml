@@ -1325,12 +1325,16 @@ Item {
             panel.cardActivated.connect(instance=>activated=instance)
             const cards=Array.from({length:30},(_,i)=>Object.assign({},client.cardInfo(89631139),{instance:9200+i,known:true}))
             const grid=findChild(panel,"zoneCardsView")
-            panel.cards=cards.slice(0,10)
-            waitForRendering(panel)
-            verify(grid.cellHeight>=panel.cardHeight,"两排能放下时无须压叠")
-            panel.cards=cards
-            waitForRendering(panel)
-            verify(grid.cellHeight<panel.cardHeight && grid.cellHeight>=panel.cardHeight*2/3)
+            for(const count of [7,12,13,18,10,30]) {
+                panel.cards=cards.slice(0,count)
+                waitForRendering(panel)
+                const step=panel.cardHeight*0.75
+                fuzzyCompare(grid.cellHeight,step,0.01,"行距不随卡片数量变化")
+                for(let i=6;i<Math.min(count,18);i+=6) {
+                    const upper=grid.itemAtIndex(i-6),lower=grid.itemAtIndex(i)
+                    fuzzyCompare(lower.y-upper.y,step,0.01,"从第二排开始固定覆盖上排四分之一")
+                }
+            }
             const first=findChild(panel,"card-9229"),sixth=findChild(panel,"card-9224"),seventh=findChild(panel,"card-9223")
             compare(first.y,sixth.y)
             verify(seventh.y>first.y)
@@ -1338,7 +1342,7 @@ Item {
             for(let i=1;i<6;++i) {
                 const next=findChild(panel,"card-"+(9229-i))
                 const x=next.mapToItem(grid,0,0).x
-                fuzzyCompare(x/i/first.width,0.70,0.01,"相邻卡片横向重叠约三成")
+                fuzzyCompare(x/i/first.width,0.75,0.01,"相邻卡片横向重叠四分之一")
                 mouseClick(grid,x+4,10);compare(activated,9229-i,"交叠处点中右侧卡片")
             }
             mouseClick(grid,10,10);compare(activated,9229)
@@ -2304,7 +2308,7 @@ Item {
             verify(rightTop.width >= 196 && leftTop.width === rightTop.width, "两侧等宽并保留操作空间")
             compare(info.width,leftTop.width)
             compare(leftBottom.width,leftTop.width)
-            if(data.tag==="standard") verify(leftTop.width<=240 && leftTop.cardWidth>=48,"收窄侧栏并保留卡图大小")
+            if(data.tag==="standard") verify(leftTop.width===247 && leftTop.cardWidth>=48,"放宽侧栏并保留卡图大小")
             verify(lt.y + leftTop.height <= lb.y)
             verify(rt.y + rightTop.height <= rb.y)
             verify(lt.x + leftTop.width < hp.x)
@@ -2334,10 +2338,9 @@ Item {
                 compare(panel.columns,6);compare(panel.visibleRows,rows)
                 const grid=findChild(panel,"zoneCardsView")
                 compare(Math.floor(grid.width/grid.cellWidth),panel.columns,"侧栏每行六张")
-                fuzzyCompare(panel.cardStep/panel.cardWidth,0.70,0.01,"侧栏卡图横向露出七成")
-                verify(grid.height+1>=panel.cardHeight+(rows-1)*panel.minimumStep,"压叠后仍需容纳额定行数")
-                verify(grid.height<panel.cardHeight*(1+(rows-1)*0.70)+2,"侧栏紧凑高度不应退回完整行高")
-                verify(grid.cellHeight>=panel.cardHeight*2/3,"每行至少露出三分之二卡面")
+                fuzzyCompare(panel.cardStep/panel.cardWidth,0.75,0.01,"侧栏卡图横向露出四分之三")
+                fuzzyCompare(grid.cellHeight/panel.cardHeight,0.75,0.01,"侧栏卡图纵向露出四分之三")
+                fuzzyCompare(grid.height,panel.cardHeight+(rows-1)*grid.cellHeight,1,"视口恰好容纳额定行数")
             }
             verify(leftTop.height > leftBottom.height && rightBottom.height > rightTop.height,"墓地应比除外区更高")
             verify(reserve.height>=184 && reserve.height<=208,"保留原底栏的高度")

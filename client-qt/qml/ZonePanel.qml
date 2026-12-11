@@ -17,15 +17,15 @@ Rectangle {
     readonly property real cardStep: columns > 1 ? (cardsView.width - cardWidth) / (columns - 1) : 0
     property int visibleRows: 0
     property bool compact: false
-    // 放得下时整行展示，卡多时下排最多压住上排的三分之一。
-    readonly property real minimumStep: cardHeight * 2 / 3
+    // 从第二排起就按固定比例叠放，增减卡片时已显示的行距不变。
+    readonly property real rowStep: compact ? cardHeight * Geometry.sideStep : cardHeight + cardGap
     readonly property real headerHeight: compact ? 30 : 41
     property bool dimFaceDown: false
     readonly property real cardGap: 2
     readonly property real horizontalPadding: Geometry.sidePadding
     readonly property real verticalPadding: 5
     implicitHeight: visibleRows <= 0 ? 200 : compact
-        ? Math.ceil(headerHeight + 10 + cardHeight + (visibleRows - 1) * cardHeight * Geometry.sideStep)
+        ? Math.ceil(headerHeight + 10 + cardHeight + (visibleRows - 1) * rowStep)
         : 54 + visibleRows * (cardHeight + cardGap)
     property var interaction: null
     property var movingInstances: []
@@ -67,10 +67,7 @@ Rectangle {
             clip: true
             // 网格负责换行，实际卡面按 cardStep 错开放置。
             cellWidth: width / panel.columns
-            readonly property int rows: Math.ceil(count / panel.columns)
-            cellHeight: !panel.compact || rows <= 1 ? panel.cardHeight + panel.cardGap
-                : Math.max(panel.minimumStep, Math.min(panel.cardHeight + panel.cardGap,
-                    (height - panel.cardHeight) / (rows - 1)))
+            cellHeight: panel.rowStep
             // GridView 以步长计算内容高度，最后一行还需留出卡片下半截。
             footer: Item { width: cardsView.width; height: Math.max(0, panel.cardHeight - cardsView.cellHeight) }
             boundsBehavior: Flickable.StopAtBounds
