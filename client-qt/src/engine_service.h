@@ -37,10 +37,12 @@ public:
     Q_INVOKABLE void cancel();
 signals:
     void changed();
+    void replayAvailable(const QUrl& file);
 private:
     bool runPractice(bool reset,bool animateOpening=false);
     bool beginPractice(const QVariantMap& deck,const QVariantList* opening);
     QByteArray practiceReplay_;
+    QUrl replaySource_;
     QVariantMap practiceDeck_;
     QList<QByteArray> practiceResponses_;
     QList<int> practiceCheckpoints_;

@@ -64,7 +64,7 @@ EngineService::EngineService(DuelSession& session,QObject* parent):QObject(paren
         if(replayJob_ && code==0 && exit==QProcess::NormalExit) {
             QFile file(work_.filePath("playback.bin"));
             if(!file.open(QIODevice::ReadOnly) || file.size()>64*1024*1024 || !session_.loadReplay(file.readAll()))error_=session_.error().isEmpty()?QStringLiteral("录像缓存读取失败"):session_.error();
-            else status_=QStringLiteral("录像已载入");
+            else {status_=QStringLiteral("录像已载入");emit replayAvailable(replaySource_);}
         } else if(error_.isEmpty() && (code!=0 || exit!=QProcess::NormalExit)) {
             const auto detail=QString::fromUtf8(stderr_).trimmed();
             error_=replayJob_ ? QStringLiteral("无法还原这份录像，请核对卡库和脚本版本。\n")+detail : detail;
@@ -84,6 +84,7 @@ void EngineService::launch(const QStringList& arguments) {
 bool EngineService::openReplay(const QUrl& file) {
     if(session_.active() || busy_ || process_.state()!=QProcess::NotRunning)return false;
     if(!file.isLocalFile() || !work_.isValid() || root_.isEmpty())return false;
+    replaySource_=file;
     practiceJob_=false;replayJob_=true;status_=QStringLiteral("正在还原录像…");launch({"--replay",file.toLocalFile(),"--output",work_.filePath("playback.bin")});return true;
 }
 bool EngineService::savePracticeReplay(const QUrl& file) {
@@ -93,7 +94,7 @@ bool EngineService::savePracticeReplay(const QUrl& file) {
         || output.write(practiceReplay_)!=practiceReplay_.size() || !output.commit()) {
         error_=QStringLiteral("练习录像保存失败，请选择可写入的位置");emit changed();return false;
     }
-    error_.clear();status_=QStringLiteral("练习录像已保存");emit changed();return true;
+    error_.clear();status_=QStringLiteral("练习录像已保存");emit replayAvailable(file);emit changed();return true;
 }
 bool EngineService::hostRoom(int port,const QString& nickname,const QString& room,const QString& password,const QVariantMap& settings) {
     if(session_.active() || busy_ || process_.state()!=QProcess::NotRunning)return false;

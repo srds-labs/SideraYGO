@@ -166,7 +166,9 @@ private slots:
         sent.clear();s.kickPlayer(0);QCOMPARE(sent.size(),0);s.kickPlayer(1);QCOMPARE(sent.size(),1);QCOMPARE(sent[0][0].toInt(),0x24);QCOMPARE(sent[0][1].toByteArray(),QByteArray(1,char(1)));
     }
     void replaySavePreservesRawBytesAcrossLeave() {
-        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QTemporaryDir library;QVERIFY(library.isValid());
+        ClientController client;client.setManagedUserRoot(library.path());
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));auto& s=client.duelSession();
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
         QByteArray replay=QByteArray::fromHex("79727031");replay.append(28,'\0');replay+=QByteArray::fromHex("01020304");
         peer->write(room(0)+wire::packet(0x17,replay));QTRY_COMPARE(s.replays().size(),1);
@@ -175,6 +177,8 @@ private slots:
         peer->write(wire::packet(0x17,QByteArray("invalid")));QTRY_VERIFY(s.messages().join("").contains(QStringLiteral("不完整")));QVERIFY(s.active());
         s.leave();QTemporaryDir dir;auto path=dir.filePath("saved.yrp");QVERIFY(s.saveReplay(0,QUrl::fromLocalFile(path)));
         QFile file(path);QVERIFY(file.open(QIODevice::ReadOnly));QCOMPARE(file.readAll(),replay);
+        QCOMPARE(client.replayFiles().size(),1);
+        QFile copy(library.filePath("replay/saved.yrp"));QVERIFY(copy.open(QIODevice::ReadOnly));QCOMPARE(copy.readAll(),replay);
         QCOMPARE(s.unsavedReplayCount(),0);QVERIFY(s.replays()[0].toMap()["saved"].toBool());
     }
     void declarationCarriesConstraintsAndValidatesResponse() {

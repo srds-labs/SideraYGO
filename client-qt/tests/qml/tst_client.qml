@@ -2123,6 +2123,28 @@ Item {
             keyClick(Qt.Key_Space)
             compare(client.selecting, true)
         }
+        function test_localReplayLibrary() {
+            mouseClick(item("mainMenuButton"))
+            const menu=item("mainMenu")
+            tryCompare(menu,"opened",true)
+            mouseClick(findChild(menu.contentItem,"replayLibraryButton"))
+            const library=item("replayLibrary")
+            tryCompare(library,"opened",true)
+            const search=findChild(library.contentItem,"replayFilter")
+            const list=findChild(library.contentItem,"localReplayList")
+            compare(list.count,2)
+            search.text="PRACTICE"
+            compare(list.count,1)
+            compare(list.model[0].name,"2026/practice")
+            search.text=list.model[0].modified.substring(0,10)
+            compare(list.count,2)
+            search.text="missing"
+            compare(list.count,0)
+            library.close();tryCompare(library,"visible",false)
+            library.open();tryCompare(library,"opened",true)
+            compare(list.count,2);compare(search.text,"")
+            library.close();tryCompare(library,"visible",false)
+        }
         function test_searchAndInspect() {
             mouseClick(item("mainMenuButton"))
             const menu=item("mainMenu")

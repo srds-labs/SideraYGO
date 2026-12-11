@@ -89,7 +89,9 @@ private slots:
     }
     void practiceReplayKeepsOnlyCurrentBranch() {
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("需要本地引擎资源");
-        ClientController client;QVERIFY(client.loadData(QUrl::fromLocalFile(root)));auto* service=qobject_cast<EngineService*>(client.engine());auto& session=client.duelSession();
+        QTemporaryDir library;QVERIFY(library.isValid());
+        ClientController client;client.setManagedUserRoot(library.path());
+        QVERIFY(client.loadData(QUrl::fromLocalFile(root)));auto* service=qobject_cast<EngineService*>(client.engine());auto& session=client.duelSession();
         DeckList deck;for(int i=0;i<40;++i)deck.zones[0].append(55144522);
         QVERIFY(service->startCustomPractice(deck.data(),{55144522,55144522,55144522}));
         QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty(),15000);
@@ -124,11 +126,19 @@ private slots:
         QVERIFY(!service->savePracticeReplay(QUrl::fromLocalFile(temp.filePath("missing/fail.yrp"))));
         const auto branched=session.state().scene();QVERIFY(service->savePracticeReplay(branch));
         service->stopPractice();QVERIFY(!service->canSavePractice());
+        QCOMPARE(client.replayFiles().size(),4);
+        const auto external=QUrl::fromLocalFile(temp.filePath("external.yrp"));
+        QVERIFY(QFile::copy(start.toLocalFile(),external.toLocalFile()));
+        QVERIFY(service->openReplay(external));QTRY_VERIFY_WITH_TIMEOUT(!service->busy(),15000);
+        QVERIFY(session.replayMode());session.leave();
+        QCOMPARE(client.replayFiles().size(),5);
+        QVERIFY(QFile::exists(library.filePath("replay/external.yrp")));
         for(const auto& pair:QList<QPair<QUrl,QVariantMap>>{{start,initial},{resolved,final},{undone,initial},{branch,branched}}) {
             QVERIFY2(service->openReplay(pair.first),qPrintable(service->error()));QTRY_VERIFY_WITH_TIMEOUT(!service->busy(),15000);
             QVERIFY2(session.replayMode(),qPrintable(service->error()));session.seekReplay(session.replayLength());
             QCOMPARE(session.state().scene(),pair.second);session.leave();
         }
+        QCOMPARE(client.replayFiles().size(),5);
     }
     void standardPracticeReplayOpening_data() {
         QTest::addColumn<int>("mainCount");QTest::addColumn<int>("handCount");

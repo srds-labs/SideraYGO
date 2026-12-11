@@ -436,8 +436,9 @@ ApplicationWindow {
                             MenuItem { objectName: "connectButton"; text: "联机"; enabled: !client.mycard.busy; onTriggered: {client.engine.stopPractice();connectionDialog.open()} }
                             MenuItem { objectName: "deckEditorButton"; visible:!window.preparingPractice; text: window.session.siding ? "换备" : "卡组编辑"; enabled: !client.mycard.busy && (!window.session.inDuel || window.session.practiceMode); onTriggered: window.editHomeDeck() }
                             MenuItem { text: "保存录像"; enabled: window.session.replays.length>0; onTriggered: replayDialog.open() }
-                            MenuItem { text: "播放录像"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onTriggered: {client.engine.stopPractice();replayOpenFile.open()} }
+                            MenuItem { objectName: "replayLibraryButton"; text: "播放录像"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onTriggered: replayLibrary.open() }
                             MenuItem { objectName: "searchButton"; text: "查找卡片"; enabled: client.cardCount>0; onTriggered: searchDialog.open() }
+                            MenuItem { text: "本地数据目录"; onTriggered: Qt.openUrlExternally(client.playerDirectory) }
                             MenuItem { text: "资源目录"; enabled: (!window.session.active || window.session.practiceMode) && !client.engine.busy && !client.mycard.busy; onTriggered: {client.engine.stopPractice();folderDialog.open()} }
                         }
                     }
@@ -622,7 +623,16 @@ ApplicationWindow {
         }
         onOpened: duelLogList.positionViewAtEnd()
     }
-    FileDialog {id:replayOpenFile;title:"播放录像";nameFilters:["YGOPro 录像 (*.yrp)"];onAccepted:client.engine.openReplay(selectedFile)}
+    ReplayLibrary { id: replayLibrary }
+    Connections {
+        target: client
+        function onLibraryWarning(message) { libraryWarningText.text=message; libraryWarning.open() }
+    }
+    AnimatedDialog {
+        id: libraryWarning; anchors.centerIn: parent; modal: true; width: 450; title: "未能保存本地副本"
+        standardButtons: Dialog.Ok
+        Label { id: libraryWarningText; textFormat: Text.PlainText; color: Theme.text; wrapMode: Text.Wrap }
+    }
     FileDialog {
         id:practiceReplaySaveFile;title:"保存练习录像";currentFolder:client.replayDirectory;fileMode:FileDialog.SaveFile
         defaultSuffix:"yrp";nameFilters:["YGOPro 录像 (*.yrp)"]

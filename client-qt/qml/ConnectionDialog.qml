@@ -128,6 +128,14 @@ AnimatedDialog {
         UiButton {text:"返回场地";onClicked:dialog.close()}
     }
     FileDialog {id:deckFile;title:"选择本局卡组";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:dialog.session.submitDeck(selectedFile)}
+    Connections {
+        target:client
+        function onRoomDeckStored(file) {
+            if(!dialog.visible)return
+            dialog.decks=client.deckFiles()
+            deck.currentIndex=dialog.decks.findIndex(d=>String(d.file)===String(file))
+        }
+    }
     AnimatedDialog {
         id:kickConfirm;anchors.centerIn:parent;width:320;modal:true;title:"移出这位玩家？"
         RowLayout {UiButton {text:"取消";onClicked:kickConfirm.close()} UiButton {text:"移出房间";onClicked:{dialog.session.kickPlayer(dialog.kickSeat);kickConfirm.close()}}}

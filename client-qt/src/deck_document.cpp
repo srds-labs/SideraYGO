@@ -1,4 +1,5 @@
 #include "deck_document.h"
+#include "player_files.h"
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
@@ -139,7 +140,9 @@ void DeckDocument::edited() {dirty_=true;error_.clear();emit changed();}
 bool DeckDocument::open(const QUrl& file) {
     if(siding_) return false;
     DeckList next;if(!DeckList::read(file,next,error_)) {emit changed();return false;}
-    deck_=next;file_=file;dirty_=false;
+    const auto local=keepPlayerFile(libraryDirectory_,file,"ydk",error_);
+    if(local.isEmpty()) {emit changed();return false;}
+    deck_=next;file_=local;dirty_=false;
     const auto modified=QFileInfo(file.toLocalFile()).lastModified().date();QDate best;int selected=-1;
     for(int i=0;i<banlists_.size();++i) {
         const auto list=banlists_[i].toMap();const auto date=QDate::fromString(list["effectiveDate"].toString(),Qt::ISODate);
@@ -148,15 +151,25 @@ bool DeckDocument::open(const QUrl& file) {
     if(selected>=0)setBanlistIndex(selected);
     emit changed();return true;
 }
+bool DeckDocument::writeLocal(const DeckList& deck,const QUrl& target,QUrl& current) {
+    if(!deck.write(target,error_)) return false;
+    const auto local=keepPlayerFile(libraryDirectory_,target,"ydk",error_);
+    if(local.isEmpty()) {
+        error_=QStringLiteral("已保存到所选位置。")+error_;
+        return false;
+    }
+    current=local;
+    return true;
+}
 bool DeckDocument::save(const QUrl& file) {
     if(siding_) return false;
-    if(!deck_.write(file,error_)) {emit changed();return false;}
-    file_=file;dirty_=false;emit changed();return true;
+    if(!writeLocal(deck_,file,file_)) {emit changed();return false;}
+    dirty_=false;emit changed();return true;
 }
 bool DeckDocument::saveDraft(const QUrl& file) {
     if(!siding_)return save(file);
-    if(!draft_.write(file,error_)) {emit changed();return false;}
-    draftFile_=file;draftDirty_=false;emit changed();return true;
+    if(!writeLocal(draft_,file,draftFile_)) {emit changed();return false;}
+    draftDirty_=false;emit changed();return true;
 }
 void DeckDocument::clear() {if(siding_)return;deck_={};file_={};edited();}
 bool DeckDocument::accepts(quint32 code,int zone) const {

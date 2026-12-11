@@ -90,7 +90,16 @@ int main(int argc, char* argv[]) {
         QSettings::setDefaultFormat(QSettings::IniFormat);QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,smokeProfile->path());
     }else sidera::initializeIdentity();
     sidera::ClientController controller;
-    if(!managedHome.isEmpty())controller.setManagedUserRoot(managedHome+"/user");
+    if(!managedHome.isEmpty()) {
+        // 离线启动和复用缓存时不一定执行资源更新，也需要可用的玩家目录。
+        const auto user=managedHome+"/user";
+        for(const auto& directory:{user+"/deck",user+"/replay"}) {
+            try { sidera::validateResourceLocation(directory); }
+            catch(const std::exception& e) { qWarning("%s",e.what());return 2; }
+            if(!QDir().mkpath(directory)) {qWarning("无法创建本地数据目录");return 2;}
+        }
+        controller.setManagedUserRoot(user);
+    }
     controller.duelSession().setPresentationEnabled(true);
     controller.loadData(QUrl::fromLocalFile(root));
     // 在 QML 窗口创建前准备首页，首帧不再短暂显示示例对局。

@@ -242,7 +242,7 @@ FocusScope {
             }
             UiButton { text: "排序"; Layout.leftMargin: 8; onClicked: dialog.editor.sort() }
             UiButton { text: "新建"; onClicked: dialog.withSavedDraft(() => dialog.editor.clear()) }
-            UiButton { text: "打开…"; onClicked: dialog.withSavedDraft(() => openFile.open()) }
+            UiButton { text: "导入…"; onClicked: dialog.withSavedDraft(() => openFile.open()) }
             UiButton { text: "另存为…"; onClicked: saveFile.open() }
             UiButton {
                 objectName: "saveDeckButton"
@@ -465,7 +465,7 @@ FocusScope {
         }
     }
     Timer {id:searchDelay;interval:180;onTriggered:dialog.refreshSearch()}
-    FileDialog {id:openFile;title:"打开卡组";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:dialog.editor.open(selectedFile)}
+    FileDialog {id:openFile;title:"导入卡组到本地";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:dialog.editor.open(selectedFile)}
     FileDialog {id:saveFile;title:"保存卡组";currentFolder:client.deckDirectory;fileMode:FileDialog.SaveFile;defaultSuffix:"ydk";nameFilters:["YGOPro 卡组 (*.ydk)"];onAccepted:{if(dialog.editor.save(selectedFile))dialog.files=client.deckFiles()}}
     AnimatedDialog {
         id:discardDialog;anchors.centerIn:parent;width:340;modal:true;title:"当前卡组尚未保存"

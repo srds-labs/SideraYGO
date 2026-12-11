@@ -35,6 +35,7 @@ class DeckDocument : public QObject {
 public:
     explicit DeckDocument(QObject* parent=nullptr):QObject(parent){}
     std::function<QVariantMap(quint32)> cardInfo;
+    void setLibraryDirectory(const QString& directory) { libraryDirectory_ = directory; }
     Q_INVOKABLE bool open(const QUrl& file);
     Q_INVOKABLE bool save(const QUrl& file);
     Q_INVOKABLE bool saveDraft(const QUrl& file);
@@ -68,6 +69,8 @@ signals:
     void changed();
 private:
     bool accepts(quint32 code,int zone) const;
+    bool writeLocal(const DeckList& deck, const QUrl& target, QUrl& current);
+    QString libraryDirectory_;
     void edited();
     DeckList deck_,baseline_,draft_;
     QUrl draftFile_;

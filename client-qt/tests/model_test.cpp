@@ -2,6 +2,7 @@
 #include "app_identity.h"
 #include <QSettings>
 #include "client_controller.h"
+#include "player_files.h"
 #include "selection_session.h"
 #include <QtTest>
 #include <QFile>
@@ -33,6 +34,87 @@ private:
         QSqlDatabase::removeDatabase(connection);
     }
 private slots:
+    void localDeckSurvivesRestartAndResourceSwitch() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("LocalDeck");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
+        const auto user=dir.filePath("user");
+        const auto source=QUrl::fromLocalFile(dir.filePath("青眼.ydk"));
+        DeckList original;original.zones[0]={89631139};QString error;
+        QVERIFY(original.write(source,error));
+        for(const auto& name:{"first","second"}) {
+            QVERIFY(QDir().mkpath(dir.filePath(name)));
+            makeDatabase(dir.filePath(QString(name)+"/cards.cdb"));
+        }
+        const auto local=QUrl::fromLocalFile(dir.filePath("user/deck/青眼.ydk"));
+        QSettings().setValue("home/deck",source);
+        {
+            ClientController client;client.setManagedUserRoot(user);
+            QVERIFY(client.loadData(QUrl::fromLocalFile(dir.filePath("first"))));
+            client.enableHome();
+            auto* editor=qobject_cast<DeckDocument*>(client.deckEditor());
+            QVERIFY(editor->file().isEmpty()); // 旧外部路径不能触发自动导入
+            QVERIFY2(editor->open(source),qPrintable(editor->error()));
+            QCOMPARE(editor->file(),local);
+            QVERIFY(editor->open(source));QCOMPARE(client.deckFiles().size(),1);
+            QVERIFY(editor->add(89631139));
+            QVERIFY(editor->save(editor->file()));
+            DeckList unchanged;QVERIFY(DeckList::read(source,unchanged,error));
+            QCOMPARE(unchanged.data(),original.data());
+            QVERIFY(editor->open(source));QCOMPARE(editor->title(),QStringLiteral("青眼 (2)"));
+            QVERIFY(editor->open(source));QCOMPARE(client.deckFiles().size(),2);
+            QVERIFY(editor->open(local));
+            QCOMPARE(editor->data()["main"].toList().size(),2);
+            const auto bad=QUrl::fromLocalFile(dir.filePath("invalid.ydk"));
+            QFile invalid(bad.toLocalFile());QVERIFY(invalid.open(QIODevice::WriteOnly));invalid.write("invalid");invalid.close();
+            QVERIFY(!editor->open(bad));QCOMPARE(editor->file(),local);QCOMPARE(client.deckFiles().size(),2);
+        }
+        QVERIFY(QFile::rename(source.toLocalFile(),dir.filePath("moved.ydk")));
+        for(bool oldPath:{false,true}) {
+            if(oldPath)QSettings().setValue("home/deck",source);
+            ClientController restored;restored.setManagedUserRoot(user);
+            QVERIFY(restored.loadData(QUrl::fromLocalFile(dir.filePath("second"))));
+            restored.enableHome();
+            const auto editor=qobject_cast<DeckDocument*>(restored.deckEditor());
+            QCOMPARE(editor->file(),local);
+            QCOMPARE(editor->data()["main"].toList().size(),2);
+            QCOMPARE(QSettings().value("home/deck").toUrl(),local);
+        }
+    }
+    void localSaveAsAndReplayLibrary() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        const auto root=dir.filePath("user");
+        const auto exported=QUrl::fromLocalFile(dir.filePath("new.ydk"));
+        ClientController client;client.setManagedUserRoot(root);
+        auto* editor=qobject_cast<DeckDocument*>(client.deckEditor());
+        QVERIFY(editor->save(exported));
+        QVERIFY(QFile::exists(exported.toLocalFile()));
+        QCOMPARE(editor->file().toLocalFile(),dir.filePath("user/deck/new.ydk"));
+        const auto replay=QUrl::fromLocalFile(dir.filePath("测试.yrp"));
+        QString error;
+        for(int i=1;i<=2;++i) {
+            QFile file(replay.toLocalFile());QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(100,char(i)));
+            QVERIFY(file.setFileTime(QDateTime(QDate(2025,8,i),QTime(12,0)),QFileDevice::FileModificationTime));
+            file.close();
+            const auto local=keepPlayerFile(client.replayDirectory().toLocalFile(),replay,"yrp",error);
+            QVERIFY2(!local.isEmpty(),qPrintable(error));
+            QCOMPARE(keepPlayerFile(client.replayDirectory().toLocalFile(),replay,"yrp",error),local);
+        }
+        QVERIFY(QDir().mkpath(dir.filePath("user/replay/旧版")));
+        QVERIFY(QFile::copy(replay.toLocalFile(),dir.filePath("user/replay/旧版/archive.yrp3d")));
+        ClientController restored;restored.setManagedUserRoot(root);
+        const auto files=restored.replayFiles();
+        QCOMPARE(files.size(),2);
+        QCOMPARE(files.first().toMap()["name"].toString(),QStringLiteral("测试 (2)"));
+        QCOMPARE(files.last().toMap()["modified"].toString(),QString("2025-08-01 12:00"));
+        const auto blocked=dir.filePath("blocked");
+        QFile obstacle(blocked);QVERIFY(obstacle.open(QIODevice::WriteOnly));obstacle.close();
+        QVERIFY(keepPlayerFile(blocked,replay,"yrp",error).isEmpty());QVERIFY(!error.isEmpty());
+    }
     void legacyProfileMigratesOnceWithoutReplacingNewData() {
         QTemporaryDir dir;QSettings previous(dir.filePath("old.ini"),QSettings::IniFormat),current(dir.filePath("new.ini"),QSettings::IniFormat);
         previous.setValue("home/deck","old.ydk");QDir().mkpath(dir.filePath("old"));

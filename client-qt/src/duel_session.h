@@ -117,6 +117,8 @@ signals:
     void soundRequested(const QString& sound);
     void sideStarted();
     void replayReset();
+    void replaySaved(const QUrl& file);
+    void deckSubmitted(const QUrl& file);
 private:
     bool practiceMode_=false;
     int practiceFrames_=0;

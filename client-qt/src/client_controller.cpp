@@ -1,4 +1,5 @@
 #include "client_controller.h"
+#include "player_files.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QFile>
@@ -7,6 +8,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QDateTime>
+#include <QTimeZone>
 #include <algorithm>
 
 namespace sidera {
@@ -20,14 +22,30 @@ QString ClientController::fieldTexture(quint32 code) const {
 }
 
 ClientController::ClientController(QObject* parent):QObject(parent),session_(this) {
+    const auto keepReplay=[this](const QUrl& file){
+        if(userRoot_.isEmpty())return;
+        QString error;
+        if(keepPlayerFile(replayDirectory().toLocalFile(),file,"yrp",error).isEmpty())emit libraryWarning(error);
+    };
+    connect(&engine_,&EngineService::replayAvailable,this,keepReplay);
+    connect(&session_,&DuelSession::replaySaved,this,keepReplay);
+    connect(&session_,&DuelSession::deckSubmitted,this,[this](const QUrl& file){
+        if(userRoot_.isEmpty())return;
+        QString error;
+        const auto folder=deckDirectory().toLocalFile();
+        if(inPlayerDirectory(folder,file))return;
+        const auto local=keepPlayerFile(folder,file,"ydk",error);
+        if(local.isEmpty())emit libraryWarning(error);
+        else emit roomDeckStored(local);
+    });
     // 聊天、提示和引擎忙碌状态不需要重建整张场地；场面本身由 stateChanged 通知。
     connect(&session_,&DuelSession::changed,this,[this,lastActive=false,lastPractice=false]() mutable {
         const bool active=session_.active(),practice=session_.practiceMode();
         if(active!=lastActive || practice!=lastPractice){lastActive=active;lastPractice=practice;emit sceneChanged();}
     });
     connect(&deckEditor_,&DeckDocument::changed,this,[this]{
-        if(homeEnabled_ && !deckEditor_.siding() && !deckEditor_.dirty() && !deckEditor_.file().isEmpty())
-            QSettings().setValue("home/deck",deckEditor_.file());
+        if(homeEnabled_ && !deckEditor_.hasUnsavedDraft() && !deckEditor_.draftFile().isEmpty())
+            QSettings().setValue("home/deck",deckEditor_.draftFile());
         if(homeMode() && !session_.practiceMode())emit sceneChanged();
     });
     deckEditor_.cardInfo=[this](quint32 code){return catalog_.card(code);};
@@ -58,13 +76,24 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
     });
 }
 
+void ClientController::setManagedUserRoot(const QString& root) {
+    userRoot_=root;
+    deckEditor_.setLibraryDirectory(root.isEmpty()?QString():deckDirectory().toLocalFile());
+}
+
 void ClientController::enableHome() {
     if(session_.active() || homeEnabled_)return;
     homeEnabled_=true;zones_.clear();detail_.clear();
     auto selected=QSettings().value("home/deck").toUrl();
-    // 独立资源模式不自动打开旧 MyCard 路径中的玩家卡组；用户仍可显式导入。
-    if(!userRoot_.isEmpty() && !QDir::cleanPath(selected.toLocalFile()).startsWith(QDir(userRoot_).absolutePath()+"/",Qt::CaseInsensitive))selected={};
-    if(!QFileInfo::exists(selected.toLocalFile())) {
+    // 旧设置可能记录外部文件。只在本地库中匹配文件名，不读取原目录。
+    if(!userRoot_.isEmpty()) {
+        const auto folder=deckDirectory().toLocalFile();
+        if(!inPlayerDirectory(folder,selected)) {
+            const auto name=selected.fileName();
+            selected=name.endsWith(".ydk",Qt::CaseInsensitive)?QUrl::fromLocalFile(QDir(folder).filePath(name)):QUrl();
+            if(!inPlayerDirectory(folder,selected))selected={};
+        }
+    } else if(!QFileInfo::exists(selected.toLocalFile())) {
         QString deck,category;QFile config(QDir(root_).filePath("system.conf"));
         if(config.open(QIODevice::ReadOnly|QIODevice::Text)) {
             QTextStream stream(&config);while(!stream.atEnd()) {
@@ -74,7 +103,10 @@ void ClientController::enableHome() {
             }
         }
         selected=QUrl::fromLocalFile(QDir(deckDirectory().toLocalFile()).filePath((category.isEmpty()?QString():category+"/")+deck+".ydk"));
-        if(!QFileInfo::exists(selected.toLocalFile())) {const auto files=deckFiles();selected=files.isEmpty()?QUrl():files.first().toMap()["file"].toUrl();}
+    }
+    if(selected.isEmpty() || !QFileInfo::exists(selected.toLocalFile())) {
+        const auto files=deckFiles();
+        selected=files.isEmpty()?QUrl():files.first().toMap()["file"].toUrl();
     }
     if(!selected.isEmpty())deckEditor_.open(selected);
     emit detailChanged();emit sceneChanged();
@@ -83,8 +115,8 @@ bool ClientController::restartPractice(){return engine_.startPractice(deckEditor
 
 QVariantList ClientController::deckFiles() const {
     QVariantList result;const QDir folder(deckDirectory().toLocalFile());QHash<quint32,quint32> types;
-    QDirIterator files(folder.path(),{"*.ydk"},QDir::Files,QDirIterator::Subdirectories);
-    while(files.hasNext() && result.size()<2000) {
+    QDirIterator files(folder.path(),{"*.ydk"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
+    while(files.hasNext()) {
         const auto path=files.next();const QFileInfo info(path);const auto name=folder.relativeFilePath(path).chopped(4);
         const auto modified=info.lastModified().toLocalTime().toString("yyyy-MM-dd HH:mm");
         DeckList deck;QString error;DeckList::read(QUrl::fromLocalFile(path),deck,error);
@@ -96,6 +128,24 @@ QVariantList ClientController::deckFiles() const {
         const auto x=a.toMap(),y=b.toMap();const auto xt=x["modifiedAt"].toLongLong(),yt=y["modifiedAt"].toLongLong();
         return xt!=yt?xt>yt:x["name"].toString().localeAwareCompare(y["name"].toString())<0;
     });
+    return result;
+}
+QVariantList ClientController::replayFiles() const {
+    // 仅在打开录像列表时读目录和时间，播放时再交给引擎解析文件。
+    const QDir folder(replayDirectory().toLocalFile());
+    QDirIterator files(folder.path(),{"*.yrp"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
+    QList<QFileInfo> entries;
+    while(files.hasNext())entries.append(files.nextFileInfo());
+    std::sort(entries.begin(),entries.end(),[](const QFileInfo& a,const QFileInfo& b){
+        const auto left=a.lastModified(QTimeZone::UTC),right=b.lastModified(QTimeZone::UTC);
+        return left!=right?left>right:a.filePath()<b.filePath();
+    });
+    QVariantList result;
+    result.reserve(entries.size());
+    for(const auto& info:entries) {
+        result.append(QVariantMap{{"name",folder.relativeFilePath(info.filePath()).chopped(4)},
+            {"file",QUrl::fromLocalFile(info.filePath())},{"modified",info.lastModified().toString("yyyy-MM-dd HH:mm")}});
+    }
     return result;
 }
 QVariantList ClientController::previewDeck(const QUrl& file) const {

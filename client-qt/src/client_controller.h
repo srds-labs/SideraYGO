@@ -17,6 +17,7 @@ class ClientController : public QObject {
     Q_PROPERTY(QString dataRoot READ dataRoot NOTIFY catalogChanged)
     Q_PROPERTY(QUrl deckDirectory READ deckDirectory NOTIFY catalogChanged)
     Q_PROPERTY(QUrl replayDirectory READ replayDirectory NOTIFY catalogChanged)
+    Q_PROPERTY(QUrl playerDirectory READ playerDirectory NOTIFY catalogChanged)
     Q_PROPERTY(QVariantMap assets READ assets NOTIFY catalogChanged)
     Q_PROPERTY(QString error READ error NOTIFY catalogChanged)
     Q_PROPERTY(QVariantMap detail READ detail NOTIFY detailChanged)
@@ -37,7 +38,8 @@ class ClientController : public QObject {
     Q_PROPERTY(QVariantMap hoveredPosition READ hoveredPosition NOTIFY hoveredChanged)
 public:
     explicit ClientController(QObject* parent = nullptr);
-    void setManagedUserRoot(const QString& root) { userRoot_ = root; }
+    void setManagedUserRoot(const QString& root);
+    QUrl playerDirectory() const { return QUrl::fromLocalFile(userRoot_.isEmpty()?root_:userRoot_); }
     QUrl deckDirectory() const { return QUrl::fromLocalFile(QDir(userRoot_.isEmpty()?root_:userRoot_).filePath("deck")); }
     QUrl replayDirectory() const { return QUrl::fromLocalFile(QDir(userRoot_.isEmpty()?root_:userRoot_).filePath("replay")); }
     QObject* session() { return &session_; }
@@ -48,6 +50,7 @@ public:
     Q_INVOKABLE void enableHome();
     Q_INVOKABLE bool restartPractice();
     Q_INVOKABLE QVariantList deckFiles() const;
+    Q_INVOKABLE QVariantList replayFiles() const;
     Q_INVOKABLE QVariantList previewDeck(const QUrl& file) const;
     Q_INVOKABLE QVariantList banlists() const;
     Q_INVOKABLE QVariantList deckSearch(const QString& text,const QVariantMap& filters) const {return catalog_.deckSearch(text,filters);}
@@ -93,6 +96,8 @@ signals:
     void feedbackChanged();
     void hoveredChanged();
     void uiSoundRequested(const QString& sound);
+    void libraryWarning(const QString& message);
+    void roomDeckStored(const QUrl& file);
 private:
     struct Instance { int id; quint32 code; bool known; bool faceDown; };
     void createPreview();

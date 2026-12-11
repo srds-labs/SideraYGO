@@ -211,8 +211,11 @@ void DuelSession::setReady(bool value) {
 void DuelSession::startDuel() {if(joined_&&host_&&!inDuel_&&!siding_&&gameNumber_==0&&readiness_[0]&&readiness_[1]) send(0x25);}
 bool DuelSession::submitDeck(const QUrl& url) {
     DeckList next;
-    if(!DeckList::read(url.isLocalFile()?url:QUrl::fromLocalFile(url.toString()),next,error_)) {emit changed();return false;}
-    return submitDeckData(next.data());
+    const auto file=url.isLocalFile()?url:QUrl::fromLocalFile(url.toString());
+    if(!DeckList::read(file,next,error_)) {emit changed();return false;}
+    if(!submitDeckData(next.data()))return false;
+    emit deckSubmitted(file);
+    return true;
 }
 bool DuelSession::submitDeckData(const QVariantMap& data) {
     if(!joined_ || inDuel_ || observer() || ready_ || sideSubmitted_ || (gameNumber_>0 && !siding_))return false;
@@ -260,7 +263,7 @@ bool DuelSession::saveReplay(int index,const QUrl& url) {
     if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size() || !file.commit()) {
         error_=QStringLiteral("录像保存失败：%1").arg(file.errorString());emit changed();return false;
     }
-    replays_[index].saved=true;error_.clear();log(QStringLiteral("录像已保存"));emit changed();return true;
+    replays_[index].saved=true;error_.clear();log(QStringLiteral("录像已保存"));emit replaySaved(url);emit changed();return true;
 }
 bool DuelSession::saveReplayById(quint64 id,const QUrl& url) {
     for(int i=0;i<replays_.size();++i)if(replays_[i].id==id)return saveReplay(i,url);
