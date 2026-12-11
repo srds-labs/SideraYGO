@@ -51,7 +51,11 @@ Item {
             width: 1100; height: 760; z: 200
             property alias control: boardControl
             property alias field: boardField
-            App.DuelInteraction { id: boardControl; anchors.fill: parent; z: 10; session: testSession; ownExtraCards: boardField.scene.ownExtra || [] }
+            App.DuelInteraction {
+                id: boardControl; anchors.fill: parent; z: 10; session: testSession
+                ownExtraCards: boardField.scene.ownExtra || []
+                handCardHeight: 72
+            }
             App.DuelField {
                 id: boardField
                 x: 100; y: 60; width: 900; height: 440
@@ -1932,6 +1936,7 @@ Item {
             const card = findChild(board.control.extraDeck.contentItem, "extraDeckCard-3")
             verify(card !== null)
             tryCompare(card, "artworkReady", true)
+            verify(card.activatable && !card.effectActive,"可特殊召唤的卡片使用外扩波纹")
             mouseClick(card)
             compare(testSession.answeredSerial, 62)
             compare(testSession.answeredChoices, [7])
@@ -1955,11 +1960,19 @@ Item {
             compare(popup.groups[1].entries.map(e=>e.sequence),[7,3,4,5,6,8,9,10,11,12,13,14])
             verify(place(2).x<place(0).x && place(7).y>place(0).y && place(7).x<place(3).x)
             verify(place(14).y+tile(14).height<=popup.availableHeight,"十五张卡在最小窗口也要全部显示")
-            verify(tile(2).enabled && tile(7).enabled && tile(2).effectActive)
+            verify(tile(2).enabled && tile(7).enabled && tile(2).activatable && tile(7).activatable)
             compare(tile(7).faceOpacity,1,"可操作的里侧卡也显示完整亮度")
             const wave=findChild(tile(2),"cardActivityLoader")
-            tryVerify(()=>wave.item!==null && wave.item.progress>0)
-            verify(!tile(0).enabled && tile(0).opacity<0.6 && !tile(0).effectActive)
+            tryVerify(()=>wave.item!==null && wave.item.waveProgress>0)
+            verify(!wave.item.effectActive)
+            compare(wave.item.accent,Theme.available)
+            const spread=wave.item.waveSpread
+            wait(120)
+            verify(wave.item.waveSpread!==spread,"可发动的额外卡片使用外扩波纹")
+            compare(wave.item.progress,0,"可操作提示不能播放正在发动的绕边流光")
+            verify(place(2).x>=wave.item.wavePadding && place(2).y>=wave.item.wavePadding)
+            verify(place(0).x-place(2).x>=tile(2).width+2*wave.item.wavePadding)
+            verify(!tile(0).enabled && tile(0).opacity<0.6 && !tile(0).effectActive && !tile(0).activatable)
             mouseClick(tile(0));compare(testSession.answerCount,0)
             mouseClick(tile(7));tryCompare(board.control.menu,"opened",true)
             mouseClick(findChild(board.control.menu.contentItem,"cardAction-21"))
@@ -2233,6 +2246,9 @@ Item {
             verify(hand.width > 420)
             const field=item("duelField"), fieldPlane=item("duelPlane")
             const ownCard=findChild(hand,"card-"+hand.cards[0].instance)
+            const extra=item("duelInteraction").extraDeck
+            compare(extra.tileHeight,ownCard.height)
+            compare(extra.tileWidth,ownCard.width)
             const nearLeft=fieldPlane.mapToItem(ui.contentItem,500-116*177/254/2,710)
             const nearRight=fieldPlane.mapToItem(ui.contentItem,500+116*177/254/2,710)
             verify(Math.abs(ownCard.width/(nearRight.x-nearLeft.x)-1)<0.005,"我方手牌与近端边缘的宽度误差应低于 0.5%")
@@ -2383,6 +2399,10 @@ Item {
             verify(!client.scene.opponentExtra[2].known && !client.scene.opponentExtra[2].faceDown)
             const extraCard=findChild(ownExtra.contentItem,"extraDeckCard-0")
             verify(extraCard!==null && !extraCard.concealed,"自己的里侧额外仍显示已知卡图")
+            const ownHand=item("ownHandRow")
+            const handCard=findChild(ownHand,"card-"+ownHand.cards[0].instance)
+            compare(extraCard.height,handCard.height)
+            compare(extraCard.width,handCard.width)
             verify(!extraCard.enabled && extraCard.opacity<0.6)
             mouseMove(extraCard,extraCard.width/2,extraCard.height/2)
             tryVerify(()=>client.detail.code===89631139)

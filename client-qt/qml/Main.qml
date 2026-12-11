@@ -711,6 +711,7 @@ ApplicationWindow {
     DuelInteraction {
         id: duelInteraction; objectName: "duelInteraction"; anchors.fill: parent; z: 100
         ownExtraCards: window.scene.ownExtra || []
+        handCardHeight: ownHand.heightFor(ownHand.cards.length)
     }
     MouseArea {anchors.fill:parent;z:2000;visible:duelAnimations.exitingPractice;acceptedButtons:Qt.AllButtons;onWheel:wheel=>wheel.accepted=true}
     MouseArea {

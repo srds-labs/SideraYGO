@@ -8,6 +8,7 @@ Item {
     id: interaction
     property var session: client.session
     property var ownExtraCards: []
+    required property real handCardHeight
     readonly property var request: session.request
     readonly property var options: request.options || []
     readonly property bool commandRequest: request.message === 10 || request.message === 11
@@ -217,6 +218,7 @@ Item {
         id: extraDeckDialog
         parent: interaction
         cards: interaction.ownExtraCards
+        tileHeight: interaction.handCardHeight
         choices: interaction.actionRequest || interaction.cardRequest
             ? interaction.options.filter(o => o.relativePlayer === 0 && o.location === 64 && !o.decline) : []
         onChosen: (options, anchor) => {
