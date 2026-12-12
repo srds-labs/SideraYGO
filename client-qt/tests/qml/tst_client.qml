@@ -2941,6 +2941,27 @@ Item {
             compare(JSON.stringify(client.session.request),closingRequest)
             client.session.leave()
         }
+        function checkOpponentHandMemory() {
+            const animation=item("duelAnimations")
+            const hand=()=>client.scene.opponentHand
+            compare(hand().length,5)
+            testDriver.sendFixtureMessage("1f000101a3a95705010200")
+            testDriver.sendFixtureMessage("210105"+"00000000".repeat(5))
+            testDriver.sendFixtureMessage("060102"+"0800000000000000".repeat(5))
+            tryVerify(()=>hand()[0].inferred===true)
+            tryCompare(animation,"activeCount",0)
+            const remembered=item("card-"+hand()[0].instance)
+            compare(remembered.cardData.code,89631139)
+            compare(remembered.faceOpacity,defaultFacePercent/100)
+            compare(remembered.backOpacity,defaultBackPercent/100)
+            verify(item("card-"+hand()[1].instance).concealed)
+            mouseMove(remembered,remembered.width/2,remembered.height/2)
+            tryVerify(()=>client.detail.code===89631139 && client.detail.inferred)
+            if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/opponent-hand-memory.png")
+            testDriver.sendFixtureMessage("3200000000010204000101000800000000")
+            tryVerify(()=>hand().length===4 && hand().every(c=>!c.code))
+            tryVerify(()=>!client.detail.code)
+        }
         function checkChainStrip() {
             const strip=item("chainStrip"),animation=item("duelAnimations")
             const spell=client.scene.ownSpells[1]
@@ -3227,6 +3248,7 @@ Item {
             tryVerify(()=>client.session.request.serial===undefined)
             checkGraveTargetHover()
             checkChainStrip()
+            checkOpponentHandMemory()
             client.session.leave()
         }
     }

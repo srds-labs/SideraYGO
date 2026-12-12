@@ -5,12 +5,14 @@
 #include <QVector>
 #include <QSet>
 #include <functional>
+#include <optional>
 
 namespace sidera {
 struct DuelCard {
     int id = 0;
     quint32 code = 0;
-    bool knownSet = false; // 身份已确认且位置可连续追踪的盖卡；洗切后失效。
+    // 洗手后只记卡名和份数。空值表示不参与推测，0 表示仍可放置记忆的未知位置。
+    std::optional<quint32> handGuess;
     int position = 8;
     bool reversed = false;
     QVariantMap values;
@@ -29,6 +31,7 @@ public:
     int instanceAt(int player, int location, int sequence, int sub = 0) const;
     void confirmIdentity(int player, int location, int sequence, int sub, quint32 code);
     std::function<quint32(quint32)> cardType;
+    bool rememberOpponentHand = false; // 仅在实战开局后启用，录像按原始帧重建。
     int perspectivePlayer = 0;
     bool started = false;
     int turn = 0, turnPlayer = 0, phase = 0, rule = 5;
@@ -46,7 +49,12 @@ private:
     DuelCard remove(int p, int l, int s, int sub);
     void insert(int p, int l, int s, int sub, DuelCard card);
     DuelCard create();
-    void query(DuelCard& card, const QByteArray& bytes);
+    void query(DuelCard& card, int player, int location, const QByteArray& bytes);
+    bool tracksHand(int player) const { return rememberOpponentHand && player != perspectivePlayer; }
+    void reveal(int player, DuelCard& card, quint32 code);
+    void forgetHand(int player);
+    bool fitsSet(quint32 code, int location, int sequence) const;
+    void inferSet(int player, DuelCard& card, int location, int sequence);
     QVariantMap present(const DuelCard& card, int location) const;
     void clearRelations(int id);
     int packedInstance(quint32 address) const;
