@@ -1177,7 +1177,7 @@ Item {
             tryVerify(()=>tile.artworkReady)
             for (let i=1;i<=12;i++) {
                 board.field.scene={ownMonsters:[Object.assign({},card,{attack:2000+i})]}
-                compare(findChild(board.field,"card-990"),tile,"只刷新数值时应复用已着色的卡面")
+                compare(findChild(board.field,"card-990"),tile,"只刷新数值时应复用卡面")
                 compare(findChild(tile,"negationBadge").item,badge,"刷新数值不重建无效标志")
                 compare(findChild(board.field,"fieldAttack-990").text,String(2000+i))
                 verify(tile.artworkReady)
@@ -1193,17 +1193,13 @@ Item {
             tryVerify(()=>tile.artworkReady)
             const badge=findChild(tile,"negationBadge")
             verify(badge.item && badge.visible)
-            // 先单独取样底图，再检查无效标志。
-            badge.visible=false
+            // 在红叉可见时取样卡面中心，测试卡原色为 #ad956c。
             tryVerify(()=>{
                 const frame=grabImage(ui.contentItem),point=tile.mapToItem(ui.contentItem,40,58)
                 const scale=ui.screen.devicePixelRatio
                 const x=Math.round(point.x*scale),y=Math.round(point.y*scale)
-                // 测试卡为 #ad956c，保留 15% 色度后的 RGB 为 154、151、145。
-                return Math.abs(frame.red(x,y)-154)<=1 && Math.abs(frame.green(x,y)-151)<=1 && Math.abs(frame.blue(x,y)-145)<=1
-                    && frame.red(x,y)-frame.blue(x,y)>=8
-            },3000,"无效怪兽保留 15% 原色")
-            badge.visible=true
+                return Math.abs(frame.red(x,y)-173)<=1 && Math.abs(frame.green(x,y)-149)<=1 && Math.abs(frame.blue(x,y)-108)<=1
+            },3000,"无效标志不改变卡图原色")
             const cross=findChild(badge,"negationCross")
             verify(cross && cross.visible)
             tryVerify(()=>{

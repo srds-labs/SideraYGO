@@ -114,9 +114,7 @@ AbstractButton {
             id: artwork
             anchors.fill: parent
             anchors.margins: 1
-            source: tile.concealed ? (client.assets.cover || "")
-                : tile.muted && tile.cardData.image ? "image://cardtone/15/" + encodeURIComponent(tile.cardData.image)
-                : (tile.cardData.image || "")
+            source: tile.concealed ? (client.assets.cover || "") : (tile.cardData.image || "")
             fillMode: Image.PreserveAspectFit
             asynchronous: true
             // 固定解码尺寸可复用纹理缓存；窗口缩放和飞行动画不重复解码原始大图。
@@ -124,7 +122,7 @@ AbstractButton {
             mipmap: true
             visible: status === Image.Ready
         }
-        // 中央大卡在放电前预载灰阶终帧，场上无效卡只加载一张低饱和度卡图。
+        // 仅中央大卡在放电前预载灰阶终帧，场上和连锁栏始终使用原图。
         Loader {
             anchors.fill: artwork
             opacity: tile.grayscaleOpacity
