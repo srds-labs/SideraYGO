@@ -132,7 +132,8 @@ QVariantMap DuelState::info() const {
     const QMap<int,QString> phases={{1,QStringLiteral("抽卡阶段")},{2,QStringLiteral("准备阶段")},{4,QStringLiteral("主要阶段 1")},
         {8,QStringLiteral("战斗开始")},{16,QStringLiteral("战斗阶段")},{32,QStringLiteral("伤害步骤")},{64,QStringLiteral("伤害计算")},
         {128,QStringLiteral("战斗结束")},{256,QStringLiteral("主要阶段 2")},{512,QStringLiteral("结束阶段")}};
-    QVariantList links;for(const auto& link:chainLinks_) if(link.value("confirmed").toBool()) links.append(link);
+    // MSG_CHAINING 已公开发动卡，底栏与中央发动动画同时显示，确认时沿用同一环。
+    QVariantList links;for(const auto& link:chainLinks_) links.append(link);
     return {{"started",started},{"ownLP",lp[perspectivePlayer]},{"opponentLP",lp[perspectivePlayer^1]},
             {"turn",turn},{"turnPlayer",turnPlayer ^ perspectivePlayer},{"firstPlayer",perspectivePlayer},{"phase",phase},{"phaseName",phases.value(phase)},{"chains",chainCount},
             {"finished",winner>=0},{"winner",winner>=0 && winner<2?winner ^ perspectivePlayer:winner},{"winReason",winReason},
@@ -400,7 +401,12 @@ void DuelState::parse(Reader& r) {
     case 73: case 75: case 76: {
         const int link=r.u8();
         if(activeEffect_==chainCards_.value(link)) activeEffect_=0;
-        if(chainLinks_.contains(link)) {chainLinks_[link]["solved"]=msg==73;chainLinks_[link]["resolving"]=false;}
+        if(chainLinks_.contains(link)) {
+            auto& entry=chainLinks_[link];
+            entry["solved"]=msg==73;
+            entry["resolving"]=false;
+            if(msg!=73) entry["negated"]=true;
+        }
         if(msg!=73) chainCards_[link]=0;
         break;
     }

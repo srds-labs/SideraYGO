@@ -5,8 +5,7 @@ import "Theme.js" as Theme
 Flickable {
     id: strip
     required property var links
-    required property bool drawSingle
-    readonly property bool showing: (links.length > 1 || drawSingle) && links.some(link => !link.solved)
+    readonly property bool showing: links.some(link => !link.solved)
     readonly property int gap: 8
     readonly property int columns: Math.max(4, Math.floor((width + gap) / 160))
     readonly property int step: Math.max(152, Math.floor((width + gap) / columns))
@@ -66,6 +65,7 @@ Flickable {
                 height: Math.round(width * 254 / 177)
                 enabled: false
                 compact: true
+                muted: entry.link.negated === true
                 cardData: entry.card
             }
             Column {
@@ -89,7 +89,7 @@ Flickable {
                 }
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
-                    text: entry.link.solved ? "已处理" : entry.resolving ? "处理中"
+                    text: entry.link.solved ? "已处理" : entry.resolving ? "处理中" : entry.link.confirmed === false ? "发动中"
                         : ({1:"卡组",2:"手牌",4:"怪兽区",8:"魔陷区",16:"墓地",32:"除外",64:"额外"})[entry.link.location] || ""
                     font.pixelSize: 13
                     color: entry.resolving ? badge.accent : Theme.secondary

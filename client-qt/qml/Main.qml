@@ -47,8 +47,7 @@ ApplicationWindow {
         }
     }
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
-    readonly property real setCardOpacity: setFace.amount
-    readonly property real setBackOpacity: setBack.amount
+    readonly property var chainLinks: session.active ? session.info.chainLinks || [] : []
     // 场地与侧栏共享同一拍。换一张关联卡时重新起拍，普通悬停不运行动画。
     readonly property int relationFocus: {
         if (!client.hoveredInstance) return 0
@@ -298,6 +297,7 @@ ApplicationWindow {
                             width: parent.width; height: projectedHeight * duelStage.sceneScale
                             y: opponentHand.height - 10 * duelStage.sceneScale
                             scene: window.scene
+                            chainLinks: window.chainLinks
                             homeMode: window.preparingPractice
                             interaction: duelInteraction
                             phase: window.preparingPractice ? 0 : window.session.info.phase || 0
@@ -439,89 +439,10 @@ ApplicationWindow {
                     Layout.maximumHeight: window.reserveHeight
                     color: Theme.input; radius: 8; border.color: Theme.panel
                     ChainStrip {
-                        id: chainStrip
                         objectName: "chainStrip"
                         anchors.fill: parent
                         anchors.margins: 10
-                        links: window.session.active ? window.session.info.chainLinks || [] : []
-                        drawSingle: window.session.info.drawSingleChain === true
-                    }
-                    component OpacityControl: RowLayout {
-                        id: control
-                        required property string caption
-                        required property string prefix
-                        required property int initialPercent
-                        readonly property real amount: Math.round(setOpacitySlider.value) / 100
-                        Layout.fillWidth: true
-                        spacing: 10
-                        Label { text: control.caption; color: Theme.secondary }
-                        UiButton {
-                            objectName: control.prefix + "Minus"
-                            text: "−"; Accessible.name: "降低" + control.caption + "不透明度"
-                            Layout.preferredWidth: 30; leftPadding: 0; rightPadding: 0
-                            enabled: setOpacitySlider.value > setOpacitySlider.from
-                            autoRepeat: true; onClicked: setOpacitySlider.decrease()
-                        }
-                        Slider {
-                            id: setOpacitySlider
-                            objectName: control.prefix + "Slider"
-                            Accessible.name: control.caption
-                            Layout.fillWidth: true
-                            from: 0; to: 100; stepSize: 1; snapMode: Slider.SnapAlways
-                            value: control.initialPercent
-                            background: Rectangle {
-                                x: setOpacitySlider.leftPadding
-                                y: (setOpacitySlider.height - height) / 2
-                                width: setOpacitySlider.availableWidth; height: 5; radius: 2.5
-                                color: Theme.border
-                                Rectangle {
-                                    width: parent.width * setOpacitySlider.visualPosition
-                                    height: parent.height; radius: parent.radius; color: Theme.own
-                                }
-                            }
-                            handle: Rectangle {
-                                implicitWidth: 16; implicitHeight: 16; radius: 8
-                                x: setOpacitySlider.leftPadding + setOpacitySlider.visualPosition * (setOpacitySlider.availableWidth - width)
-                                y: (setOpacitySlider.height - height) / 2
-                                color: setOpacitySlider.pressed ? Theme.primaryDown : Theme.own
-                                border.color: setOpacitySlider.visualFocus ? Theme.text : Theme.input
-                            }
-                        }
-                        UiButton {
-                            objectName: control.prefix + "Plus"
-                            text: "+"; Accessible.name: "提高" + control.caption + "不透明度"
-                            Layout.preferredWidth: 30; leftPadding: 0; rightPadding: 0
-                            enabled: setOpacitySlider.value < setOpacitySlider.to
-                            autoRepeat: true; onClicked: setOpacitySlider.increase()
-                        }
-                        Label {
-                            objectName: control.prefix + "Value"
-                            Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight
-                            text: Math.round(setOpacitySlider.value) + "%"
-                            color: Theme.own; font.bold: true; font.pixelSize: 15
-                        }
-                        UiButton {
-                            objectName: control.prefix + "Reset"
-                            text: "重置"
-                            onClicked: setOpacitySlider.value = control.initialPercent
-                        }
-                    }
-                    ColumnLayout {
-                        objectName: "setOpacityControls"
-                        visible: !chainStrip.showing
-                        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 16
-                        width: Math.min(460, parent.width - 32)
-                        spacing: 10
-                        OpacityControl {
-                            id: setFace
-                            caption: "盖卡卡面"; prefix: "setOpacity"
-                            initialPercent: Theme.defaultSetOpacityPercent
-                        }
-                        OpacityControl {
-                            id: setBack
-                            caption: "盖卡卡背"; prefix: "setBack"
-                            initialPercent: Theme.defaultSetBackPercent
-                        }
+                        links: window.chainLinks
                     }
                 }
             }

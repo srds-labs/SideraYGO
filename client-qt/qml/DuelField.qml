@@ -16,6 +16,13 @@ Item {
     property alias tableSurface: plane
     property var movingInstances: []
     property var fieldHints: []
+    property var chainLinks: []
+    // 一次发动被无效只影响该环处理期间的原卡，持续无效由场上查询状态决定。
+    function isNegated(card) {
+        if (!card.code || card.empty || card.known === false || card.faceDown) return false
+        return (Number(card.status) & 0x4000001) !== 0
+            || (!!card.instance && chainLinks.some(link => link.negated && !link.solved && link.instance === card.instance))
+    }
     function hintFor(instance) {
         return fieldHints.find(hint => hint.instance === instance) || null
     }
@@ -204,7 +211,7 @@ Item {
                                     visible: !cardData.empty && field.movingInstances.indexOf(cardData.instance) < 0
                                     cardData: modelData
                                     fieldHint: field.hintFor(cardData.instance)
-                                    muted: zoneStatus.monsterZone && zoneStatus.negated
+                                    muted: field.isNegated(cardData)
                                     rotation: ((zoneRow.modelData.opponent || (zoneRow.modelData.extra && modelData.relativePlayer === 1)) ? 180 : 0)
                                         - (zoneRow.modelData.location === 4 && modelData.defensePosition ? 90 : 0)
                                     compact: true
@@ -227,7 +234,6 @@ Item {
                                     onClicked: field.interaction.activatePlace(parent.placePlayer, zoneRow.modelData.location, parent.placeSequence)
                                 }
                                 CardStatus {
-                                    id: zoneStatus
                                     visible: field.movingInstances.indexOf(modelData.instance) < 0
                                     anchors.fill: parent; cardData: modelData; monsterZone: zoneRow.modelData.location === 4
                                     opponent: zoneRow.modelData.opponent === true || (zoneRow.modelData.extra === true && modelData.relativePlayer === 1)
@@ -392,7 +398,8 @@ Item {
                         Text {anchors.centerIn: parent;visible: parent.slotCard.zoneDisabled===true;text: "╳";color: "#9ba8b2";font.pixelSize: 100}
                         CardTile {
                             anchors.centerIn: parent; height: 116; width: height * 177 / 254
-                            cardData: modelData.cards.length ? modelData.cards[0] : ({empty: true})
+                            cardData: parent.slotCard
+                            muted: field.isNegated(cardData)
                             fieldHint: field.hintFor(cardData.instance)
                             visible: !cardData.empty && field.movingInstances.indexOf(cardData.instance) < 0; compact: true
                             rotation: modelData.opponent ? 180 : 0

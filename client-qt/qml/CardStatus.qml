@@ -10,7 +10,6 @@ Item {
     readonly property bool known: !!cardData.code && !cardData.empty && cardData.known !== false
     readonly property bool visibleStatus: known && !(opponent && cardData.faceDown)
     readonly property bool monster: monsterZone && known && (Number(cardData.type) & 1) !== 0
-    readonly property bool negated: visibleStatus && !cardData.faceDown && (Number(cardData.status) & 0x4000001) !== 0
     // 里侧时不沿用翻面前的临时加成；卡面原始值不受对局查询覆盖。
     readonly property var attack: cardData.faceDown ? cardData.printedAttack : cardData.attack
     readonly property var defense: cardData.faceDown ? cardData.printedDefense : cardData.defense
@@ -71,13 +70,6 @@ Item {
         text: String((status.pendulumSide === 0 ? status.cardData.lscale : status.cardData.rscale) ?? "?")
         ink: Theme.link
         textSize: 18
-    }
-    MetricBadge {
-        visible: status.negated && !status.monsterZone
-        anchors.centerIn: parent
-        text: "×"
-        ink: Theme.decreased
-        textSize: 26
     }
     MetricBadge {
         textObjectName: "fieldCounters-" + (status.cardData.instance || 0)

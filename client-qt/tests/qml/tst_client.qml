@@ -757,51 +757,29 @@ Item {
             compare(flight.finalCard.code,89631139)
             animation.clear()
         }
-        function test_setOpacityControls() {
-            const slider=item("setOpacitySlider"), value=item("setOpacityValue")
+        function test_fixedKnownBackOpacity() {
+            for(const name of ["setOpacityControls","setOpacitySlider","setBackSlider"])
+                compare(findChild(ui.contentItem,name),null)
             const known=item("card-53"), unknown=item("card-22")
-            const back=item("setBackSlider"), layer=findChild(known,"setCardBack")
+            compare(known.faceOpacity,defaultFacePercent/100)
+            compare(findChild(known,"setCardBack").opacity,defaultBackPercent/100)
+            verify(unknown.concealed);compare(unknown.faceOpacity,1);compare(unknown.backOpacity,0)
             const hand=createTemporaryObject(handComponent,ui.contentItem,{opponentHand:true,
                 cards:[{instance:998,code:89631139,known:true,location:2}]})
+            const remembered=findChild(hand,"card-998")
+            compare(remembered.faceOpacity,known.faceOpacity)
+            compare(remembered.backOpacity,known.backOpacity)
             const animation=createTemporaryObject(animationComponent,ui.contentItem,{locate:()=>({x:200,y:180,width:80,rotation:0})})
-            try {
-                compare(value.text,defaultFacePercent+"%")
-                compare(item("setBackValue").text,defaultBackPercent+"%")
-                compare(layer.opacity,defaultBackPercent/100)
-                mouseClick(item("setBackPlus"));compare(layer.opacity,(defaultBackPercent+1)/100)
-                mouseClick(item("setBackMinus"));compare(layer.opacity,defaultBackPercent/100)
-                mouseClick(back,back.width*0.4,back.height/2)
-                compare(layer.opacity,back.value/100)
-                compare(known.faceOpacity,defaultFacePercent/100)
-                compare(unknown.backOpacity,0)
-                mouseClick(item("setOpacityPlus"));compare(known.faceOpacity,(defaultFacePercent+1)/100)
-                mouseClick(item("setOpacityMinus"));compare(known.faceOpacity,defaultFacePercent/100)
-                mouseClick(slider,slider.width*0.7,slider.height/2)
-                verify(slider.value>65 && slider.value<80)
-                compare(value.text,slider.value+"%")
-                compare(known.faceOpacity,slider.value/100)
-                verify(unknown.concealed);compare(unknown.faceOpacity,1)
-                const remembered=findChild(hand,"card-998")
-                compare(remembered.faceOpacity,slider.value/100)
-                compare(remembered.backOpacity,back.value/100)
-                animation.play({kind:"move",duration:1000,from:{location:2},to:{location:4},
-                    fromCard:{code:89631139,known:true,location:2},
-                    card:{code:89631139,known:true,faceDown:true,location:4,instance:99}})
-                const flight=animation.flights[0]
-                findChild(flight,"cardFlightTravel").pause()
-                flight.progress=0.1;compare(flight.presentedCard.backOpacity,0)
-                flight.progress=0.8
-                compare(flight.presentedCard.faceOpacity,known.faceOpacity)
-                compare(flight.presentedCard.backOpacity,known.backOpacity)
-                back.value=0;compare(known.backOpacity,0)
-                compare(remembered.backOpacity,0)
-                back.value=100;compare(known.backOpacity,1)
-                mouseClick(item("setBackReset"));compare(known.backOpacity,defaultBackPercent/100)
-                compare(known.faceOpacity,slider.value/100)
-                slider.value=0;compare(known.faceOpacity,0);compare(flight.presentedCard.faceOpacity,0)
-                slider.value=100;compare(known.faceOpacity,1)
-                mouseClick(item("setOpacityReset"));compare(value.text,defaultFacePercent+"%");compare(known.faceOpacity,defaultFacePercent/100)
-            } finally {slider.value=defaultFacePercent;back.value=defaultBackPercent;animation.clear()}
+            animation.play({kind:"move",duration:1000,from:{location:2},to:{location:4},
+                fromCard:{code:89631139,known:true,location:2},
+                card:{code:89631139,known:true,faceDown:true,location:4,instance:99}})
+            const flight=animation.flights[0]
+            findChild(flight,"cardFlightTravel").pause()
+            flight.progress=0.1;compare(flight.presentedCard.backOpacity,0)
+            flight.progress=0.8
+            compare(flight.presentedCard.faceOpacity,known.faceOpacity)
+            compare(flight.presentedCard.backOpacity,known.backOpacity)
+            animation.clear()
         }
         function test_knownSetFromEverySource_data() {
             const rows=[]
@@ -942,11 +920,10 @@ Item {
         }
         function test_chainNumbersScaleAndSeparate() {
             const links=Array.from({length:12},(_,i)=>({number:i+1,player:0,location:64,sequence:0,code:89631139}))
-            const strip=createTemporaryObject(chainComponent,ui.contentItem,{links:links.slice(0,1),drawSingle:false})
+            const strip=createTemporaryObject(chainComponent,ui.contentItem,{links:[]})
             verify(!strip.visible)
-            strip.drawSingle=true
-            verify(strip.visible)
-            strip.drawSingle=false
+            strip.links=links.slice(0,1)
+            verify(strip.visible && findChild(strip,"chainNumber-1").visible)
             strip.links=links.slice(0,4)
             const entry=n=>findChild(strip,"chainEntry-"+n)
             const badge=n=>findChild(strip,"chainNumber-"+n)
@@ -1200,6 +1177,27 @@ Item {
                 const expected=change.status===0x4000000
                 compare(findChild(board.field,"card-990").muted,expected)
             }
+        }
+        function test_negatedSpellTrapAndFieldSpell() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const spell={instance:991,code:83764718,type:2,known:true,location:8,status:1,
+                image:client.cardInfo(83764718).image}
+            const trap=Object.assign({},spell,{instance:992,type:4,code:10045474,status:0x4000000})
+            const fieldSpell=Object.assign({},spell,{instance:993,type:0x80002})
+            board.field.scene={ownSpells:[spell],opponentSpells:[trap],ownSpecialSpells:[fieldSpell]}
+            const tile=id=>findChild(board.field,"card-"+id)
+            for(const id of [991,992,993]) {
+                verify(tile(id).muted)
+                tryVerify(()=>tile(id).artworkReady)
+            }
+            board.field.scene={ownSpells:[Object.assign({},spell,{status:0})],
+                opponentSpells:[Object.assign({},trap,{faceDown:true})],
+                ownSpecialSpells:[Object.assign({},fieldSpell,{known:false})]}
+            for(const id of [991,992,993]) verify(!tile(id).muted)
+            board.field.chainLinks=[{instance:991,negated:true},{instance:992,negated:true}]
+            verify(tile(991).muted && !tile(992).muted)
+            board.field.chainLinks=[{instance:991,negated:true,solved:true}]
+            verify(!tile(991).muted)
         }
         function test_disabledZoneAndHoverRelations() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
@@ -2704,8 +2702,8 @@ Item {
             verify(reserve.height>=184 && reserve.height<=208,"保留原底栏的高度")
             if(data.h===760) compare(Math.round(reserve.height),184)
             compare(reserve.width,stage.width)
-            const controls=item("setOpacityControls")
-            verify(controls.visible && controls.x+controls.width<=reserve.width && controls.y+controls.height<=reserve.height)
+            const strip=item("chainStrip")
+            verify(strip.x+strip.width<=reserve.width && strip.y+strip.height<=reserve.height)
             compare(duelInfo.parent.scale,1)
             compare(item("cardEffectText").font.pixelSize,16)
             for(let player=0;player<2;++player) {
@@ -2798,15 +2796,21 @@ Item {
             client.session.leave()
         }
         function checkChainStrip() {
-            const strip=item("chainStrip"),controls=item("setOpacityControls")
-            const face=ui.setCardOpacity,back=ui.setBackOpacity
-            testDriver.sendFixtureMessage("46a3a95705000401000004010000000001")
-            testDriver.sendFixtureMessage("4701")
-            testDriver.sendFixtureMessage("46a3a95705000401000140000000000002")
-            testDriver.sendFixtureMessage("4702")
+            const strip=item("chainStrip"),animation=item("duelAnimations")
+            const spell=client.scene.ownSpells[1]
+            testDriver.sendFixtureMessage("46ee25fe04000801000008010000000001")
             tryCompare(strip,"visible",true)
-            verify(!controls.visible)
-            compare(findChild(item("duelAnimations"),"chainNumber-2"),null)
+            const first=item("chainEntry-1")
+            compare(first.code,spell.code)
+            compare(first.link.confirmed,false)
+            verify(animation.flights.some(f=>f.style==="activate" && f.card.code===spell.code))
+            testDriver.sendFixtureMessage("4701")
+            tryVerify(()=>first.link.confirmed)
+            compare(item("chainEntry-1"),first)
+            testDriver.sendFixtureMessage("46a3a95705000401000140000000000002")
+            tryVerify(()=>strip.links.length===2)
+            testDriver.sendFixtureMessage("4702")
+            compare(findChild(animation,"chainNumber-2"),null)
             const second=findChild(item("bottomReserve"),"chainEntry-2")
             verify(second && second.link.player===1 && second.link.location===64)
             mouseMove(second,second.width/2,second.height/2)
@@ -2816,10 +2820,19 @@ Item {
             testDriver.sendFixtureMessage("4902")
             tryCompare(item("chainNumber-2"),"visible",false)
             verify(item("chainNumber-1").visible)
-            testDriver.finishChainActivity()
+            testDriver.sendFixtureMessage("4801")
+            testDriver.sendFixtureMessage("4c01")
+            tryVerify(()=>strip.links[0].negated===true)
+            const source=()=>findChild(item("duelField"),"card-"+spell.instance)
+            verify(source().muted && findChild(item("chainEntry-1"),"card-0").muted)
+            const show=animation.flights.find(f=>f.negated && f.card.code===spell.code)
+            verify(!!show && findChild(show,"presentedCard").grayscale)
+            testDriver.sendFixtureMessage("4901")
             tryCompare(strip,"visible",false)
-            verify(controls.visible)
-            compare(ui.setCardOpacity,face);compare(ui.setBackOpacity,back)
+            verify(!source().muted)
+            testDriver.finishChainActivity()
+            tryVerify(()=>strip.links.length===0)
+            compare(findChild(item("bottomReserve"),"setOpacityControls"),null)
         }
         function checkGraveTargetHover() {
             mouseMove(item("bottomReserve"),12,120)

@@ -17,9 +17,9 @@ AbstractButton {
     // 两层共用同一进度，移动时可以在正常卡图和已知里侧之间过渡。
     property real knownBackAmount: Theme.showsKnownBack(cardData, false) ? 1 : 0
     readonly property real faceOpacity: concealed || !knownBackAmount ? 1
-        : 1 - knownBackAmount * (1 - (Window.window?.setCardOpacity ?? Theme.defaultSetOpacityPercent / 100))
+        : 1 - knownBackAmount * (1 - Theme.setFaceOpacity)
     readonly property real backOpacity: concealed || !knownBackAmount ? 0
-        : knownBackAmount * (Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100)
+        : knownBackAmount * Theme.setBackOpacity
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
     // 关系存在时常显。只有悬停卡和它的直接关联卡同步收放。

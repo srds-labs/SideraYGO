@@ -6,8 +6,6 @@ import "CardGeometry.js" as Geometry
 // 场面消息由 DuelSession 按原版顺序调度；这一层只呈现当前事件，不接收点击。
 Item {
     id: animationSurface
-    readonly property real setOpacity: Window.window?.setCardOpacity ?? Theme.defaultSetOpacityPercent / 100
-    readonly property real setBackOpacity: Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100
     enabled: false
     property var locate: function(location) { return null }
     property point presentationCenter: Qt.point(width/2, height/2)
@@ -252,7 +250,7 @@ Item {
                         anchors.fill: fragment
                         source: dissolve.knownSet ? client.assets.cover : ""
                         sourceSize: Qt.size(354,508); asynchronous:true; mipmap:true
-                        opacity: animationSurface.setBackOpacity
+                        opacity: Theme.setBackOpacity
                     }
                     Image {
                         id: fragment
@@ -260,7 +258,7 @@ Item {
                         width:177;height:254
                         source:dissolve.card.kind==="hidden"?client.assets.cover:(dissolve.card.image || "")
                         sourceSize:Qt.size(354,508);asynchronous:true;cache:true;mipmap:true
-                        opacity: dissolve.knownSet ? animationSurface.setOpacity : 1
+                        opacity: dissolve.knownSet ? Theme.setFaceOpacity : 1
                     }
                 }
             }

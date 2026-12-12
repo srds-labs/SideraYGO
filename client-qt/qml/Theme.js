@@ -54,8 +54,8 @@ var active = "#a5f5ff"
 var relation = "#ff36b3"
 var relationShadow = "#101627"
 var relationHighlight = "#ffffff"
-var defaultSetOpacityPercent = 33
-var defaultSetBackPercent = 10
+var setFaceOpacity = 0.33
+var setBackOpacity = 0.10
 // 手牌没有场上的 faceDown 标记。知道对方手牌的身份不等于它正在公开。
 function showsKnownBack(card, opponentHand) {
     if (card.empty || card.known === false || card.kind === "hidden") return false
