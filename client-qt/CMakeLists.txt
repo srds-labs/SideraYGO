@@ -38,7 +38,7 @@ qt_add_qml_module(SideraYGO
     qml/ConnectionDialog.qml qml/MyCardDialog.qml qml/PracticeOpeningDialog.qml qml/DeckStorageBox.qml qml/ResponseDialog.qml qml/DuelInteraction.qml qml/CardStatus.qml qml/TimingControls.qml qml/DuelStatusPanel.qml qml/DuelAnimations.qml qml/FieldPrompt.qml qml/ControlIcon.qml
     qml/Theme.js qml/UiButton.qml qml/HomeActionButton.qml qml/DeckProjection.qml qml/DeckCaseButton.qml qml/DeckBoxPicker.qml qml/ChatPanel.qml qml/ChatMessage.qml qml/MetricBadge.qml qml/CardGeometry.js qml/CardPile.qml qml/AnimatedDialog.qml qml/FieldGrid.qml qml/CardActivity.qml qml/SelectionOutline.qml qml/HandGesture.qml qml/AccountAvatar.qml qml/AccountRating.qml qml/DeckEditorDialog.qml
     qml/DeckEditorGrid.qml qml/CardInformationPanel.qml qml/DeckLimitMarker.qml qml/ExtraDeckDialog.qml qml/ReplayLibrary.qml
-    qml/AttackGlow.qml qml/DuelNumber.qml qml/ChainStrip.qml qml/Discharge.qml
+    qml/AttackGlow.qml qml/DuelNumber.qml qml/ChainStrip.qml qml/Discharge.qml qml/NegationVeil.qml
     RESOURCES qml/art/rps-scissors.svg qml/art/rps-rock.svg qml/art/rps-paper.svg
     qml/art/mycard-icon.png qml/art/default-avatar.jpg qml/art/Oxanium.ttf qml/art/Oxanium-LICENSE.txt)
 set_target_properties(SideraYGO PROPERTIES WIN32_EXECUTABLE TRUE)

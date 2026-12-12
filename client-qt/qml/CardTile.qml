@@ -114,7 +114,7 @@ AbstractButton {
             anchors.fill: parent
             anchors.margins: 1
             source: tile.concealed ? (client.assets.cover || "")
-                : tile.muted && tile.cardData.image ? "image://cardtone/10/" + encodeURIComponent(tile.cardData.image)
+                : tile.muted && tile.cardData.image ? "image://cardtone/15/" + encodeURIComponent(tile.cardData.image)
                 : (tile.cardData.image || "")
             fillMode: Image.PreserveAspectFit
             asynchronous: true
@@ -123,7 +123,7 @@ AbstractButton {
             mipmap: true
             visible: status === Image.Ready
         }
-        // 中央大卡在放电前预载灰阶终帧，场上怪兽只加载一张低饱和度卡图。
+        // 中央大卡在放电前预载灰阶终帧，场上无效卡只加载一张低饱和度卡图。
         Loader {
             anchors.fill: artwork
             opacity: tile.grayscaleOpacity
@@ -170,6 +170,18 @@ AbstractButton {
             color: "#334252"
             font.pixelSize: 18
         }
+    }
+    // 抵消对方卡和守备卡的旋转，让光丝始终向场地下方消散。所有边框绘制在纱纹上方。
+    Loader {
+        objectName: "negationVeil"
+        active: tile.muted && tile.visible && !tile.concealed && !tile.emptySlot
+        enabled: false
+        anchors.centerIn: parent
+        readonly property bool sideways: Math.abs(tile.rotation % 180) === 90
+        width: Math.max(0, (sideways ? tile.height : tile.width) - 2)
+        height: Math.max(0, (sideways ? tile.width : tile.height) - 2)
+        rotation: -tile.rotation
+        sourceComponent: NegationVeil {}
     }
     Rectangle {
         objectName: "cardSelectionOutline"

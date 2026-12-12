@@ -1121,12 +1121,20 @@ Item {
             field.scene=data.opponent?{opponentMonsters:[card]}:{ownMonsters:[card]}
             const tile=findChild(field,"card-990")
             tryVerify(()=>tile.artworkReady)
+            // 只固定持续消散的时间，保留纱纹和光丝，逐像素比较提示前后的同一帧。
+            const veil=findChild(tile,"negationVeil").item
+            const timeline=findChild(veil,"negationTimeline")
+            tryVerify(()=>timeline.running && veil.phase>0)
+            timeline.pause()
+            const phase=veil.phase
             waitForRendering(tile,100)
             const before=grabImage(ui.contentItem)
             const pos={location:4,player:data.opponent?1:0,sequence:0,position:1}
             animation.play({kind:data.kind,from:pos,to:pos,card:card,fromCard:card,duration:1000})
             tryVerify(()=>animation.flights[0].departed)
             waitForRendering(animation,100)
+            compare(findChild(tile,"negationVeil").item,veil)
+            compare(veil.phase,phase)
             const during=grabImage(ui.contentItem)
             for (const id of ["fieldAttack-990","fieldDefense-990","card-990"]) {
                 const part=findChild(field,id),p=part.mapToItem(ui.contentItem,part.width/2,part.height/2)
@@ -1144,10 +1152,13 @@ Item {
             const card=Object.assign({},client.cardInfo(89631139),{instance:990,location:4,known:true,status:1,type:1})
             board.field.scene={ownMonsters:[card]}
             const tile=findChild(board.field,"card-990")
+            const veil=findChild(tile,"negationVeil").item
+            verify(!!veil)
             tryVerify(()=>tile.artworkReady)
             for (let i=1;i<=12;i++) {
                 board.field.scene={ownMonsters:[Object.assign({},card,{attack:2000+i})]}
                 compare(findChild(board.field,"card-990"),tile,"只刷新数值时应复用已着色的卡面")
+                compare(findChild(tile,"negationVeil").item,veil,"刷新数值不重建消散动画")
                 compare(findChild(board.field,"fieldAttack-990").text,String(2000+i))
                 verify(tile.artworkReady)
             }
@@ -1160,13 +1171,29 @@ Item {
             const tile=findChild(board.field,"card-990")
             verify(tile.muted)
             tryVerify(()=>tile.artworkReady)
+            const veil=findChild(tile,"negationVeil")
+            verify(veil.item && veil.visible)
+            // 先单独取样底图，再打开纱纹验证合成后的画面。
+            veil.visible=false
             tryVerify(()=>{
                 const frame=grabImage(ui.contentItem),point=tile.mapToItem(ui.contentItem,40,58)
                 const scale=ui.screen.devicePixelRatio
                 const x=Math.round(point.x*scale),y=Math.round(point.y*scale)
-                // 测试卡为 #ad956c，亮度接近原图，红蓝差由 65 降至约 6。
-                return Math.abs(frame.red(x,y)-153)<=1 && Math.abs(frame.green(x,y)-151)<=1 && Math.abs(frame.blue(x,y)-147)<=1
-            },3000,"无效怪兽保留 10% 原色")
+                // 测试卡为 #ad956c，保留 15% 色度后的 RGB 为 154、151、145。
+                return Math.abs(frame.red(x,y)-154)<=1 && Math.abs(frame.green(x,y)-151)<=1 && Math.abs(frame.blue(x,y)-145)<=1
+                    && frame.red(x,y)-frame.blue(x,y)>=8
+            },3000,"无效怪兽保留 15% 原色")
+            veil.visible=true
+            tryVerify(()=>veil.item.phase>0)
+            tryVerify(()=>{
+                const frame=grabImage(ui.contentItem),scale=ui.screen.devicePixelRatio
+                let covered=0
+                for(let y=22;y<=94;y+=12) for(let x=12;x<=68;x+=8) {
+                    const p=tile.mapToItem(ui.contentItem,x,y)
+                    if(frame.red(Math.round(p.x*scale),Math.round(p.y*scale))<145) ++covered
+                }
+                return covered>32
+            },3000,"纱纹应覆盖整张卡图")
             testSession.request={serial:980,message:10,options:[{instance:990,location:4,index:0,action:"攻击"}]}
             const hint=findChild(board.field,"attackAvailable-990")
             tryVerify(()=>hint.item && hint.item.progress>0)
@@ -1175,7 +1202,24 @@ Item {
             for(const change of [{status:0},{faceDown:true},{known:false},{status:0x4000000}]) {
                 board.field.scene={ownMonsters:[Object.assign({},monster,change)]}
                 const expected=change.status===0x4000000
-                compare(findChild(board.field,"card-990").muted,expected)
+                const current=findChild(board.field,"card-990")
+                compare(current.muted,expected)
+                compare(!!findChild(current,"negationVeil").item,expected)
+            }
+        }
+        function test_negationVeilAlwaysFallsDown() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const card={instance:990,code:89631139,known:true,status:1,type:1,location:4,chainRelated:[999]}
+            for (const opponent of [false,true]) for (const defensePosition of [false,true]) {
+                const cards=[Object.assign({},card,{defensePosition})]
+                board.field.scene=opponent ? {opponentMonsters:cards} : {ownMonsters:cards}
+                const tile=findChild(board.field,"card-990"),veil=findChild(tile,"negationVeil")
+                verify(veil.item && !veil.enabled && findChild(tile,"cardRelationOutline").visible)
+                compare(veil.width,(defensePosition?tile.height:tile.width)-2)
+                compare(veil.height,(defensePosition?tile.width:tile.height)-2)
+                const top=veil.mapToItem(ui.contentItem,veil.width/2,0)
+                const bottom=veil.mapToItem(ui.contentItem,veil.width/2,veil.height)
+                verify(bottom.y>top.y,"攻守表示和控制方不改变消散方向")
             }
         }
         function test_negatedSpellTrapAndFieldSpell() {
@@ -1188,6 +1232,7 @@ Item {
             const tile=id=>findChild(board.field,"card-"+id)
             for(const id of [991,992,993]) {
                 verify(tile(id).muted)
+                verify(!!findChild(tile(id),"negationVeil").item)
                 tryVerify(()=>tile(id).artworkReady)
             }
             board.field.scene={ownSpells:[Object.assign({},spell,{status:0})],
