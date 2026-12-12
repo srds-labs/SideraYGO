@@ -134,6 +134,7 @@ ApplicationWindow {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     Layout.minimumHeight: 0
                     inSidebar: true
+                    effectLink: chainStrip.previewLink
                     card: window.preparingPractice && !client.detail.name
                         ? (client.deckEditor.sections[0].cards[0] || ({})) : client.detail
                 }
@@ -440,10 +441,18 @@ ApplicationWindow {
                     Layout.maximumHeight: window.reserveHeight
                     color: Theme.input; radius: 8; border.color: Theme.panel
                     ChainStrip {
+                        id: chainStrip
                         objectName: "chainStrip"
                         anchors.fill: parent
                         anchors.margins: 10
                         links: window.chainLinks
+                        // 同一环的状态刷新不覆盖玩家正在阅读的卡片。
+                        readonly property string previewKey: previewLink && !previewLink.solved
+                            ? [previewLink.number, previewLink.code, previewLink.description, !!previewLink.resolving].join("/") : ""
+                        onPreviewKeyChanged: {
+                            if (previewKey && previewLink.code && !client.hoveredPosition.location && !hoveredNumber)
+                                client.inspectCode(previewLink.code)
+                        }
                     }
                 }
             }
@@ -671,7 +680,11 @@ ApplicationWindow {
                 duelAnimations.clear()
             }
             function onChanged() { if(!window.session.active) resetPresentation() }
-            function onReplayReset() { resetPresentation() }
+            function onReplayReset() {
+                // 跳转或离开对局会重建卡片，旧委托销毁时未必收到鼠标移出。
+                client.hoveredInstance = 0
+                resetPresentation()
+            }
         }
     }
     MyCardDialog {id:mycardDialog;presentationCenter:workspace.dialogCenter;avatarLookupEnabled:window.avatarLookupEnabled}

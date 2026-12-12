@@ -63,6 +63,7 @@ public:
     Q_INVOKABLE QString fieldTexture(quint32 code) const;
     QVariantMap hoveredPosition() const {return session_.state().locationOf(hoveredInstance_);}
     Q_INVOKABLE QVariantMap cardInfo(quint32 code) const { return catalog_.card(code); }
+    Q_INVOKABLE QVariantMap effectContext(quint32 code, quint32 description) const;
     Q_INVOKABLE bool loadData(const QUrl& directory);
     Q_INVOKABLE QVariantList search(const QString& text) const { return catalog_.search(text); }
     Q_INVOKABLE QVariantList declarationSearch(const QString& text) const {
@@ -117,6 +118,7 @@ private:
     bool homeEnabled_ = false;
     int hoveredInstance_ = 0;
     bool drawFieldSpell_ = true;
+    bool preferExpansionScript_ = false;
 };
 
 }

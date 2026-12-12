@@ -10,6 +10,10 @@ Flickable {
     readonly property int columns: Math.max(4, Math.floor((width + gap) / 160))
     readonly property int step: Math.max(152, Math.floor((width + gap) / columns))
     readonly property int resolvingIndex: links.findIndex(link => link.resolving)
+    property int hoveredNumber: 0
+    onShowingChanged: if (!showing) hoveredNumber = 0
+    readonly property var previewLink: links.find(link => link.number === hoveredNumber)
+        || (current >= 0 ? links[current] : null)
     readonly property int current: {
         if (resolvingIndex >= 0) return resolvingIndex
         for (let i = links.length - 1; i >= 0; --i)
@@ -55,7 +59,12 @@ Flickable {
             opacity: link.solved ? 0.48 : 1
             HoverHandler {
                 id: hover
-                onHoveredChanged: if (hovered && entry.code) client.inspectCode(entry.code)
+                onHoveredChanged: {
+                    if (hovered && entry.code) {
+                        strip.hoveredNumber = entry.link.number
+                        client.inspectCode(entry.code)
+                    } else if (strip.hoveredNumber === entry.link.number) strip.hoveredNumber = 0
+                }
             }
             CardTile {
                 id: art

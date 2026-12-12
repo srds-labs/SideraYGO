@@ -218,7 +218,7 @@ QVariantMap ClientController::enrich(QVariantMap raw) const {
 bool ClientController::loadData(const QUrl& directory) {
     root_ = QDir(directory.isLocalFile() ? directory.toLocalFile() : directory.toString()).absolutePath();
     engine_.setDataRoot(root_);
-    session_.quickAnimation=true;session_.drawSingleChain=false;drawFieldSpell_=true;
+    session_.quickAnimation=true;session_.drawSingleChain=false;drawFieldSpell_=true;preferExpansionScript_=false;
     QFile config(QDir(root_).filePath("system.conf"));
     if(config.open(QIODevice::ReadOnly|QIODevice::Text)) {
         QTextStream stream(&config);
@@ -228,6 +228,7 @@ bool ClientController::loadData(const QUrl& directory) {
             // 新客户端固定使用快速节奏，不沿用旧客户端的慢速动画设置。
             if(key=="draw_single_chain")session_.drawSingleChain=value!=0;
             else if(key=="draw_field_spell")drawFieldSpell_=value!=0;
+            else if(key=="prefer_expansion_script")preferExpansionScript_=value==1;
         }
     }
     const bool loaded = catalog_.load(root_, &error_);
@@ -321,6 +322,31 @@ QVariantMap ClientController::scene() const {
         result.insert(zone.key(), cards);
     }
     return result;
+}
+
+QVariantMap ClientController::effectContext(quint32 code, quint32 description) const {
+    if(!code || root_.isEmpty()) return {};
+    const auto info = catalog_.card(code);
+    if(info.value("kind") == "unknown") return {};
+    // 与核心的 is_alternative 一致，规则同名不共用脚本。
+    const auto alias = info.value("alias").toUInt();
+    if(code != 5405695 && alias && qAbs(qint64(code) - alias) < 20) code = alias;
+    if(description && (description >> 4) != code) return {};
+    const auto root = QDir(root_).canonicalPath();
+    if(root.isEmpty()) return {};
+    QStringList folders{"script", "expansions/script"};
+    if(preferExpansionScript_) folders.swapItemsAt(0, 1);
+    for(const auto& folder : folders) {
+        const QFileInfo file(QDir(root), folder + "/c" + QString::number(code) + ".lua");
+        if(!file.exists()) continue;
+        const auto path = file.canonicalFilePath();
+        QFile input(path);
+        if(!file.isFile() || !path.startsWith(root + "/", Qt::CaseInsensitive)
+           || file.size() > 256 * 1024 || !input.open(QIODevice::ReadOnly)) return {};
+        return {{"code", code}, {"source", QString::fromUtf8(input.readAll())},
+                {"hint", description ? catalog_.description(description) : QString()}};
+    }
+    return {};
 }
 
 void ClientController::inspectCode(quint32 code) {

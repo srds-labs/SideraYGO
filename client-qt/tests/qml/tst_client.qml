@@ -4,6 +4,7 @@ import QtTest
 import "../../qml" as App
 import "../../qml/CardGeometry.js" as Geometry
 import "../../qml/Theme.js" as Theme
+import "../../qml/EffectText.js" as EffectText
 
 Item {
     width: 1
@@ -978,6 +979,29 @@ Item {
             return [{tag:"target-middle",kind:"target",index:1},{tag:"target-top",kind:"target",index:2},
                 {tag:"highlight",kind:"highlight",index:1}]
         }
+        function test_zzzReplayEffectParagraph(){
+            const session=client.session, panel=item("cardInformationPanel")
+            const check=n=>tryVerify(()=>panel.highlight && panel.highlight.text.startsWith(n),1500,
+                "录像步骤 "+session.replayPosition+" 期望 "+n+"，当前详情 "+panel.card.code
+                +"，连锁 "+JSON.stringify(panel.effectLink)+"，悬停实例 "+client.hoveredInstance)
+            try {
+                mouseMove(item("bottomReserve"),12,120)
+                verify(testDriver.startFastReplayFixture(false,0,false,true))
+                session.seekReplay(3)
+                check("②")
+                session.seekReplay(5)
+                check("①")
+                const first=item("chainEntry-1")
+                mouseMove(first,first.width/2,first.height/2)
+                check("②")
+                mouseMove(item("bottomReserve"),12,120)
+                check("①")
+                session.seekReplay(7)
+                check("②")
+                session.seekReplay(8)
+                tryCompare(panel,"highlight",null)
+            } finally {session.leave()}
+        }
         function test_zzzReplayTurnButtons(){
             const session=client.session
             try {
@@ -1380,6 +1404,33 @@ Item {
             compare(first.height,last.height)
             verify(last.x+last.width<=hand.width+0.1)
             verify(hand.stepFor(16)<first.width)
+        }
+        function test_effectTextAmbiguity() {
+            const context = client.effectContext(46986414, 46986414*16)
+            const text = "①：自己主要阶段才能发动。破坏。\n②：自己主要阶段才能发动。破坏。"
+            compare(EffectText.locate(text, context, 46986414*16), null)
+            compare(EffectText.locate(text, context, 0), null)
+            compare(EffectText.locate(text, context, 46986415*16), null)
+            compare(EffectText.locate(text, {}, 46986414*16), null)
+        }
+        function test_effectTextBranchesAndSharedDescriptions() {
+            const script="local e=Effect.CreateEffect(c)\ne:SetType(EFFECT_TYPE_IGNITION)\n"
+            const draw="e:SetCategory(CATEGORY_DRAW)\nc:RegisterEffect(e)\n"
+            const destroy="e:SetCategory(CATEGORY_DESTROY)\nc:RegisterEffect(e)\n"
+            const slot="e:SetDescription(aux.Stringid(id,0))\n"
+            const context={code:1234,source:script+slot+draw}
+            const text="前置说明\n①：这张卡得到以下效果。\n●自己主要阶段才能发动。破坏。\n●自己主要阶段才能发动。抽1张。"
+            const match=EffectText.locate(text,context,1234*16)
+            compare(text.slice(match.start,match.end),"●自己主要阶段才能发动。抽1张。")
+            context.source+=script+slot+destroy
+            compare(EffectText.locate(text,context,1234*16),null)
+            context.source=script+draw
+            compare(EffectText.locate(text,context,0),null)
+            const conditions="①：满足以下条件时才能发动。抽1张。\n●有怪兽\n●有魔法"
+            compare(EffectText.locate(conditions,context,0).text,conditions)
+            const pendulum="←1 【灵摆】 1→\n①：自己主要阶段才能发动。抽1张。\n【怪兽效果】\n①：自己主要阶段才能发动。抽1张。"
+            context.source=script+slot+"e:SetRange(LOCATION_MZONE)\n"+draw
+            compare(EffectText.locate(pendulum,context,1234*16).start,pendulum.lastIndexOf("①"))
         }
         function test_setCardAndReadOnlyDetails() {
             compare(item("card-53").contentItem.opacity,defaultFacePercent/100)
@@ -3204,11 +3255,26 @@ Item {
             mouseClick(item("card-"+candidates[1].instance))
             tryVerify(() => client.session.request.serial===undefined)
             verify(client.session.active)
+            mouseMove(item("bottomReserve"),12,120)
             testDriver.showChainActivity()
             tryVerify(()=>client.session.request.message===16)
             const sourceId=client.scene.opponentMonsters[2].instance
             const source=item("card-"+sourceId)
             tryCompare(source,"effectActive",true)
+            const panel=item("cardInformationPanel")
+            const mark=findChild(panel,"effectHighlight")
+            tryVerify(()=>panel.highlight && panel.highlight.text.startsWith("②："))
+            tryVerify(()=>mark.visible && mark.height>0)
+            const effectBody=item("cardEffectText")
+            verify(effectBody.text.includes("①：") && effectBody.text.includes("②："))
+            tryVerify(()=>mark.mapToItem(panel,0,mark.height).y<=panel.height)
+            const lastLine=effectBody.positionToRectangle(panel.highlight.start)
+            tryVerify(()=>Math.abs(mark.mapToItem(panel,0,0).y
+                -effectBody.mapToItem(panel,0,lastLine.y).y)<1)
+            if(captureDirectory) {
+                waitForRendering(panel)
+                grabImage(ui.contentItem).save(captureDirectory+"/effect-text.png")
+            }
             const sourceGlow=findChild(source,"cardActivityLoader")
             tryVerify(()=>sourceGlow.item!==null && sourceGlow.item.effectActive)
             verify(sourceGlow.item.trackOffset>sourceGlow.item.strokeWidth/2,"流光应完全在卡面以外")
@@ -3224,6 +3290,7 @@ Item {
             verify(availableGlow.waveProgress!==wave,"可发动使用向外扩散光波")
             testDriver.finishChainActivity()
             // 状态刷新会重建卡片委托，检查当前实例对应的新控件。
+            tryCompare(mark,"visible",false)
             tryVerify(()=>{const card=findChild(ui.contentItem,"card-"+sourceId);return card && card.effectActive===false})
             const question=item("chainQuestion")
             tryCompare(question,"opened",true)

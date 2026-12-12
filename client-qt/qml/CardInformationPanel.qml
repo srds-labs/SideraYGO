@@ -2,11 +2,20 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "Theme.js" as Theme
+import "EffectText.js" as EffectText
 
 Rectangle {
     id: panel
     required property var card
     property bool inSidebar: false
+    property var effectLink: null
+    readonly property int effectCode: inSidebar && effectLink && !effectLink.solved && !effectLink.negated
+        && card.code === effectLink.code && (!card.instance || card.instance === effectLink.instance)
+        ? card.code : 0
+    readonly property real description: effectCode ? effectLink.description : -1
+    readonly property string plainText: (card.text || "").replace(/\r\n?/g, "\n")
+    readonly property var highlight: effectCode && description >= 0
+        ? EffectText.locate(plainText, client.effectContext(effectCode, description), description) : null
     color: Theme.input
     radius: 8
     border.color: "#404b55"
@@ -60,6 +69,7 @@ Rectangle {
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSoft }
         ScrollView {
+            id: scroll
             Layout.minimumWidth: 0
             Layout.fillWidth: true
             Layout.fillHeight: true
@@ -68,8 +78,9 @@ Rectangle {
             contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             TextArea {
+                id: body
                 objectName: panel.inSidebar ? "cardEffectText" : "editorEffectText"
-                text: panel.card.text || ""
+                text: panel.plainText
                 placeholderText: panel.inSidebar ? "悬停卡片查看详情" : ""
                 readOnly: true
                 selectByMouse: true
@@ -82,7 +93,42 @@ Rectangle {
                 font.pixelSize: panel.inSidebar ? 16 : 14
                 padding: 0
                 rightPadding: 6
-                background: null
+                // 保留纯文本和正常的鼠标选择。按实际换行后的首尾字符定位底色。
+                background: Item {
+                    clip: true
+                    Rectangle {
+                        id: mark
+                        objectName: "effectHighlight"
+                        property real textY: 0
+                        // ScrollView 中 TextArea 的背景固定在可视区，只有正文随 contentY 移动。
+                        y: textY - scroll.contentItem.contentY
+                        visible: !!panel.highlight
+                        width: parent.width - body.rightPadding
+                        radius: 3
+                        color: "#415967"
+                        Rectangle {
+                            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                            width: 2; color: Theme.own
+                        }
+                    }
+                }
+                function revealEffect() {
+                    const span = panel.highlight
+                    if (!span) return
+                    const first = positionToRectangle(span.start)
+                    const last = positionToRectangle(span.end)
+                    mark.textY = first.y
+                    mark.height = last.y + last.height - first.y
+                    const view = scroll.contentItem
+                    view.contentY = Math.max(0, Math.min(first.y, view.contentHeight - view.height))
+                }
+                onContentHeightChanged: if (panel.highlight) Qt.callLater(revealEffect)
+                onWidthChanged: if (panel.highlight) Qt.callLater(revealEffect)
+                Connections {
+                    target: panel
+                    function onHighlightChanged() { Qt.callLater(body.revealEffect) }
+                    function onPlainTextChanged() { scroll.contentItem.contentY = 0 }
+                }
             }
         }
     }

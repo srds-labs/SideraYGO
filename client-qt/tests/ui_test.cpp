@@ -23,7 +23,7 @@ signals:
 public slots:
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     void enablePracticeAnimations() {controller_.duelSession().setPresentationEnabled(true);}
-    bool startFastReplayFixture(bool targetMonster = false, int draws = 3, bool withTurns = false) {
+    bool startFastReplayFixture(bool targetMonster = false, int draws = 3, bool withTurns = false, bool effects = false) {
         using namespace sidera;
         auto& session=controller_.duelSession();session.leave();session.setPresentationEnabled(true);session.setReplaySpeed(4);
         QByteArray start=QByteArray::fromHex("040005");wire::u32(start,8000);wire::u32(start,8000);
@@ -44,6 +44,17 @@ public slots:
             const auto target=QByteArray::fromHex("530100040000");
             const auto attack=QByteArray::fromHex("0600040c0000000001000034080000");
             frames={start,move,disabled,target,attack,target};
+        }
+        if(effects) {
+            QByteArray move(1,char(50));wire::u32(move,46986414);
+            move+=QByteArray::fromHex("000000000004000100000000");
+            const auto link=[](int number,int slot) {
+                QByteArray b(1,char(70));wire::u32(b,46986414);
+                b+=QByteArray::fromHex("00040000000400");
+                wire::u32(b,46986414u*16+slot);wire::u8(b,number);return b;
+            };
+            frames={start,move,link(1,0),link(2,1),QByteArray::fromHex("4802"),
+                    QByteArray::fromHex("4902"),QByteArray::fromHex("4801"),QByteArray::fromHex("4a")};
         }
         for(const auto& frame:frames){wire::u32(cache,frame.size());cache+=frame;}
         return session.loadReplay(cache);
@@ -152,11 +163,25 @@ public slots:
                 q.prepare("INSERT INTO texts VALUES(?,?,?)");
                 q.addBindValue(id);
                 q.addBindValue(QStringLiteral("测试卡 %1").arg(id));
-                q.addBindValue(QStringLiteral("只用于界面测试的卡片文本。"));
+                q.addBindValue(id==46986414u
+                    ? QStringLiteral("这个卡名的①②的效果1回合各能使用1次。\r\n"
+                                     "①：这张卡召唤成功的场合才能发动。从自己卡组把1只怪兽特殊召唤。\r\n"
+                                     "②：以场上1张卡为对象才能发动。那张卡破坏。")
+                    : QStringLiteral("只用于界面测试的卡片文本。"));
                 if(!q.exec()) qFatal("Cannot insert test text");
             }
         }
         QSqlDatabase::removeDatabase("ui-fixture");
+        QDir(directory_.path()).mkpath("script");
+        QFile script(directory_.filePath("script/c46986414.lua"));
+        if(!script.open(QIODevice::WriteOnly)) qFatal("Cannot create effect text fixture");
+        script.write("local e=Effect.CreateEffect(c)\ne:SetDescription(aux.Stringid(46986414,0))\n"
+                     "e:SetType(EFFECT_TYPE_IGNITION)\ne:SetOperation(s.destroy)\nc:RegisterEffect(e)\n"
+                     "local f=Effect.CreateEffect(c)\nf:SetDescription(aux.Stringid(46986414,1))\n"
+                     "f:SetType(EFFECT_TYPE_TRIGGER_O)\nf:SetCode(EVENT_SUMMON_SUCCESS)\n"
+                     "f:SetCategory(CATEGORY_SPECIAL_SUMMON)\nc:RegisterEffect(f)\n"
+                     "function s.destroy(e)\nDuel.Destroy(g,REASON_EFFECT)\nend\n");
+        script.close();
         QFile banlist(directory_.filePath("lflist.conf"));
         if(!banlist.open(QIODevice::WriteOnly))qFatal("Cannot create test banlist");
         banlist.write("!Test limits\n10045474 0\n89631139 1\n14558127 2\n");banlist.close();
@@ -230,7 +255,7 @@ public slots:
     void showChainActivity() {
         using namespace sidera;
         QByteArray activation(1,char(70));wire::u32(activation,46986414);
-        activation+=QByteArray::fromHex("01040200010402");wire::u32(activation,0);wire::u8(activation,1);
+        activation+=QByteArray::fromHex("01040200010402");wire::u32(activation,46986414u*16);wire::u8(activation,1);
         QByteArray choices=QByteArray::fromHex("10000201")+QByteArray(8,'\0');
         for(int location:{2,16}) {
             choices+=QByteArray(2,'\0');wire::u32(choices,location==2?89631139:10045474);
