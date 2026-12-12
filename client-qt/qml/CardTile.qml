@@ -172,9 +172,9 @@ AbstractButton {
             font.pixelSize: 18
         }
     }
-    // 抵消对方卡和守备卡的旋转，让光丝始终向场地下方消散。所有边框绘制在纱纹上方。
+    // 抵消守备和对方卡的旋转。标志留在画面右上方，避开等级、攻守和取对象框。
     Loader {
-        objectName: "negationVeil"
+        objectName: "negationBadge"
         active: tile.muted && tile.visible && !tile.concealed && !tile.emptySlot
         enabled: false
         anchors.centerIn: parent
@@ -182,7 +182,27 @@ AbstractButton {
         width: Math.max(0, (sideways ? tile.height : tile.width) - 2)
         height: Math.max(0, (sideways ? tile.width : tile.height) - 2)
         rotation: -tile.rotation
-        sourceComponent: NegationVeil {}
+        sourceComponent: Item {
+            Rectangle {
+                id: mark
+                objectName: "negationCross"
+                readonly property real unit: Math.min(parent.width, parent.height) / 80
+                anchors.right: parent.right; anchors.rightMargin: 6 * unit
+                y: 18 * unit
+                width: 26 * unit; height: width; radius: 6 * unit
+                color: Theme.hud; border.color: Theme.opponent
+                border.width: Math.max(1, 1.2 * unit); antialiasing: true
+                Repeater {
+                    model: 2
+                    Rectangle {
+                        required property int index
+                        anchors.centerIn: parent
+                        width: 18 * mark.unit; height: 3.8 * mark.unit; radius: height / 2
+                        color: "#ff8686"; rotation: index ? 45 : -45; antialiasing: true
+                    }
+                }
+            }
+        }
     }
     Rectangle {
         objectName: "cardSelectionOutline"

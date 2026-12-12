@@ -597,6 +597,7 @@ ApplicationWindow {
         id: duelAnimations; objectName: "duelAnimations"
         anchors.fill: parent; z: 50
         presentationCenter: workspace.fieldCenter
+        lifeBusy: fieldStatus.lifeBusy
         onPracticeCollected:client.engine.stopPractice()
         onTransitionBusyChanged:window.session.setAnimationBusy(transitionBusy)
         locate: location => location.location === 2
@@ -612,9 +613,16 @@ ApplicationWindow {
         }
         Connections {
             target: window.session
-            function onAnimationRequested(event) { duelAnimations.play(event) }
-            function onChanged() { if(!window.session.active) duelAnimations.clear() }
-            function onReplayReset() {duelAnimations.clear()}
+            function onAnimationRequested(event) {
+                if (event.kind === "life" || event.kind === "lifeSet") fieldStatus.playLife(event)
+                else duelAnimations.play(event)
+            }
+            function resetPresentation() {
+                fieldStatus.resetLife()
+                duelAnimations.clear()
+            }
+            function onChanged() { if(!window.session.active) resetPresentation() }
+            function onReplayReset() { resetPresentation() }
         }
     }
     MyCardDialog {id:mycardDialog;presentationCenter:workspace.dialogCenter;avatarLookupEnabled:window.avatarLookupEnabled}

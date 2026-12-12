@@ -548,7 +548,7 @@ Item {
         function test_playerHudHighLifeAndLiveMetrics() {
             const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{live:true,ownHandCount:6,opponentHandCount:12})
             verify(hud!==null)
-            for(const width of [620,840,1400]) for(const lp of [0,8000,12500,100000,2147483647]) {
+            for(const width of [620,840,1400]) for(const lp of [0,4000,8000,12500,100000,2147483647]) {
                 hud.width=width
                 hud.info={started:true,turn:3,turnPlayer:1,firstPlayer:0,
                     ownName:"长昵称玩家abcdefghijk",opponentName:"对方玩家",ownLP:lp,opponentLP:8000,
@@ -557,8 +557,11 @@ Item {
                 const value=findChild(hud,"playerLife-0")
                 compare(value.text,String(lp))
                 verify(value.contentWidth<=value.width+1,"高 LP 必须完整容纳："+lp)
+                const bar=findChild(hud,"playerLifeBar-0")
+                fuzzyCompare(bar.width/bar.parent.width,Math.min(lp/8000,1),0.001)
                 for(const player of [0,1]) {
                     const portrait=findChild(hud,"playerPortrait-"+player),score=findChild(hud,"playerScore-"+player)
+                    compare(portrait.x,0);verify(score.x>=portrait.width)
                     verify(Math.abs(portrait.y+portrait.height-score.height)<0.01,"头像与信息栏底边对齐")
                     const area=findChild(hud,"playerLifeArea-"+player),label=findChild(hud,"playerLife-"+player)
                     verify(label.y>=0 && label.y+label.height<=area.height+1,"数字上下保留空间")
@@ -569,16 +572,38 @@ Item {
             compare(findChild(hud,"playerHandCount-1").value,"12")
             compare(findChild(hud,"playerTime-0").value,"19s")
             compare(findChild(hud,"playerTime-1").value,"206s")
-            compare(findChild(hud,"firstBadge-0").text,"先攻")
-            compare(findChild(hud,"firstBadge-1").text,"后攻")
+            compare(findChild(hud,"firstBadge-0").text,"先")
+            verify(findChild(hud,"firstBadge-0").visible && !findChild(hud,"firstBadge-1").visible)
+            compare(findChild(hud,"playerName-0").x,findChild(hud,"playerName-1").x)
             verify(!findChild(hud,"playerFrame-0").current)
             verify(findChild(hud,"playerFrame-1").current)
-            hud.info={started:true,timeLimit:0,ownLP:8000,opponentLP:8000}
+            hud.info={started:true,firstPlayer:1,timeLimit:0,ownLP:8000,opponentLP:8000}
+            verify(findChild(hud,"firstBadge-1").visible && !findChild(hud,"firstBadge-0").visible)
             compare(findChild(hud,"playerTime-0").value,"—","无计时房间不能显示虚构的秒数")
+        }
+        function test_playerLifeRollAndReset() {
+            const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{width:620,live:true,info:{ownLP:8000}})
+            const value=findChild(hud,"playerLife-0"),delta=findChild(hud,"playerLifeDelta-0")
+            const bar=findChild(hud,"playerLifeBar-0")
+            hud.playLife({player:0,previousLP:8000,nextLP:7000,delta:-1000,duration:1000})
+            hud.info={ownLP:7000}
+            compare(value.text,"8000");compare(delta.text,"−1000");verify(delta.visible)
+            verify(!findChild(hud,"playerLifeDelta-1").visible)
+            tryVerify(()=>Number(value.text)<8000 && Number(value.text)>7000)
+            fuzzyCompare(bar.width/bar.parent.width,Number(value.text)/8000,0.001)
+            tryCompare(hud,"lifeBusy",false)
+            compare(value.text,"7000");verify(!delta.visible)
+            hud.playLife({player:0,previousLP:2147483647,nextLP:0,delta:-2147483647,duration:1000})
+            hud.info={ownLP:0}
+            waitForRendering(hud)
+            verify(value.contentWidth<=value.width+1 && delta.contentWidth<=delta.width+1)
+            verify(delta.x>=value.x+value.contentWidth && delta.x+delta.contentWidth<=delta.parent.width+1)
+            hud.resetLife()
+            verify(!hud.lifeBusy && !delta.visible);compare(value.text,"0");compare(bar.width,0)
         }
         function test_playerRatingBelowAvatarAndOrderBesideName() {
             const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{live:true,ownHandCount:20,opponentHandCount:20,
-                info:{started:true,ownLP:8000,opponentLP:8000,timeLimit:999,ownTime:999,opponentTime:999}})
+                info:{started:true,firstPlayer:1,ownLP:8000,opponentLP:8000,timeLimit:999,ownTime:999,opponentTime:999}})
             wait(1)
             for(const width of [620,840,1400]) for(const points of [1186,12000]) {
                 hud.width=width
@@ -593,7 +618,7 @@ Item {
                     verify(label.visible);compare(label.text,"D.P "+points)
                     verify(p.y>=avatar.height,"积分在头像下面")
                     verify(p.x>=0 && p.x+label.width<=portrait.width && p.y+label.height<=portrait.height,"积分不得超出头像栏")
-                    verify(b.x>=0 && b.x+badge.width<=score.width && b.y+badge.height<25*hud.hudScale,"先后攻在姓名栏内")
+                    verify(b.x>=0 && b.x+badge.width<=findChild(hud,"playerName-"+player).x && b.y+badge.height<=27*hud.hudScale,"先攻标志在姓名左侧")
                     verify(label.contentWidth<=label.width+1,"MC 分数完整显示")
                     rating.points=-1;verify(!label.visible);compare(label.text,"")
                 }
@@ -1121,20 +1146,15 @@ Item {
             field.scene=data.opponent?{opponentMonsters:[card]}:{ownMonsters:[card]}
             const tile=findChild(field,"card-990")
             tryVerify(()=>tile.artworkReady)
-            // 只固定持续消散的时间，保留纱纹和光丝，逐像素比较提示前后的同一帧。
-            const veil=findChild(tile,"negationVeil").item
-            const timeline=findChild(veil,"negationTimeline")
-            tryVerify(()=>timeline.running && veil.phase>0)
-            timeline.pause()
-            const phase=veil.phase
+            const badge=findChild(tile,"negationBadge").item
+            verify(!!badge)
             waitForRendering(tile,100)
             const before=grabImage(ui.contentItem)
             const pos={location:4,player:data.opponent?1:0,sequence:0,position:1}
             animation.play({kind:data.kind,from:pos,to:pos,card:card,fromCard:card,duration:1000})
             tryVerify(()=>animation.flights[0].departed)
             waitForRendering(animation,100)
-            compare(findChild(tile,"negationVeil").item,veil)
-            compare(veil.phase,phase)
+            compare(findChild(tile,"negationBadge").item,badge)
             const during=grabImage(ui.contentItem)
             for (const id of ["fieldAttack-990","fieldDefense-990","card-990"]) {
                 const part=findChild(field,id),p=part.mapToItem(ui.contentItem,part.width/2,part.height/2)
@@ -1152,13 +1172,13 @@ Item {
             const card=Object.assign({},client.cardInfo(89631139),{instance:990,location:4,known:true,status:1,type:1})
             board.field.scene={ownMonsters:[card]}
             const tile=findChild(board.field,"card-990")
-            const veil=findChild(tile,"negationVeil").item
-            verify(!!veil)
+            const badge=findChild(tile,"negationBadge").item
+            verify(!!badge)
             tryVerify(()=>tile.artworkReady)
             for (let i=1;i<=12;i++) {
                 board.field.scene={ownMonsters:[Object.assign({},card,{attack:2000+i})]}
                 compare(findChild(board.field,"card-990"),tile,"只刷新数值时应复用已着色的卡面")
-                compare(findChild(tile,"negationVeil").item,veil,"刷新数值不重建消散动画")
+                compare(findChild(tile,"negationBadge").item,badge,"刷新数值不重建无效标志")
                 compare(findChild(board.field,"fieldAttack-990").text,String(2000+i))
                 verify(tile.artworkReady)
             }
@@ -1171,10 +1191,10 @@ Item {
             const tile=findChild(board.field,"card-990")
             verify(tile.muted)
             tryVerify(()=>tile.artworkReady)
-            const veil=findChild(tile,"negationVeil")
-            verify(veil.item && veil.visible)
-            // 先单独取样底图，再打开纱纹验证合成后的画面。
-            veil.visible=false
+            const badge=findChild(tile,"negationBadge")
+            verify(badge.item && badge.visible)
+            // 先单独取样底图，再检查无效标志。
+            badge.visible=false
             tryVerify(()=>{
                 const frame=grabImage(ui.contentItem),point=tile.mapToItem(ui.contentItem,40,58)
                 const scale=ui.screen.devicePixelRatio
@@ -1183,17 +1203,16 @@ Item {
                 return Math.abs(frame.red(x,y)-154)<=1 && Math.abs(frame.green(x,y)-151)<=1 && Math.abs(frame.blue(x,y)-145)<=1
                     && frame.red(x,y)-frame.blue(x,y)>=8
             },3000,"无效怪兽保留 15% 原色")
-            veil.visible=true
-            tryVerify(()=>veil.item.phase>0)
+            badge.visible=true
+            const cross=findChild(badge,"negationCross")
+            verify(cross && cross.visible)
             tryVerify(()=>{
                 const frame=grabImage(ui.contentItem),scale=ui.screen.devicePixelRatio
-                let covered=0
-                for(let y=22;y<=94;y+=12) for(let x=12;x<=68;x+=8) {
-                    const p=tile.mapToItem(ui.contentItem,x,y)
-                    if(frame.red(Math.round(p.x*scale),Math.round(p.y*scale))<145) ++covered
-                }
-                return covered>32
-            },3000,"纱纹应覆盖整张卡图")
+                const p=cross.mapToItem(ui.contentItem,cross.width/2,cross.height/2)
+                const x=Math.round(p.x*scale),y=Math.round(p.y*scale)
+                return frame.red(x,y)>220 && frame.green(x,y)<170
+            },3000,"标志中心应显示红叉")
+            compare(findChild(badge,"negationTimeline"),null)
             testSession.request={serial:980,message:10,options:[{instance:990,location:4,index:0,action:"攻击"}]}
             const hint=findChild(board.field,"attackAvailable-990")
             tryVerify(()=>hint.item && hint.item.progress>0)
@@ -1204,22 +1223,23 @@ Item {
                 const expected=change.status===0x4000000
                 const current=findChild(board.field,"card-990")
                 compare(current.muted,expected)
-                compare(!!findChild(current,"negationVeil").item,expected)
+                compare(!!findChild(current,"negationBadge").item,expected)
             }
         }
-        function test_negationVeilAlwaysFallsDown() {
+        function test_negationBadgeStaysTopRight() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const card={instance:990,code:89631139,known:true,status:1,type:1,location:4,targetSources:[999]}
             for (const opponent of [false,true]) for (const defensePosition of [false,true]) {
                 const cards=[Object.assign({},card,{defensePosition})]
                 board.field.scene=opponent ? {opponentMonsters:cards} : {ownMonsters:cards}
-                const tile=findChild(board.field,"card-990"),veil=findChild(tile,"negationVeil")
-                verify(veil.item && !veil.enabled && findChild(tile,"cardRelationOutline").visible)
-                compare(veil.width,(defensePosition?tile.height:tile.width)-2)
-                compare(veil.height,(defensePosition?tile.width:tile.height)-2)
-                const top=veil.mapToItem(ui.contentItem,veil.width/2,0)
-                const bottom=veil.mapToItem(ui.contentItem,veil.width/2,veil.height)
-                verify(bottom.y>top.y,"攻守表示和控制方不改变消散方向")
+                const tile=findChild(board.field,"card-990"),badge=findChild(tile,"negationBadge")
+                verify(badge.item && !badge.enabled && findChild(tile,"cardRelationOutline").visible)
+                compare(badge.width,(defensePosition?tile.height:tile.width)-2)
+                compare(badge.height,(defensePosition?tile.width:tile.height)-2)
+                const cross=findChild(badge,"negationCross")
+                const center=tile.mapToItem(ui.contentItem,tile.width/2,tile.height/2)
+                const p=cross.mapToItem(ui.contentItem,cross.width/2,cross.height/2)
+                verify(p.x>center.x && p.y<center.y,"攻守表示和控制方不改变标志位置")
             }
         }
         function test_negatedSpellTrapAndFieldSpell() {
@@ -1232,7 +1252,7 @@ Item {
             const tile=id=>findChild(board.field,"card-"+id)
             for(const id of [991,992,993]) {
                 verify(tile(id).muted)
-                verify(!!findChild(tile(id),"negationVeil").item)
+                verify(!!findChild(tile(id),"negationBadge").item)
                 tryVerify(()=>tile(id).artworkReady)
             }
             board.field.scene={ownSpells:[Object.assign({},spell,{status:0})],
@@ -2964,6 +2984,23 @@ Item {
                     wait(750)
                     grabImage(ui.contentItem).save(captureDirectory + "/live-" + data.tag + ".png")
                 }
+            }
+            const animation=item("duelAnimations")
+            for(const [packet,player,amount,lp] of [["5b00e8030000",0,"−1000",6500],["5c01e8030000",1,"+1000",7200],
+                                                   ["6400f4010000",0,"−500",6000],["5e004c1d0000",0,"",7500]]) {
+                testDriver.sendFixtureMessage(packet)
+                tryCompare(animation,"lifeBusy",true)
+                const change=item("playerLifeDelta-"+player)
+                compare(change.visible,!!amount)
+                if(amount) {
+                    compare(change.text,amount)
+                    verify(player ? change.color.g>change.color.r : change.color.r>change.color.g)
+                }
+                compare(animation.activeCount,0,"场地不能再有 LP 飘字")
+                verify(animation.transitionBusy && animation.presentationBusy)
+                tryCompare(animation,"lifeBusy",false)
+                compare(item("playerLife-"+player).text,String(lp))
+                verify(!change.visible)
             }
             testDriver.showExtraCardsFixture()
             tryVerify(()=>client.scene.ownExtra.every(c=>c.code===89631139))

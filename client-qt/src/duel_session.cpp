@@ -87,7 +87,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     socket_.abort(); incoming_.clear(); state_=DuelState{}; chatSeatSwap_=0; pendingOverlayMoves_.clear(); clearRequest(); messages_.clear(); chatMessages_.clear(); chatEntries_.clear(); lastPrompt_.clear();
     presentationTimer_.stop();pendingPresentation_.clear();
     clockTimer_.stop();timeLimit_=0;timePlayer_=-1;timeLeft_[0]=timeLeft_[1]=0;
-    lifeChangeMessage_=0;gameNumber_=0;matchWins_[0]=matchWins_[1]=matchDraws_=0;
+    gameNumber_=0;matchWins_[0]=matchWins_[1]=matchDraws_=0;
     siding_=sideSubmitted_=false;deck_={};matchDeck_={};pendingDeck_={};createPacket_.clear();
     waiting_=false;
     eventText_.clear();selectionHint_=0;summoning_=false;chainCode_=0;
@@ -198,7 +198,6 @@ QVariantMap DuelSession::info() const {
     data.insert("watchers",watchers_);data.insert("timeLimit",timeLimit_);
     data.insert("timePlayer",timePlayer_<0?-1:timePlayer_^state_.perspectivePlayer);
     data.insert("drawSingleChain",drawSingleChain);data.insert("quickAnimation",quickAnimation);
-    data.insert("lifeChangeMessage",lifeChangeMessage_);data.insert("lifeChangePlayer",lifeChangePlayer_^state_.perspectivePlayer);
     data.insert("waiting",waiting_);
     data.insert("ownTime",timeLeft_[state_.perspectivePlayer]);data.insert("opponentTime",timeLeft_[state_.perspectivePlayer^1]);return data;
 }
@@ -341,10 +340,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body) {
             const auto before=state_;
             state_.cardType=cardType;
             try {state_.apply(body);} catch(const Error& e) {throw Error(QString("决斗消息 %1：%2").arg(msg).arg(QString::fromUtf8(e.what())).toUtf8().constData());}
-            if(msg==4 || msg==162)lifeChangeMessage_=0;
             if(msg==4)++gameNumber_;
             if(msg==3)waiting_=true;else if(msg==4 || msg==5)waiting_=false;
-            if(msg==91 || msg==92 || msg==94 || msg==100) {lifeChangeMessage_=msg;lifeChangePlayer_=quint8(body[1]);}
             if(msg==5 && before.winner<0) {timePlayer_=-1;const int winner=state_.info().value("winner").toInt();if(winner<2 && winner>=0)++matchWins_[winner];else ++matchDraws_;}
             updateEvent(body);
             playMessageSound(body);
@@ -564,12 +561,12 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
         else {r.u8();const int count=r.u8();QStringList results;for(int i=0;i<count;++i){const int value=r.u8();results.append(msg==130?(value?QStringLiteral("正面"):QStringLiteral("反面")):QString::number(value));}
             text=(msg==130?QStringLiteral("投掷硬币："):QStringLiteral("投掷骰子："))+results.join(" · ");}
         if(msg!=133)events.append(QVariantMap{{"kind","banner"},{"duration",667},{"text",text}});
-    } else if(msg==94) {
-        events.append(QVariantMap{{"kind","lifeSet"},{"duration",167}});
-    } else if(msg==91 || msg==92 || msg==100) {
+    } else if(msg==91 || msg==92 || msg==94 || msg==100) {
         const int p=r.u8(),amount=r.i32();
-        events.append(QVariantMap{{"kind","life"},{"player",p^state_.perspectivePlayer},{"text",(msg==92?"+":"−")+QString::number(amount)},
-            {"color",msg==92?"#70ec91":msg==100?"#70aaff":"#ff6c75"},{"duration",667}});
+        // 过量伤害仍显示本次伤害值，滚动终点以实际结算后的 LP 为准。直接设置 LP 时不显示增减。
+        events.append(QVariantMap{{"kind",msg==94?"lifeSet":"life"},{"player",p^state_.perspectivePlayer},
+            {"previousLP",before.lp[p]},{"nextLP",state_.lp[p]},{"delta",msg==94?0:msg==92?amount:-amount},
+            {"duration",msg==94?167:667}});
     } else if(msg==2) {
         const int type=r.u8();r.u8();const auto value=r.u32();
         if(type==5 || type==10) events.append(QVariantMap{{"kind","showCard"},{"style","activate"},{"duration",650},{"card",QVariantMap{{"code",value},{"known",true}}}});

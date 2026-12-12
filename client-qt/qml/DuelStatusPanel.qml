@@ -24,6 +24,15 @@ Item {
     implicitHeight: 80 * hudScale
     height: implicitHeight
     FontLoader { id: numberFont; source: "art/Oxanium.ttf" }
+    readonly property bool lifeBusy: own.counting || other.counting
+    function playLife(event) {
+        if (live && !homeProfile)
+            (event.player === 0 ? own : other).playLife(event)
+    }
+    function resetLife() {
+        own.resetLife()
+        other.resetLife()
+    }
 
     component Metric: Item {
         id: metric
@@ -74,12 +83,28 @@ Item {
         readonly property real unit: status.hudScale
         readonly property string accountName: status.homeProfile || status.practiceMode && !opponent ? (status.accountLoggedIn ? status.accountUsername : "") : (opponent ? status.info.opponentName : status.info.ownName) || ""
         readonly property bool avatarLookup: (status.homeProfile ? status.accountLoggedIn : status.practiceMode ? !opponent && status.accountLoggedIn : status.live) && status.avatarLookupEnabled
-        property real displayedLife: life
-        Behavior on displayedLife {
-            enabled: status.info.lifeChangeMessage > 0 && status.info.lifeChangePlayer === player.relativePlayer
-            SequentialAnimation {
-                PauseAnimation { duration: status.info.lifeChangeMessage === 94 ? 0 : status.info.quickAnimation ? 200 : 500 }
-                NumberAnimation { duration: 167; easing.type: Easing.Linear }
+        // 只由决斗事件触发。快进定位、切换视角和首次载入直接使用当前 LP。
+        property real rollingLife: 0
+        property int delta: 0
+        readonly property bool counting: lifeAnimation.running
+        readonly property real displayedLife: counting ? rollingLife : life
+        function resetLife() { lifeAnimation.stop() }
+        function playLife(event) {
+            resetLife()
+            delta = event.delta
+            rollingLife = event.previousLP
+            roll.to = event.nextLP
+            hold.duration = delta ? Math.round(event.duration * 0.36) : 0
+            roll.duration = event.duration - hold.duration
+            lifeAnimation.start()
+        }
+        SequentialAnimation {
+            id: lifeAnimation
+            PauseAnimation { id: hold }
+            NumberAnimation {
+                id: roll
+                target: player; property: "rollingLife"
+                easing.type: Easing.InOutQuad
             }
         }
         objectName: "playerFrame-" + relativePlayer
@@ -93,7 +118,7 @@ Item {
         Item {
             id: portrait
             objectName: "playerPortrait-" + player.relativePlayer
-            x: player.opponent ? player.width - width : 0; y: 3 * player.unit
+            y: 3 * player.unit
             width: 58 * player.unit; height: 77 * player.unit
             AccountAvatar {
                 id: remoteAvatar
@@ -109,10 +134,10 @@ Item {
                 Text {
                     objectName: "playerRatingLabel-" + player.relativePlayer
                     visible: rating.available
-                    anchors.fill: parent; anchors.margins: 4 * player.unit
+                    anchors.fill: parent; anchors.margins: 1 * player.unit
                     text: rating.available ? "D.P " + Math.round(rating.points) : ""
                     color: Theme.primaryInk; font.family: status.uiFontFamily; font.weight: Font.DemiBold
-                    font.pixelSize: 10 * player.unit; font.letterSpacing: 0.1 * player.unit
+                    font.pixelSize: 12 * player.unit
                     fontSizeMode: Text.Fit; minimumPixelSize: 1
                     horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 }
@@ -121,38 +146,45 @@ Item {
         Rectangle {
             id: score
             objectName: "playerScore-" + player.relativePlayer
-            x: player.opponent ? 0 : 66 * player.unit
+            x: 66 * player.unit
             width: player.width - 66 * player.unit; height: parent.height; color: Theme.hud
-            Rectangle { width: parent.width; height: 3 * player.unit; color: player.accent }
+            Rectangle {
+                width: parent.width; height: 3 * player.unit; color: Theme.input
+                Rectangle {
+                    objectName: "playerLifeBar-" + player.relativePlayer
+                    width: parent.width * Math.max(0, Math.min(1, player.displayedLife / 8000))
+                    height: parent.height; color: player.accent
+                }
+            }
             Rectangle {
                 y: 3 * player.unit; width: parent.width; height: 24 * player.unit; color: Theme.buttonDown
                 Text {
+                    objectName: "playerName-" + player.relativePlayer
                     anchors.fill: parent
-                    anchors.leftMargin: (player.opponent && turnOrder.visible ? 59 : 12) * player.unit
-                    anchors.rightMargin: (!player.opponent && turnOrder.visible ? 59 : 12) * player.unit
+                    anchors.leftMargin: (status.homeProfile ? 12 : 34) * player.unit
+                    anchors.rightMargin: 22 * player.unit
                     anchors.topMargin:3*player.unit;anchors.bottomMargin:3*player.unit
                     text: player.playerName; color: Theme.number; elide: Text.ElideRight
                     font.family: status.uiFontFamily; font.pixelSize: 14 * player.unit; font.weight: Font.Bold
-                    horizontalAlignment: player.opponent ? Text.AlignRight : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
+                    horizontalAlignment: Text.AlignLeft; verticalAlignment: Text.AlignVCenter
                 }
                 Rectangle {
-                    id: turnOrder
-                    x: player.opponent ? 20 * player.unit : parent.width-width-20 * player.unit
+                    x: 10 * player.unit
                     anchors.verticalCenter: parent.verticalCenter
-                    width: 34 * player.unit; height: 16 * player.unit; radius: 3 * player.unit
-                    color: Theme.hud; border.color: player.accent
-                    visible: !status.homeProfile && status.live && (status.info.started === true || status.info.finished === true)
+                    width: 19 * player.unit; height: width; radius: width / 2
+                    color: player.accent; antialiasing: true
+                    visible: !status.homeProfile && player.first
                     Text {
                         objectName: "firstBadge-" + player.relativePlayer
                         anchors.centerIn: parent
-                        text: player.first ? "先攻" : "后攻"; color: player.accent
-                        font.family: status.uiFontFamily; font.pixelSize: 10 * player.unit
+                        text: "先"; color: Theme.hud
+                        font.family: status.uiFontFamily; font.pixelSize: 13 * player.unit; font.bold: true
                     }
                 }
                 Text {
-                    x: player.opponent ? 8 * player.unit : parent.width-width-8 * player.unit
+                    x: parent.width-width-8 * player.unit
                     anchors.verticalCenter: parent.verticalCenter
-                    text: player.opponent ? "◀" : "▶"; color: player.accent
+                    text: "▶"; color: player.accent
                     font.pixelSize: 9 * player.unit; visible: player.current
                 }
             }
@@ -167,16 +199,31 @@ Item {
                     anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
+                    id: lifeValue
                     objectName: "playerLife-" + player.relativePlayer
                     anchors.left: lifeLabel.right; anchors.leftMargin: 8 * player.unit
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    anchors.rightMargin: change.visible ? change.width + 7 * player.unit : 0
                     height:parent.height-4*player.unit
                     text: status.homeProfile ? "8000" : status.live ? String(Math.round(player.displayedLife)) : "—"
                     color: Theme.number; font.family: numberFont.name; font.weight: Font.DemiBold
                     font.pixelSize: (text.length >= 6 ? 25 : 28) * player.unit
                     // 高 LP 仍完整显示；极长数值缩字号，不截断或简写。
-                    fontSizeMode: Text.Fit; minimumPixelSize: 10
-                    horizontalAlignment: player.opponent ? Text.AlignRight : Text.AlignLeft; verticalAlignment: Text.AlignVCenter
+                    fontSizeMode: Text.Fit; minimumPixelSize: 1
+                    horizontalAlignment: Text.AlignLeft; verticalAlignment: Text.AlignVCenter
+                }
+                Text {
+                    id: change
+                    objectName: "playerLifeDelta-" + player.relativePlayer
+                    visible: player.counting && player.delta !== 0
+                    x: lifeValue.x + lifeValue.contentWidth + 7 * player.unit
+                    width: Math.min(implicitWidth, parent.width * 0.4)
+                    height: lifeValue.height; anchors.verticalCenter: parent.verticalCenter
+                    text: (player.delta > 0 ? "+" : "−") + Math.abs(player.delta)
+                    color: player.delta > 0 ? "#70ec91" : "#ff747e"
+                    font.family: numberFont.name; font.weight: Font.Bold; font.pixelSize: 21 * player.unit
+                    fontSizeMode: Text.Fit; minimumPixelSize: 1
+                    verticalAlignment: Text.AlignVCenter
                 }
             }
             Rectangle {
@@ -185,7 +232,7 @@ Item {
                     visible: !status.homeProfile
                     anchors.verticalCenter: parent.verticalCenter
                     width: implicitWidth
-                    x: player.opponent ? parent.width - width - 12 * player.unit : 12 * player.unit
+                    x: 12 * player.unit
                     spacing: 9 * player.unit
                     Metric {
                         id: handMetric
@@ -230,11 +277,11 @@ Item {
         }
         ToolTip.visible: playerHover.hovered
         ToolTip.text: status.homeProfile ? (status.accountLoggedIn ? "MyCard 账号 · "+playerName : "登录 MyCard") : (opponent ? "对方 · " : "我方 · ") + playerName
-            + (status.info.started || status.info.finished ? (first ? " · 先攻" : " · 后攻") : "")
+            + (first ? " · 先攻" : "")
             + (current ? " · 当前回合" : "") + " · 手牌 " + handCount + " 张"
-        Accessible.name: status.homeProfile ? playerName+"，LP 8000" : playerName + (first ? "，先攻" : "，后攻") + "，LP " + Math.round(displayedLife)
+        Accessible.name: status.homeProfile ? playerName+"，LP 8000" : playerName + (first ? "，先攻" : "") + "，LP " + Math.round(displayedLife)
             + "，手牌 " + handCount + " 张" + (status.info.timeLimit > 0 ? "，剩余 " + timeLeft + " 秒" : "")
     }
-    PlayerPanel { relativePlayer: 0; anchors.left: parent.left }
-    PlayerPanel { relativePlayer: 1; anchors.right: parent.right; visible:!status.homeProfile }
+    PlayerPanel { id: own; relativePlayer: 0; anchors.left: parent.left }
+    PlayerPanel { id: other; relativePlayer: 1; anchors.right: parent.right; visible:!status.homeProfile }
 }

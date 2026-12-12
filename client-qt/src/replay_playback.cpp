@@ -62,7 +62,6 @@ bool DuelSession::loadReplay(const QByteArray& cache) {
         active_=true;joined_=inDuel_=host_=ready_=siding_=false;seat_=7;roomMode_=0;gameNumber_=1;
         matchWins_[0]=matchWins_[1]=matchDraws_=0;timeLimit_=0;timePlayer_=-1;timeLeft_[0]=timeLeft_[1]=0;clockTimer_.stop();
         replayMode_=true;replayPlaying_=false;replayPerspective_=0;replayPosition_=0;state_={};state_.cardType=cardType;
-        lifeChangeMessage_=lifeChangePlayer_=0;
         pendingOverlayMoves_.clear();presentationTimer_.stop();pendingPresentation_.clear();clearRequest();
         error_.clear();messages_.clear();chatMessages_.clear();chatEntries_.clear();waiting_=false;status_=QStringLiteral("录像回放");eventText_.clear();
         emit replayReset();stepReplay();emit changed();return true;
@@ -96,8 +95,6 @@ void DuelSession::stepReplay() {
             state_.apply(message);state_.perspectivePlayer=replayPerspective_;
         }
         const auto& message=step.first();const int kind=quint8(message[0]);
-        if(kind==91 || kind==92 || kind==94 || kind==100){lifeChangeMessage_=kind;lifeChangePlayer_=quint8(message[1]);}
-        if(kind==4)lifeChangeMessage_=0;
         updateEvent(message);playMessageSound(message);emit stateChanged();
         if(kind!=6)for(const auto& value:visualEvents(message,before)) {
                 auto event=value.toMap();const auto animation=event["kind"].toString();
@@ -117,7 +114,7 @@ void DuelSession::stepReplay() {
 void DuelSession::seekReplay(int position) {
     if(!replayMode_)return;
     playReplay(false);position=qBound(1,position,replayLength());
-    state_={};state_.cardType=cardType;pendingOverlayMoves_.clear();eventText_.clear();lifeChangeMessage_=0;emit replayReset();
+    state_={};state_.cardType=cardType;pendingOverlayMoves_.clear();eventText_.clear();emit replayReset();
     for(int i=0;i<position;++i)for(const auto& message:replaySteps_[i])state_.apply(message);
     state_.perspectivePlayer=replayPerspective_;replayPosition_=position;
     emit stateChanged();emit changed();

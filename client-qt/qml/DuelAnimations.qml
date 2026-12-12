@@ -21,9 +21,10 @@ Item {
     property double hintedZones: 0
     Timer {id: zoneHintTimer;interval: 667;onTriggered: animationSurface.hintedZones=0}
     readonly property int activeCount: flights.length
-    readonly property bool presentationBusy: activeCount > 0 || bannerAnimation.running
+    property bool lifeBusy: false
+    readonly property bool presentationBusy: lifeBusy || activeCount > 0 || bannerAnimation.running
     // 等待后续消息才能落位的超量素材不是正在播放的动画，不能阻塞录像推进。
-    readonly property bool transitionBusy: flights.some(f=>f.motion!=="overlayHold") || bannerAnimation.running
+    readonly property bool transitionBusy: lifeBusy || flights.some(f=>f.motion!=="overlayHold") || bannerAnimation.running
     // 取对象与效果提示只是原地高亮，不能从侧栏列表或场上牌堆移除实体卡。
     readonly property var movingInstances: heldInstances.concat(flights
         .filter(f => f.motion!=="target" && f.motion!=="highlight")
@@ -127,7 +128,7 @@ Item {
             bannerAnimation.restart()
             return
         }
-        if(event.kind === "chainSolve" || event.kind === "lifeSet") return
+        if(event.kind === "chainSolve") return
         if(event.kind === "zones") {hintedZones=event.mask;zoneHintTimer.interval=event.duration || 200;zoneHintTimer.restart();return}
         if(event.kind === "showCard") {
             if(!event.card || !event.card.code) return
@@ -138,11 +139,6 @@ Item {
         if(event.kind === "rps") {
             const result=rpsComponent.createObject(animationSurface,{own:event.own,opponent:event.opponent,duration:event.duration || 1000})
             if(result)flights=flights.concat([result])
-            return
-        }
-        if(event.kind === "life") {
-            const amount=lifeComponent.createObject(animationSurface,{text:event.text,color:event.color,opponent:event.player===1,duration:event.duration || 383})
-            if(amount)flights=flights.concat([amount])
             return
         }
         const start = locate(event.from), end = locate(event.to)
@@ -460,23 +456,6 @@ Item {
                 Text {anchors.centerIn: parent;text: "VS";color: Theme.gold;font.pixelSize: 20}
             }
             NumberAnimation on progress {from: 0;to: 1;duration: result.duration;onFinished: animationSurface.finish(result)}
-        }
-    }
-    Component {
-        id: lifeComponent
-        Text {
-            id: amount
-            property int instance: 0
-            property bool opponent: false
-            property int duration: 383
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: parent.height*(opponent?0.28:0.64)
-            font.pixelSize: 34;font.bold: true;style: Text.Outline;styleColor: "#142332"
-            SequentialAnimation on opacity {
-                PauseAnimation {duration: Math.max(0,amount.duration-167)}
-                NumberAnimation {to: 0;duration: 167}
-                onFinished: animationSurface.finish(amount)
-            }
         }
     }
     Component {

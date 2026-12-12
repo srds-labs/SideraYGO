@@ -151,7 +151,6 @@ private:
     QTimer presentationTimer_;
     QTimer clockTimer_;
     int timeLimit_=0, timePlayer_=-1, timeLeft_[2]={0,0};
-    int lifeChangeMessage_=0,lifeChangePlayer_=0;
     int gameNumber_=0;
     int matchWins_[2]={0,0},matchDraws_=0;
     bool siding_=false,sideSubmitted_=false;
