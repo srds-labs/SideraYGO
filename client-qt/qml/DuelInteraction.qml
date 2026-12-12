@@ -343,7 +343,7 @@ Item {
                 delegate: Column {
                     id: galleryCard
                     required property var modelData
-                    width: 128; spacing: 6
+                    width: 128; spacing: 6; topPadding: 6
                     CardTile {
                         objectName: "galleryCard-" + galleryCard.modelData.index
                         width: 112; height: width * 254 / 177

@@ -57,40 +57,47 @@ Rectangle {
                 Text { anchors.centerIn: parent; text: panel.cards.length; color: panel.zoneAccent; font.pixelSize: 14; font.family: zoneDigits.name; font.weight: Font.Medium }
             }
         }
-        GridView {
-            id: cardsView
-            objectName: "zoneCardsView"
+        // 让视口外的选框和发动流光使用原有留白，不改变网格尺寸或卡片点击范围。
+        Item {
+            readonly property real bleed: Math.min(4, panel.distributedGap)
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.leftMargin: panel.distributedGap - panel.horizontalPadding
-            Layout.rightMargin: panel.distributedGap - panel.horizontalPadding
-            Layout.topMargin: panel.compact ? 5 : 8
+            Layout.leftMargin: panel.distributedGap - panel.horizontalPadding - bleed
+            Layout.rightMargin: panel.distributedGap - panel.horizontalPadding - bleed
+            Layout.topMargin: (panel.compact ? 5 : 8) - bleed
+            Layout.bottomMargin: -bleed
             clip: true
-            // 网格负责换行，实际卡面按 cardStep 错开放置。
-            cellWidth: width / panel.columns
-            cellHeight: panel.rowStep
-            // GridView 以步长计算内容高度，最后一行还需留出卡片下半截。
-            footer: Item { width: cardsView.width; height: Math.max(0, panel.cardHeight - cardsView.cellHeight) }
-            boundsBehavior: Flickable.StopAtBounds
-            model: panel.locked ? [] : panel.restingCards.slice().reverse()
-            ScrollBar.vertical: ScrollBar {}
-            delegate: CardTile {
-                required property var modelData
-                required property int index
-                width: panel.cardWidth
-                height: panel.cardHeight
-                // 只提升绘制层级，不改变卡片所在的格子或列表顺序。
-                targetFlash: panel.targetInstances.includes(modelData.instance)
-                z: index + 1 + cardsView.count * (relationFocused ? (hovered ? 3 : 2) : targetFlash ? 2 : related ? 1 : 0)
-                // 后一张压住前一张，绘制和点击都遵循同一顺序。
-                transform: Translate { x: (index % panel.columns) * (panel.cardStep - cardsView.cellWidth) }
-                compact: true
-                chosen: !!panel.interaction && panel.interaction.chosen(modelData.instance)
-                selectable: !!panel.interaction && panel.interaction.selectable(modelData.instance)
-                activatable: !!panel.interaction && panel.interaction.activatable(modelData.instance)
-                cardData: modelData
-                dimFaceDown: panel.dimFaceDown
-                onClicked: panel.cardActivated(modelData.instance, this)
+            GridView {
+                id: cardsView
+                objectName: "zoneCardsView"
+                anchors.fill: parent
+                anchors.margins: parent.bleed
+                // 网格负责换行，实际卡面按 cardStep 错开放置。
+                cellWidth: width / panel.columns
+                cellHeight: panel.rowStep
+                // GridView 以步长计算内容高度，最后一行还需留出卡片下半截。
+                footer: Item { width: cardsView.width; height: Math.max(0, panel.cardHeight - cardsView.cellHeight) }
+                boundsBehavior: Flickable.StopAtBounds
+                model: panel.locked ? [] : panel.restingCards.slice().reverse()
+                ScrollBar.vertical: ScrollBar {}
+                delegate: CardTile {
+                    required property var modelData
+                    required property int index
+                    width: panel.cardWidth
+                    height: panel.cardHeight
+                    // 只提升绘制层级，不改变卡片所在的格子或列表顺序。
+                    targetFlash: panel.targetInstances.includes(modelData.instance)
+                    z: index + 1 + cardsView.count * (relationFocused ? (hovered ? 3 : 2) : targetFlash ? 2 : related ? 1 : 0)
+                    // 后一张压住前一张，绘制和点击都遵循同一顺序。
+                    transform: Translate { x: (index % panel.columns) * (panel.cardStep - cardsView.cellWidth) }
+                    compact: true
+                    chosen: !!panel.interaction && panel.interaction.chosen(modelData.instance)
+                    selectable: !!panel.interaction && panel.interaction.selectable(modelData.instance)
+                    activatable: !!panel.interaction && panel.interaction.activatable(modelData.instance)
+                    cardData: modelData
+                    dimFaceDown: panel.dimFaceDown
+                    onClicked: panel.cardActivated(modelData.instance, this)
+                }
             }
         }
         Label {visible: panel.locked;text: "当前不能查看墓地";color: Theme.muted;Layout.alignment: Qt.AlignHCenter}

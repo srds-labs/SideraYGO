@@ -11,6 +11,8 @@ AbstractButton {
     property bool chosen: false
     property bool selectable: false
     property bool activatable: false
+    property bool grayscale: false
+    property real grayscaleOpacity: 1
     property bool dimFaceDown: false
     readonly property real setOpacity: Window.window?.setCardOpacity ?? (Theme.defaultSetOpacityPercent / 100)
     property real faceOpacity: !concealed && (setOnField || (cardData.faceDown && dimFaceDown)) ? setOpacity : 1
@@ -82,9 +84,8 @@ AbstractButton {
     background: Rectangle {
         radius: 2
         color: tile.emptySlot ? "#151e29" : (tile.concealed ? "#202c3a" : "#283240")
-        border.width: tile.chosen ? 3.2*tile.markerScale : 1
-        border.color: tile.chosen ? Theme.selected
-                    : tile.selectable && !tile.activatable ? tile.operableColor : tile.hovered ? "#8b9db1" : tile.edgeColor
+        border.width: 1
+        border.color: tile.hovered ? "#8b9db1" : tile.edgeColor
         Image {
             objectName: "setCardBack"
             anchors.fill: parent; anchors.margins: 1
@@ -116,6 +117,53 @@ AbstractButton {
             sourceSize: Qt.size(354,508)
             mipmap: true
             visible: status === Image.Ready
+        }
+        // 大卡在出场时准备好整张灰阶图，断电时只改变透明度。
+        Loader {
+            anchors.fill: artwork
+            opacity: tile.grayscaleOpacity
+            active: tile.grayscale && tile.artworkReady && !tile.concealed
+            sourceComponent: Item {
+                Canvas {
+                    id: gray
+                    objectName: "grayscaleArtwork"
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.round(artwork.paintedWidth)
+                    height: Math.round(artwork.paintedHeight)
+                    y: (artwork.height-height)/2
+                    // Image.Ready 时纹理可能已交给场景图，Canvas 按相同 URL 和尺寸获取像素。
+                    property url imageUrl
+                    readonly property real pixelRatio: Screen.devicePixelRatio
+                    onPixelRatioChanged: requestPaint()
+                    function refresh() {
+                        if (imageUrl.toString()) unloadImage(imageUrl)
+                        imageUrl = artwork.source
+                        if (imageUrl.toString()) loadImage(imageUrl, artwork.sourceSize)
+                        requestPaint()
+                    }
+                    Component.onCompleted: refresh()
+                    onImageLoaded: requestPaint()
+                    Connections {
+                        target: artwork
+                        function onSourceChanged() { gray.refresh() }
+                    }
+                    onPaint: {
+                        if (width < 1 || height < 1) return
+                        const ctx = getContext("2d")
+                        ctx.reset()
+                        if (!isImageLoaded(imageUrl)) return
+                        // getImageData 读取物理像素，putImageData 按逻辑尺寸写回。
+                        ctx.drawImage(imageUrl, 0, 0, width/pixelRatio, height/pixelRatio)
+                        const pixels = ctx.getImageData(0, 0, width, height)
+                        const data = pixels.data
+                        for (let i = 0; i < data.length; i += 4) {
+                            const value = data[i]*0.24 + data[i+1]*0.49 + data[i+2]*0.09
+                            data[i] = data[i+1] = data[i+2] = value
+                        }
+                        ctx.putImageData(pixels, 0, 0, 0, 0, width, height)
+                    }
+                }
+            }
         }
         Column {
             visible: !tile.emptySlot && artwork.status !== Image.Ready
@@ -154,11 +202,16 @@ AbstractButton {
     Rectangle {
         objectName: "cardSelectionOutline"
         anchors.fill: parent; color: "transparent"; radius: 2
+        anchors.margins: -border.width - 0.6*tile.markerScale
         visible: tile.chosen || (tile.selectable && !tile.activatable && !tile.selectingCandidate)
         border.width: tile.chosen ? 3.2*tile.markerScale : 1.6*tile.markerScale
         border.color: tile.chosen ? Theme.selected : tile.operableColor
     }
-    SelectionOutline { anchors.fill: parent; visible: tile.selectingCandidate; accent: Theme.available; lineWidth: 2.8*tile.markerScale }
+    SelectionOutline {
+        objectName: "cardCandidateOutline"
+        anchors.fill: parent; anchors.margins: -lineWidth - 0.8*tile.markerScale
+        visible: tile.selectingCandidate; accent: Theme.available; lineWidth: 2.8*tile.markerScale
+    }
     Rectangle {
         anchors.fill: parent; color: "transparent"; radius: 2
         visible: tile.effectQuestion

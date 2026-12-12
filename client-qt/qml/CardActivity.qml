@@ -8,6 +8,7 @@ Item {
     // 以 80 像素宽卡图为基准；场地透视会继续等比变换整张卡及其动画。
     readonly property real unitScale: Math.min(width/80, height/(80*254/177))
     readonly property real strokeWidth: 4.2*unitScale
+    readonly property real trackOffset: 2.5*unitScale
     readonly property real wavePadding: 12*unitScale
     readonly property real waveSpread: (1.5+9*waveProgress)*unitScale
     property real progress: 0
@@ -17,19 +18,20 @@ Item {
     Rectangle {
         visible: activity.effectActive
         anchors.fill: parent; color: "transparent"; radius: 2*activity.unitScale
-        border.color: activity.accent; border.width: 6.5*activity.unitScale
+        anchors.margins: -5*activity.unitScale
+        border.color: activity.accent; border.width: 5*activity.unitScale
         opacity: 0.28
     }
     Rectangle {
         visible: activity.effectActive
-        anchors.fill: parent; anchors.margins: activity.unitScale; color: "transparent"; radius: activity.unitScale
+        anchors.fill: parent; anchors.margins: -activity.trackOffset-border.width/2; color: "transparent"; radius: activity.unitScale
         border.color: activity.accent; border.width: 2.2*activity.unitScale; opacity: 0.9
     }
     Canvas {
         id: trail
         anchors.fill: parent; antialiasing: true
         // 给卡边外的光波留出绘制空间，不扩大卡片本身的点击范围。
-        anchors.margins: activity.effectActive ? 0 : -activity.wavePadding
+        anchors.margins: -activity.wavePadding
         Connections {
             target: activity
             function onProgressChanged() { trail.requestPaint() }
@@ -39,7 +41,7 @@ Item {
             function onUnitScaleChanged() { trail.requestPaint() }
         }
         onPaint: {
-            const ctx=getContext("2d"), inset=2*activity.unitScale
+            const ctx=getContext("2d"), inset=activity.wavePadding-activity.trackOffset
             const w=width-2*inset, h=height-2*inset, perimeter=2*(w+h)
             ctx.clearRect(0,0,width,height)
             if(w<=0 || h<=0) return

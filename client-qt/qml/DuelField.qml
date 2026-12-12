@@ -191,10 +191,12 @@ Item {
                                     }
                                 }
                                 CardTile {
+                                    id: fieldCard
                                     anchors.centerIn: parent
                                     height: 116; width: height * 177 / 254
                                     visible: !cardData.empty && field.movingInstances.indexOf(cardData.instance) < 0
                                     cardData: modelData
+                                    grayscale: zoneStatus.monsterZone && zoneStatus.negated
                                     rotation: ((zoneRow.modelData.opponent || (zoneRow.modelData.extra && modelData.relativePlayer === 1)) ? 180 : 0)
                                         - (zoneRow.modelData.location === 4 && modelData.defensePosition ? 90 : 0)
                                     compact: true
@@ -204,18 +206,12 @@ Item {
                                         || zoneRow.modelData.location===8 && field.interaction.pendulumActivatable(modelData,index))
                                     onClicked: field.cardActivated(modelData.instance, this)
                                 }
-                                Text {
-                                    id: attackHint
+                                Loader {
                                     objectName: "attackAvailable-" + (modelData.instance || 0)
-                                    visible: !!field.interaction && field.interaction.attackable(modelData.instance)
-                                    anchors.horizontalCenter: parent.horizontalCenter;y: 20;z: 4
-                                    text: "↑";color: "#f7d581";font.pixelSize: 34;font.bold: true
-                                    style: Text.Outline;styleColor: "#182331"
-                                    SequentialAnimation on y {
-                                        running: attackHint.visible;loops: Animation.Infinite
-                                        NumberAnimation {to: 8;duration: 300;easing.type: Easing.InOutSine}
-                                        NumberAnimation {to: 20;duration: 300;easing.type: Easing.InOutSine}
-                                    }
+                                    anchors.fill: fieldCard
+                                    rotation: fieldCard.rotation
+                                    active: fieldCard.visible && !!field.interaction && field.interaction.attackable(modelData.instance)
+                                    sourceComponent: AttackGlow {}
                                 }
                                 MouseArea {
                                     anchors.fill: parent; z: 3
@@ -223,6 +219,7 @@ Item {
                                     onClicked: field.interaction.activatePlace(parent.placePlayer, zoneRow.modelData.location, parent.placeSequence)
                                 }
                                 CardStatus {
+                                    id: zoneStatus
                                     visible: field.movingInstances.indexOf(modelData.instance) < 0
                                     anchors.fill: parent; cardData: modelData; monsterZone: zoneRow.modelData.location === 4
                                     opponent: zoneRow.modelData.opponent === true || (zoneRow.modelData.extra === true && modelData.relativePlayer === 1)

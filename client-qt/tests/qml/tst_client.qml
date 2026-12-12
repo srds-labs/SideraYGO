@@ -883,12 +883,43 @@ Item {
                 show.progress=0.4;compare(body.opacity,1);compare(body.scale,1);compare(body.y,0);compare(body.rotation,0)
                 compare(findChild(show,"summonPresentationLight").visible,style==="summon" || style==="special")
                 compare(findChild(show,"activatePresentationLight"),null)
+                const card=findChild(show,"presentedCard"),counter=findChild(show,"turnCounterNumber")
+                compare(card.grayscale,style==="negate")
+                compare(counter.visible,style==="turnCounter")
+                if(show.negated) {
+                    const shade=findChild(show,"powerCutShade")
+                    verify(show.discharge>0.8 && shade.opacity>0 && card.grayscaleOpacity===0)
+                    show.progress=0.5
+                    compare(card.grayscaleOpacity,1);compare(show.discharge,0)
+                    verify(shade.opacity>0.65,"断电时整张卡骤暗")
+                    show.progress=0.75
+                    compare(card.grayscaleOpacity,1);verify(shade.opacity<0.15,"暗闪结束后仍保持灰阶")
+                }
+                if(counter.visible) {
+                    show.number=12
+                    compare(findChild(counter,"duelNumberText").text,"12")
+                    verify(counter.turnCounter && counter.width>show.width*0.7)
+                }
                 const light=findChild(show,"summonPresentationLight")
                 if(show.summoning){const before=light.scale;show.progress=0.5;verify(light.scale>before,"召唤柔光向外扩散")}
                 show.progress=0.9;verify(body.opacity>0 && body.opacity<1)
                 show.progress=1;compare(body.opacity,0)
                 animation.clear();compare(animation.activeCount,0)
             }
+        }
+        function test_chainNumbersScaleAndSeparate() {
+            const links=[1,2,12].map((number,i)=>({number,player:0,location:4,sequence:i===2?1:0}))
+            const animation=createTemporaryObject(animationComponent,ui.contentItem,{
+                chainLinks:links,locate:loc=>({x:100+loc.sequence*128,y:200,width:80,rotation:0})})
+            const first=findChild(animation,"chainNumber-1"),second=findChild(animation,"chainNumber-2")
+            const single=findChild(animation,"chainNumber-12")
+            verify(first.x+first.width<=second.x,"同一格的连锁编号不能互相覆盖")
+            verify(single.width>=64 && single.width<=80)
+            const text=findChild(single,"duelNumberText")
+            compare(text.text,"12");verify(text.font.pixelSize>40 && !text.truncated)
+            animation.chainLinks=[links[0],Object.assign({},links[1],{solved:true}),links[2]]
+            verify(!findChild(animation,"chainNumber-2").visible)
+            fuzzyCompare(findChild(animation,"chainNumber-1").width,68.8,0.1)
         }
         function test_stationaryHintsKeepGraveSlots_data(){
             return [{tag:"target-middle",kind:"target",index:1},{tag:"target-top",kind:"target",index:2},
@@ -948,6 +979,32 @@ Item {
                         if(frame.red(x,y)>200 && frame.green(x,y)>120) ++lit
                 verify(lit>20,"收放过程中角光仍应在卡面之上")
             } finally {client.hoveredInstance=0}
+        }
+        function test_negatedMonsterAndAttackGlow() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const monster={instance:990,code:89631139,type:1,known:true,location:4,status:1,
+                image:testDriver.avatarFixtureEndpoint()+"art/negated"}
+            board.field.scene={ownMonsters:[monster]}
+            const tile=findChild(board.field,"card-990")
+            verify(tile.grayscale)
+            tryVerify(()=>tile.artworkReady && !!findChild(tile,"grayscaleArtwork"))
+            const gray=findChild(tile,"grayscaleArtwork")
+            tryVerify(()=>{
+                const frame=grabImage(ui.contentItem),point=gray.mapToItem(ui.contentItem,30,20)
+                const x=Math.round(point.x*gray.pixelRatio),y=Math.round(point.y*gray.pixelRatio)
+                const value=frame.red(x,y)
+                return value>50 && value<70 && value===frame.green(x,y) && value===frame.blue(x,y)
+            },3000,"红色测试图应转成灰度")
+            testSession.request={serial:980,message:10,options:[{instance:990,location:4,index:0,action:"攻击"}]}
+            const hint=findChild(board.field,"attackAvailable-990")
+            tryVerify(()=>hint.item && hint.item.progress>0)
+            testSession.request={}
+            tryCompare(hint,"item",null)
+            for(const change of [{status:0},{faceDown:true},{known:false},{status:0x4000000}]) {
+                board.field.scene={ownMonsters:[Object.assign({},monster,change)]}
+                const expected=change.status===0x4000000
+                compare(findChild(board.field,"card-990").grayscale,expected)
+            }
         }
         function test_disabledZoneAndHoverRelations() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
@@ -1925,7 +1982,12 @@ Item {
             waitForRendering(board)
             compare(testSession.answeredSerial,-1)
             const selected=findChild(board,"card-11")
-            verify(selected.chosen);compare(selected.background.border.width,3.2*selected.markerScale)
+            const outline=findChild(selected,"cardSelectionOutline")
+            verify(selected.chosen && outline.visible)
+            compare(outline.border.width,3.2*selected.markerScale)
+            compare(outline.border.color,Theme.selected)
+            verify(outline.x+outline.border.width<=0 && outline.width>=selected.width+2*outline.border.width)
+            compare(selected.background.border.width,1)
             mouseClick(selected)
             compare(testSession.answeredChoices,[0],"点击已选素材应发回撤选，而非忽略")
             testSession.request={serial:102,message:26,min:1,max:1,finishable:true,cancelable:true,options:[
@@ -2705,6 +2767,8 @@ Item {
             const mandatory=client.session.request.requiredCards[0].instance
             verify(control.chosen(mandatory))
             const candidates=client.session.request.options
+            const dashed=findChild(item("card-"+candidates[0].instance),"cardCandidateOutline")
+            verify(dashed.visible && dashed.x+dashed.lineWidth<=0)
             mouseClick(item("card-"+candidates[0].instance))
             compare(control.selected.length,1)
             verify(!control.canConfirm)
@@ -2725,6 +2789,7 @@ Item {
             tryCompare(source,"effectActive",true)
             const sourceGlow=findChild(source,"cardActivityLoader")
             tryVerify(()=>sourceGlow.item!==null && sourceGlow.item.effectActive)
+            verify(sourceGlow.item.trackOffset>sourceGlow.item.strokeWidth/2,"流光应完全在卡面以外")
             const availableId=client.scene.ownHand[0].instance
             const available=item("card-"+availableId)
             verify(available.activatable)

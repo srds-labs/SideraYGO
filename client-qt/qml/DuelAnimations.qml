@@ -22,7 +22,7 @@ Item {
     signal practiceCollected()
     property double hintedZones: 0
     Timer {id: zoneHintTimer;interval: 667;onTriggered: animationSurface.hintedZones=0}
-    readonly property var chainLinks: client.session.info.chainLinks || []
+    property var chainLinks: client.session.info.chainLinks || []
     readonly property int activeCount: flights.length
     readonly property bool presentationBusy: activeCount > 0 || bannerAnimation.running
     // 等待后续消息才能落位的超量素材不是正在播放的动画，不能阻塞录像推进。
@@ -318,20 +318,30 @@ Item {
     }
     Repeater {
         model: animationSurface.chainLinks.length>1 || client.session.info.drawSingleChain ? animationSurface.chainLinks : []
-        delegate: Item {
+        delegate: DuelNumber {
             id: chain
             required property var modelData
-            required property int index
+            number: modelData.number
+            objectName: "chainNumber-" + number
             readonly property var point: animationSurface.locate(modelData)
-            readonly property int overlap: animationSurface.chainLinks.slice(0,index).filter(c=>c.player===modelData.player && c.location===modelData.location && c.sequence===modelData.sequence).length
-            x: point ? Geometry.normalized(point).center.x-width/2+overlap*18 : 0
-            y: point ? Geometry.normalized(point).center.y-height/2-overlap*18 : 0
-            width: 34; height: 34; visible: !!point && !modelData.solved
-            Rectangle {
-                anchors.fill: parent; color: "#603b5966"; radius: 8; border.width: 3; border.color: Theme.active
-                NumberAnimation on rotation {from: 0;to: 360;duration: 2200;loops: Animation.Infinite;running: chain.visible}
+            readonly property var pose: point ? Geometry.normalized(point) : null
+            readonly property real cardWidth: {
+                if (!pose) return 0
+                const a = pose.corners[0], b = pose.corners[1]
+                return Math.hypot(b.x-a.x, b.y-a.y)
             }
-            Text {anchors.centerIn: parent;text: chain.modelData.number;color: "white";font.pixelSize: 22;style: Text.Outline;styleColor: "#142738"}
+            // 同格连锁按未处理的编号居中排布，避免放大后的数字相互遮挡。
+            readonly property var group: animationSurface.chainLinks.filter(c => !c.solved && c.player===modelData.player
+                && c.location===modelData.location && c.sequence===modelData.sequence)
+            readonly property int columns: Math.max(1, Math.ceil(Math.sqrt(group.length)))
+            readonly property int slot: group.findIndex(c => c.number===number)
+            readonly property int row: Math.floor(slot/columns)
+            readonly property int rowSize: Math.min(columns,group.length-row*columns)
+            readonly property real diameter: Math.max(46,Math.min(88,cardWidth*0.86))
+            width: columns > 1 ? Math.max(28,diameter*1.22/columns) : diameter
+            x: pose ? pose.center.x-width/2 + (slot-row*columns-(rowSize-1)/2)*(width+1) : 0
+            y: pose ? pose.center.y-height/2 + (row-(Math.ceil(group.length/columns)-1)/2)*(height+1) : 0
+            visible: !!pose && !modelData.solved
             SequentialAnimation on opacity {
                 loops: 5;running: chain.modelData.resolving===true
                 NumberAnimation {to: 0;duration: 50}
@@ -351,6 +361,11 @@ Item {
             property int duration: 500
             property real progress: 0
             readonly property bool summoning:style==="summon" || style==="special"
+            readonly property bool negated: style === "negate"
+            // 两次短促放电后骤暗，整张卡同时失色。沿用消息时长和统一的退场时序。
+            readonly property real discharge: negated ? Math.max(
+                0, 0.78-Math.abs(progress-0.2)*12, 1-Math.abs(progress-0.39)*11) : 0
+            readonly property real powerLoss: negated ? animationSurface.smooth((progress-0.43)/0.055) : 0
             readonly property color lightColor:style==="special"?Theme.link:summoning?Theme.own:Theme.gold
             readonly property real entrance:1-Math.pow(1-Math.min(1,progress/0.26),3)
             readonly property real departure:animationSurface.smooth((progress-0.8)/0.2)
@@ -381,12 +396,38 @@ Item {
                         }
                     }
                 }
-                CardTile {anchors.fill:parent;cardData:show.card;compact:true}
-                Text {
-                    anchors.centerIn:parent;visible:show.style==="negate" || show.style==="turnCounter"
-                    text:show.style==="negate"?"⊘":String(show.number)
-                    font.pixelSize:show.width*(1.3-show.progress*0.4);color:show.style==="negate"?Theme.error:Theme.number
-                    style:Text.Outline;styleColor:Theme.hud
+                CardTile {
+                    objectName: "presentedCard"
+                    anchors.fill: parent; cardData: show.card; compact: true
+                    grayscale: show.negated
+                    grayscaleOpacity: show.powerLoss
+                    transform: Translate {
+                        x: show.discharge*show.width*0.022*Math.sin(show.progress*115)
+                        y: show.discharge*show.height*0.008*Math.cos(show.progress*91)
+                    }
+                    Rectangle {
+                        objectName: "powerCutShade"
+                        anchors.fill: parent
+                        visible: show.negated
+                        color: show.powerLoss > 0 ? "#050910" : "#b8f4ff"
+                        opacity: show.powerLoss > 0
+                            ? show.powerLoss*(0.72-0.6*animationSurface.smooth((show.progress-0.5)/0.19))
+                            : 0.32*show.discharge
+                    }
+                    Loader {
+                        anchors.fill: parent
+                        active: show.negated
+                        opacity: show.discharge
+                        sourceComponent: Discharge { phase: Math.floor(show.progress*19) }
+                    }
+                }
+                DuelNumber {
+                    objectName: "turnCounterNumber"
+                    anchors.centerIn: parent
+                    visible: show.style === "turnCounter"
+                    turnCounter: true; number: show.number
+                    width: show.width*0.76
+                    scale: 1.15 - 0.15*show.entrance
                 }
             }
             NumberAnimation on progress {objectName:"showCardTimeline";from:0;to:1;duration:show.duration;onFinished:animationSurface.finish(show)}
