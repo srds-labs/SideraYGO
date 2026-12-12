@@ -24,6 +24,7 @@ Item {
     }
     MetricBadge {
         id: stats
+        color: Qt.alpha(Theme.badge, 1)
         visible: status.monster
         anchors.horizontalCenter: parent.horizontalCenter
         y: status.opponent ? 0 : parent.height - height

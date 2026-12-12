@@ -11,6 +11,7 @@ AbstractButton {
     property bool chosen: false
     property bool selectable: false
     property bool activatable: false
+    property bool muted: false
     property bool grayscale: false
     property real grayscaleOpacity: 1
     // 两层共用同一进度，移动时可以在正常卡图和已知里侧之间过渡。
@@ -22,13 +23,14 @@ AbstractButton {
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
     // 关系存在时常显。只有悬停卡和它的直接关联卡同步收放。
-    property bool targetFlash: false
+    property var fieldHint: null
+    property bool targetFlash: fieldHint?.motion === "target"
     readonly property var relationIds: [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated]
     readonly property bool related: enabled && !!cardData.instance && relationIds.some(ids => ids?.length)
     readonly property bool relationFocused: related && client.hoveredInstance > 0
         && (cardData.instance === client.hoveredInstance || relationIds.some(ids => ids?.includes(client.hoveredInstance)))
     readonly property bool effectQuestion: !!cardData.instance && client.session.request.highlightInstance === cardData.instance
-    property bool effectActive: cardData.effectActive === true && client.session.active
+    property bool effectActive: fieldHint?.motion === "highlight" || (cardData.effectActive === true && client.session.active)
     property color edgeColor: "#354254"
     readonly property real markerScale: Math.min(width/80, height/(80*254/177))
     readonly property color operableColor: Theme.operable
@@ -110,7 +112,9 @@ AbstractButton {
             id: artwork
             anchors.fill: parent
             anchors.margins: 1
-            source: tile.concealed ? (client.assets.cover || "") : (tile.cardData.image || "")
+            source: tile.concealed ? (client.assets.cover || "")
+                : tile.muted && tile.cardData.image ? "image://cardtone/10/" + encodeURIComponent(tile.cardData.image)
+                : (tile.cardData.image || "")
             fillMode: Image.PreserveAspectFit
             asynchronous: true
             // 固定解码尺寸可复用纹理缓存；窗口缩放和飞行动画不重复解码原始大图。
@@ -118,51 +122,18 @@ AbstractButton {
             mipmap: true
             visible: status === Image.Ready
         }
-        // 大卡在出场时准备好整张灰阶图，断电时只改变透明度。
+        // 中央大卡在放电前预载灰阶终帧，场上怪兽只加载一张低饱和度卡图。
         Loader {
             anchors.fill: artwork
             opacity: tile.grayscaleOpacity
-            active: tile.grayscale && tile.artworkReady && !tile.concealed
-            sourceComponent: Item {
-                Canvas {
-                    id: gray
-                    objectName: "grayscaleArtwork"
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: Math.round(artwork.paintedWidth)
-                    height: Math.round(artwork.paintedHeight)
-                    y: (artwork.height-height)/2
-                    // Image.Ready 时纹理可能已交给场景图，Canvas 按相同 URL 和尺寸获取像素。
-                    property url imageUrl
-                    readonly property real pixelRatio: Screen.devicePixelRatio
-                    onPixelRatioChanged: requestPaint()
-                    function refresh() {
-                        if (imageUrl.toString()) unloadImage(imageUrl)
-                        imageUrl = artwork.source
-                        if (imageUrl.toString()) loadImage(imageUrl, artwork.sourceSize)
-                        requestPaint()
-                    }
-                    Component.onCompleted: refresh()
-                    onImageLoaded: requestPaint()
-                    Connections {
-                        target: artwork
-                        function onSourceChanged() { gray.refresh() }
-                    }
-                    onPaint: {
-                        if (width < 1 || height < 1) return
-                        const ctx = getContext("2d")
-                        ctx.reset()
-                        if (!isImageLoaded(imageUrl)) return
-                        // getImageData 读取物理像素，putImageData 按逻辑尺寸写回。
-                        ctx.drawImage(imageUrl, 0, 0, width/pixelRatio, height/pixelRatio)
-                        const pixels = ctx.getImageData(0, 0, width, height)
-                        const data = pixels.data
-                        for (let i = 0; i < data.length; i += 4) {
-                            const value = data[i]*0.24 + data[i+1]*0.49 + data[i+2]*0.09
-                            data[i] = data[i+1] = data[i+2] = value
-                        }
-                        ctx.putImageData(pixels, 0, 0, 0, 0, width, height)
-                    }
-                }
+            active: tile.grayscale && !tile.concealed && !!tile.cardData.image
+            sourceComponent: Image {
+                objectName: "grayscaleArtwork"
+                source: "image://cardtone/power/" + encodeURIComponent(tile.cardData.image)
+                sourceSize: artwork.sourceSize
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                mipmap: true
             }
         }
         Column {
@@ -233,7 +204,7 @@ AbstractButton {
         readonly property real pulse: tile.relationFocused ? (Window.window?.relationPulse ?? 0) : 0
         // 只动边框，不改变卡图、蓝色发动流光或点击区域。
         scale: 1 - 0.10 * pulse
-        opacity: tile.relationFocused || tile.targetFlash ? 1 : 0.8
+        opacity: tile.targetFlash ? (tile.fieldHint?.pulse ?? 1) : tile.relationFocused ? 1 : 0.8
         sourceComponent: Canvas {
             antialiasing: true
             readonly property real inset: (tile.effectActive || tile.chosen || tile.activatable ? 6 : 2.5) * tile.markerScale

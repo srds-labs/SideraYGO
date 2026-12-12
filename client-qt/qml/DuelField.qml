@@ -15,6 +15,10 @@ Item {
     property bool homeMode: false
     property alias tableSurface: plane
     property var movingInstances: []
+    property var fieldHints: []
+    function hintFor(instance) {
+        return fieldHints.find(hint => hint.instance === instance) || null
+    }
     property var pileShuffles: []
     property var pileDepartures:[]
     property Item counterLayer:null
@@ -125,22 +129,24 @@ Item {
                 FieldGrid { anchors.fill: parent; cellOpacity: fieldArtwork.visible && (fieldArtwork.ownImage.length>0 || fieldArtwork.opponentImage.length>0) ? 0.32 : 1 }
                 Repeater {
                     model: [
-                        {cards: field.scene.opponentSpells || [], y: 40, opponent: true, location: 8},
-                        {cards: field.scene.opponentMonsters || [], y: 168, opponent: true, location: 4},
-                        {cards: field.scene.extraMonsters || [], y: 296, extra: true, location: 4},
-                        {cards: field.scene.ownMonsters || [], y: 424, location: 4},
-                        {cards: field.scene.ownSpells || [], y: 552, location: 8}
+                        {key: "opponentSpells", y: 40, opponent: true, location: 8},
+                        {key: "opponentMonsters", y: 168, opponent: true, location: 4},
+                        {key: "extraMonsters", y: 296, extra: true, location: 4},
+                        {key: "ownMonsters", y: 424, location: 4},
+                        {key: "ownSpells", y: 552, location: 8}
                     ]
                     delegate: Item {
                         id: zoneRow
                         required property var modelData
+                        readonly property var cards: field.scene[modelData.key] || []
                         y: modelData.y
                         width: plane.width; height: 128
                         Repeater {
-                            model: zoneRow.modelData.cards
+                            // 录像每步都生成新快照。按卡位数量复用控件，数值刷新无需重新加载卡图。
+                            model: zoneRow.cards.length
                             delegate: Rectangle {
-                                required property var modelData
                                 required property int index
+                                readonly property var modelData: zoneRow.cards[index] || {empty:true}
                                 readonly property int placePlayer: zoneRow.modelData.extra
                                     ? (field.placeIndex(0, 4, index + 5) >= 0 ? 0 : field.placeIndex(1,4,6-index)>=0 ? 1 : modelData.relativePlayer || 0) : (zoneRow.modelData.opponent ? 1 : 0)
                                 readonly property int placeSequence: zoneRow.modelData.extra ? (placePlayer === 0 ? index + 5 : 6 - index) : index
@@ -196,7 +202,8 @@ Item {
                                     height: 116; width: height * 177 / 254
                                     visible: !cardData.empty && field.movingInstances.indexOf(cardData.instance) < 0
                                     cardData: modelData
-                                    grayscale: zoneStatus.monsterZone && zoneStatus.negated
+                                    fieldHint: field.hintFor(cardData.instance)
+                                    muted: zoneStatus.monsterZone && zoneStatus.negated
                                     rotation: ((zoneRow.modelData.opponent || (zoneRow.modelData.extra && modelData.relativePlayer === 1)) ? 180 : 0)
                                         - (zoneRow.modelData.location === 4 && modelData.defensePosition ? 90 : 0)
                                     compact: true
@@ -382,6 +389,7 @@ Item {
                         CardTile {
                             anchors.centerIn: parent; height: 116; width: height * 177 / 254
                             cardData: modelData.cards.length ? modelData.cards[0] : ({empty: true})
+                            fieldHint: field.hintFor(cardData.instance)
                             visible: !cardData.empty && field.movingInstances.indexOf(cardData.instance) < 0; compact: true
                             rotation: modelData.opponent ? 180 : 0
                             chosen: !!field.interaction && field.interaction.chosen(cardData.instance)

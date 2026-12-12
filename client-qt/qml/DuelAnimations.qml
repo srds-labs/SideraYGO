@@ -32,6 +32,7 @@ Item {
         .filter(f => f.motion!=="target" && f.motion!=="highlight")
         .map(f => f.instance).filter(id => id > 0))
     readonly property var targetInstances: flights.filter(f => f.motion==="target" && f.departed).map(f => f.instance)
+    readonly property var fieldHints: flights.filter(f => f.fieldHint && f.departed)
     readonly property var pileShuffles:flights.filter(f=>f.motion==="shufflePile")
     readonly property var pileDepartures:flights.filter(f=>f.sourceLocation && [1,64].indexOf(f.sourceLocation.location)>=0 && f.motion==="move")
     function pendingCount(player,location){return pileDepartures.filter(f=>f.sourceLocation.player===player && f.sourceLocation.location===location && !f.departed).length}
@@ -158,6 +159,13 @@ Item {
         for(const flight of flights.slice()) if(instance && flight.instance === instance) finish(flight)
         // 批量刷新只保留有限的短动画，避免观战快进产生积压。
         while(flights.length >= 256) finish(flights[0])
+        // 场上原地提示只传时间进度，直接点亮实体卡，避免飞行副本遮住攻守或露出原色。
+        if ((event.kind==="target" || event.kind==="highlight") && [4,8].includes(event.from.location) && instance) {
+            const hint=fieldHintComponent.createObject(animationSurface,{
+                instance:instance,motion:event.kind,duration:event.duration || 167,delay:event.delay || 0})
+            flights=flights.concat([hint])
+            return
+        }
         const knownSet=!!event.card.code && event.card.known!==false && !!event.card.faceDown && [4,8].indexOf(event.to.location)>=0
         const turnToSet=knownSet && (event.kind==="move" || event.kind==="position")
             && !([4,8].indexOf(event.from.location)>=0 && !!event.fromCard.faceDown)
@@ -176,6 +184,27 @@ Item {
                 || event.from.player===1 && event.from.location===2 && [4,8].indexOf(event.to.location)>=0 && event.card.known !== false && !!event.card.code)
         })
         if(flight) flights = flights.concat([flight])
+    }
+    Component {
+        id:fieldHintComponent
+        Item {
+            id:hint
+            readonly property bool fieldHint:true
+            required property int instance
+            required property string motion
+            required property int duration
+            required property int delay
+            property bool departed:false
+            property real progress:0
+            readonly property real pulse:0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration<200?1:3)))
+            SequentialAnimation {
+                running:true
+                PauseAnimation {duration:hint.delay}
+                ScriptAction {script:hint.departed=true}
+                NumberAnimation {target:hint;property:"progress";from:0;to:1;duration:hint.duration}
+                onFinished:animationSurface.finish(hint)
+            }
+        }
     }
     Component {
         id:pileShuffleComponent

@@ -1,4 +1,5 @@
 #include "client_controller.h"
+#include "card_tone_provider.h"
 #include <QtQuickTest/quicktest.h>
 #include <QQmlEngine>
 #include <QQmlContext>
@@ -22,7 +23,7 @@ signals:
 public slots:
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     void enablePracticeAnimations() {controller_.duelSession().setPresentationEnabled(true);}
-    bool startFastReplayFixture() {
+    bool startFastReplayFixture(bool targetMonster = false) {
         using namespace sidera;
         auto& session=controller_.duelSession();session.leave();session.setPresentationEnabled(true);session.setReplaySpeed(4);
         QByteArray start=QByteArray::fromHex("040005");wire::u32(start,8000);wire::u32(start,8000);
@@ -30,7 +31,17 @@ public slots:
         QByteArray draw=QByteArray::fromHex("5a0001");wire::u32(draw,89631139);
         const QByteArray metadata="{\"players\":[\"first\",\"second\"]}";
         QByteArray cache="YGEC1\n";wire::u32(cache,metadata.size());cache+=metadata;
-        for(const auto& frame:{start,draw,draw,draw}){wire::u32(cache,frame.size());cache+=frame;}
+        QList<QByteArray> frames{start,draw,draw,draw};
+        if (targetMonster) {
+            // 表侧怪兽入场后被无效，连续两次成为对象，中间只刷新攻击力。
+            QByteArray move(1,char(50));wire::u32(move,89631139);
+            move+=QByteArray::fromHex("000000000004000100000000");
+            const auto disabled=QByteArray::fromHex("0600040c0000000000080001000000");
+            const auto target=QByteArray::fromHex("530100040000");
+            const auto attack=QByteArray::fromHex("0600040c0000000001000034080000");
+            frames={start,move,disabled,target,attack,target};
+        }
+        for(const auto& frame:frames){wire::u32(cache,frame.size());cache+=frame;}
         if(!session.loadReplay(cache))return false;session.playReplay(true);return true;
     }
     void dragCard(QQuickItem* from, QQuickItem* to) {
@@ -164,6 +175,7 @@ public slots:
         if(!controller_.loadData(QUrl::fromLocalFile(directory_.path()))) qFatal("Cannot load test fixture");
     }
     void qmlEngineAvailable(QQmlEngine* engine) {
+        engine->addImageProvider("cardtone", new sidera::CardToneProvider);
         engine->rootContext()->setContextProperty("client", &controller_);
         engine->rootContext()->setContextProperty("testDriver", this);
         engine->rootContext()->setContextProperty("captureDirectory", qEnvironmentVariable("YGO_TEST_CAPTURE_DIR"));

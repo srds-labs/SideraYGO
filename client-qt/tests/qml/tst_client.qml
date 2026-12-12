@@ -969,6 +969,25 @@ Item {
                 compare(overlaps,0,"录像不能在上一段实际动画结束前替换场面")
             } finally {session.stateChanged.disconnect(observe);session.leave()}
         }
+        function test_zzzReplayKeepsMutedTarget() {
+            const animation=item("duelAnimations"),session=client.session
+            let hints=0
+            const observe=()=>{
+                for(const hint of animation.fieldHints) {
+                    const card=findChild(item("duelField"),"card-"+hint.instance)
+                    verify(card && card.muted && card.targetFlash && card.visible)
+                    compare(findChild(item("duelField"),"fieldAttack-"+hint.instance).text,"2100")
+                    ++hints
+                }
+            }
+            animation.fieldHintsChanged.connect(observe)
+            try {
+                verify(testDriver.startFastReplayFixture(true))
+                tryCompare(session,"replayPlaying",false,5000)
+                tryCompare(animation,"activeCount",0)
+                compare(hints,2)
+            } finally {animation.fieldHintsChanged.disconnect(observe);session.leave()}
+        }
         function test_stationaryHintsKeepGraveSlots(data){
             const cards=[901,902,903].map(id=>({instance:id,code:89631139,known:true,location:16}))
             const panel=createTemporaryObject(zoneComponent,ui.contentItem,{cards:cards})
@@ -1012,21 +1031,69 @@ Item {
                 verify(lit>20,"收放过程中角光仍应在卡面之上")
             } finally {client.hoveredInstance=0}
         }
+        function test_stationaryFieldHint_data() {
+            return [{tag:"target",kind:"target",opponent:false},{tag:"highlight",kind:"highlight",opponent:true}]
+        }
+        function test_stationaryFieldHint(data) {
+            const scale=ui.screen.devicePixelRatio
+            ui.width=Math.ceil(1100*scale);ui.height=Math.ceil(760*scale)
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const field=board.field
+            field.width=1000;field.height=650;field.tiltDegrees=0
+            const animation=createTemporaryObject(animationComponent,board,{z:5})
+            animation.locate=l=>field.pointFor(l,animation)
+            field.movingInstances=Qt.binding(()=>animation.movingInstances)
+            field.fieldHints=Qt.binding(()=>animation.fieldHints)
+            const card=Object.assign({},client.cardInfo(89631139),{instance:990,location:4,known:true,status:1,type:1,attack:2100,defense:1600})
+            field.scene=data.opponent?{opponentMonsters:[card]}:{ownMonsters:[card]}
+            const tile=findChild(field,"card-990")
+            tryVerify(()=>tile.artworkReady)
+            waitForRendering(tile,100)
+            const before=grabImage(ui.contentItem)
+            const pos={location:4,player:data.opponent?1:0,sequence:0,position:1}
+            animation.play({kind:data.kind,from:pos,to:pos,card:card,fromCard:card,duration:1000})
+            tryVerify(()=>animation.flights[0].departed)
+            waitForRendering(animation,100)
+            const during=grabImage(ui.contentItem)
+            for (const id of ["fieldAttack-990","fieldDefense-990","card-990"]) {
+                const part=findChild(field,id),p=part.mapToItem(ui.contentItem,part.width/2,part.height/2)
+                const cx=Math.round(p.x*scale),cy=Math.round(p.y*scale)
+                verify(cx>=9 && cy>=5 && cx+9<=before.width && cy+5<=before.height)
+                for(let y=cy-5;y<cy+5;y++) for(let x=cx-9;x<cx+9;x++)
+                    if(before.pixel(x,y)!==during.pixel(x,y)) compare(during.pixel(x,y),before.pixel(x,y),id+" 不应被提示覆盖")
+            }
+            verify(data.kind==="target"?tile.targetFlash:tile.effectActive)
+            animation.clear()
+            verify(!tile.targetFlash && !tile.effectActive)
+        }
+        function test_fieldRefreshKeepsArtwork() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const card=Object.assign({},client.cardInfo(89631139),{instance:990,location:4,known:true,status:1,type:1})
+            board.field.scene={ownMonsters:[card]}
+            const tile=findChild(board.field,"card-990")
+            tryVerify(()=>tile.artworkReady)
+            for (let i=1;i<=12;i++) {
+                board.field.scene={ownMonsters:[Object.assign({},card,{attack:2000+i})]}
+                compare(findChild(board.field,"card-990"),tile,"只刷新数值时应复用已着色的卡面")
+                compare(findChild(board.field,"fieldAttack-990").text,String(2000+i))
+                verify(tile.artworkReady)
+            }
+        }
         function test_negatedMonsterAndAttackGlow() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const monster={instance:990,code:89631139,type:1,known:true,location:4,status:1,
-                image:testDriver.avatarFixtureEndpoint()+"art/negated"}
+                image:client.cardInfo(89631139).image}
             board.field.scene={ownMonsters:[monster]}
             const tile=findChild(board.field,"card-990")
-            verify(tile.grayscale)
-            tryVerify(()=>tile.artworkReady && !!findChild(tile,"grayscaleArtwork"))
-            const gray=findChild(tile,"grayscaleArtwork")
+            verify(tile.muted)
+            tryVerify(()=>tile.artworkReady)
             tryVerify(()=>{
-                const frame=grabImage(ui.contentItem),point=gray.mapToItem(ui.contentItem,30,20)
-                const x=Math.round(point.x*gray.pixelRatio),y=Math.round(point.y*gray.pixelRatio)
-                const value=frame.red(x,y)
-                return value>50 && value<70 && value===frame.green(x,y) && value===frame.blue(x,y)
-            },3000,"红色测试图应转成灰度")
+                const frame=grabImage(ui.contentItem),point=tile.mapToItem(ui.contentItem,40,58)
+                const scale=ui.screen.devicePixelRatio
+                const x=Math.round(point.x*scale),y=Math.round(point.y*scale)
+                // 测试卡为 #ad956c，亮度接近原图，红蓝差由 65 降至约 6。
+                return Math.abs(frame.red(x,y)-153)<=1 && Math.abs(frame.green(x,y)-151)<=1 && Math.abs(frame.blue(x,y)-147)<=1
+            },3000,"无效怪兽保留 10% 原色")
             testSession.request={serial:980,message:10,options:[{instance:990,location:4,index:0,action:"攻击"}]}
             const hint=findChild(board.field,"attackAvailable-990")
             tryVerify(()=>hint.item && hint.item.progress>0)
@@ -1035,7 +1102,7 @@ Item {
             for(const change of [{status:0},{faceDown:true},{known:false},{status:0x4000000}]) {
                 board.field.scene={ownMonsters:[Object.assign({},monster,change)]}
                 const expected=change.status===0x4000000
-                compare(findChild(board.field,"card-990").grayscale,expected)
+                compare(findChild(board.field,"card-990").muted,expected)
             }
         }
         function test_disabledZoneAndHoverRelations() {

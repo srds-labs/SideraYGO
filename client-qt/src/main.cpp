@@ -1,4 +1,5 @@
 #include "client_controller.h"
+#include "card_tone_provider.h"
 #include "app_identity.h"
 #include "duel_audio.h"
 #include "resource_startup.h"
@@ -123,6 +124,7 @@ int main(int argc, char* argv[]) {
         QObject::connect(&controller.duelSession(),&sidera::DuelSession::changed,&app,updateMusic);updateMusic();
     }
     QQmlApplicationEngine engine;
+    engine.addImageProvider("cardtone", new sidera::CardToneProvider);
     bool qmlWarning = false;
     QObject::connect(&engine, &QQmlEngine::warnings, &app, [&qmlWarning](const QList<QQmlError>&) { qmlWarning = true; });
     engine.rootContext()->setContextProperty("client", &controller);

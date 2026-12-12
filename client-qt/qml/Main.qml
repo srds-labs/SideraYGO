@@ -304,6 +304,7 @@ ApplicationWindow {
                             gameNumber: window.session.info.gameNumber || 1
                             live: client.liveMode && !window.preparingPractice
                             movingInstances: duelAnimations.movingInstances
+                            fieldHints: duelAnimations.fieldHints
                             pileShuffles:duelAnimations.pileShuffles
                             pileDepartures:duelAnimations.pileDepartures
                             counterLayer:deckEditorDialog.visible?null:pileCounterLayer
