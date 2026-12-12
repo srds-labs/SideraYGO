@@ -49,6 +49,26 @@ ApplicationWindow {
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
     readonly property real setCardOpacity: setFace.amount
     readonly property real setBackOpacity: setBack.amount
+    // 场地与侧栏共享同一拍。换一张关联卡时重新起拍，普通悬停不运行动画。
+    readonly property int relationFocus: {
+        if (!client.hoveredInstance) return 0
+        const card = client.hoveredCard
+        return card.equipRelated?.length || card.targetRelated?.length || card.chainRelated?.length
+            ? client.hoveredInstance : 0
+    }
+    property real relationPulse: 0
+    onRelationFocusChanged: {
+        pairAnimation.stop()
+        relationPulse = 0
+        if (relationFocus) pairAnimation.start()
+    }
+    SequentialAnimation {
+        id: pairAnimation
+        loops: Animation.Infinite
+        NumberAnimation { target: window; property: "relationPulse"; to: 1; duration: 320; easing.type: Easing.OutSine }
+        NumberAnimation { target: window; property: "relationPulse"; to: 0; duration: 560; easing.type: Easing.InOutSine }
+        PauseAnimation { duration: 120 }
+    }
     // 沿用侧栏卡图的尺寸，按叠放后的实际宽度收窄两侧，录像控制保留最小宽度。
     readonly property real sideCardHeight: Math.max(32, Math.min(
         Math.max(40, width * 0.034) * 254 / 177,

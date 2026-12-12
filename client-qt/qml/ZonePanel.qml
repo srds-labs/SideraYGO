@@ -81,7 +81,7 @@ Rectangle {
                 height: panel.cardHeight
                 // 只提升绘制层级，不改变卡片所在的格子或列表顺序。
                 targetFlash: panel.targetInstances.includes(modelData.instance)
-                z: index + 1 + (related || targetFlash ? cardsView.count * (hovered ? 2 : 1) : 0)
+                z: index + 1 + cardsView.count * (relationFocused ? (hovered ? 3 : 2) : targetFlash ? 2 : related ? 1 : 0)
                 // 后一张压住前一张，绘制和点击都遵循同一顺序。
                 transform: Translate { x: (index % panel.columns) * (panel.cardStep - cardsView.cellWidth) }
                 compact: true

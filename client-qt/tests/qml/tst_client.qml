@@ -18,6 +18,14 @@ Item {
     Component { id: chatMessageComponent; App.ChatMessage {} }
     Component { id: statusComponent; App.CardStatus { width: 128; height: 128 } }
     Component { id: zoneComponent; App.ZonePanel { width: 290; height: 350 } }
+    Component {
+        id: relationTileComponent
+        App.CardTile {
+            width: 120; height: 172; z: 300
+            cardData: ({instance: 900, targetRelated: [901]})
+            contentItem: Rectangle { color: "#162c39" }
+        }
+    }
     Component { id: animationComponent; App.DuelAnimations { width: 900; height: 600 } }
     Component { id: activityComponent; App.CardActivity { width: 80; height: 80*254/177; visible: false } }
     Component { id: pileComponent; App.CardPile { width: 80; height: 80*254/177; back: true } }
@@ -924,6 +932,23 @@ Item {
             tryCompare(animation,"activeCount",0)
             compare(grid.count,3);compare(pile.count,3)
         }
+        function test_relationOutlineStaysAboveFaceWhenContracted() {
+            const card=createTemporaryObject(relationTileComponent,ui.contentItem)
+            const mark=findChild(card,"cardRelationOutline")
+            try {
+                client.hoveredInstance=901
+                mark.scale=0.90
+                tryVerify(()=>mark.item && mark.item.available)
+                waitForRendering(card)
+                const frame=grabImage(ui.contentItem)
+                // 收紧后左上角横线位于卡面内部，避免卡面把关联框遮住。
+                let lit=0
+                for(let y=9;y<16;++y)
+                    for(let x=18;x<32;++x)
+                        if(frame.red(x,y)>200 && frame.green(x,y)>120) ++lit
+                verify(lit>20,"收放过程中角光仍应在卡面之上")
+            } finally {client.hoveredInstance=0}
+        }
         function test_disabledZoneAndHoverRelations() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const scene=Object.assign({},client.scene)
@@ -934,10 +959,11 @@ Item {
             verify(findChild(board.field,"disabledZone-0-4-0").visible)
             verify(findChild(board.field,"card-993").visible)
             const tile=findChild(board.field,"card-990")
-            client.hoveredInstance=991
             verify(findChild(tile,"cardRelationOutline").visible)
+            client.hoveredInstance=991
+            verify(tile.relationFocused)
             client.hoveredInstance=0
-            verify(!findChild(tile,"cardRelationOutline").visible)
+            verify(findChild(tile,"cardRelationOutline").visible && !tile.relationFocused)
         }
         function test_projectedCardsAreNotSquashed() {
             for(const id of [33, 42]) {
@@ -1414,15 +1440,16 @@ Item {
             const grid=findChild(panel,"zoneCardsView"),target=grid.itemAtIndex(2)
             const right=grid.itemAtIndex(3),lower=grid.itemAtIndex(8)
             const mark=findChild(target,"cardRelationOutline"),restingZ=target.z
-            verify(restingZ<lower.z && restingZ<right.z)
+            verify(restingZ>lower.z && restingZ>right.z && mark.visible)
             try {
                 client.hoveredInstance=499
-                verify(target.z>lower.z && target.z>right.z && mark.visible)
+                verify(target.z>restingZ && mark.visible)
                 compare(mark.width,target.width);compare(mark.height,target.height)
                 client.hoveredInstance=0;compare(target.z,restingZ)
-                panel.targetInstances=[309]
-                verify(target.z>lower.z && target.z>right.z && mark.visible)
-                panel.targetInstances=[];compare(target.z,restingZ);verify(!mark.visible)
+                const rightMark=findChild(right,"cardRelationOutline"),rightZ=right.z
+                panel.targetInstances=[right.cardData.instance]
+                verify(right.z>target.z && rightMark.visible)
+                panel.targetInstances=[];compare(right.z,rightZ);verify(!rightMark.visible)
             } finally {client.hoveredInstance=0}
         }
         function test_graveArrivalDoesNotReserveEmptySlot() {
@@ -2511,6 +2538,9 @@ Item {
             client.session.leave()
         }
         function checkGraveTargetHover() {
+            mouseMove(item("bottomReserve"),12,120)
+            // 保留另一组场上对象关系，验证只有当前一对框同步运动。
+            testDriver.sendFixtureMessage("600004010001040200")
             // 我方发动死者苏生，以对方墓地中间一张卡为对象。
             testDriver.sendFixtureMessage("32ee25fe04000000000008010100000000")
             testDriver.sendFixtureMessage("46ee25fe04000801000008010000000001")
@@ -2524,25 +2554,46 @@ Item {
             const target=findChild(item("opponentGravePanel"),"card-"+targetId)
             const sourceMark=findChild(source,"cardRelationOutline")
             const targetMark=findChild(target,"cardRelationOutline")
+            const otherSource=findChild(item("duelField"),"card-"+client.scene.ownMonsters[1].instance)
+            const otherTarget=findChild(item("duelField"),"card-"+client.scene.opponentMonsters[2].instance)
+            const otherA=findChild(otherSource,"cardRelationOutline"),otherB=findChild(otherTarget,"cardRelationOutline")
+            const marks=[sourceMark,targetMark,otherA,otherB]
+            verify(marks.every(m=>m.visible && m.scale===1),"无人悬停时两组关系都有静态框")
             const restingZ=target.z
             mouseMove(target,target.width/3,target.height/3)
             tryCompare(client,"hoveredInstance",targetId)
             verify(sourceMark.visible,"悬停对方墓地时发动源也应高亮")
             verify(targetMark.visible,"被悬停的墓地对象应与发动源同时高亮")
             verify(source.effectActive && !target.effectActive)
+            tryVerify(()=>sourceMark.scale<0.95)
+            compare(sourceMark.scale,targetMark.scale)
+            const firstScale=sourceMark.scale
+            tryVerify(()=>Math.abs(sourceMark.scale-firstScale)>0.02)
+            compare(sourceMark.scale,targetMark.scale)
+            verify(otherA.scale===1 && otherB.scale===1 && !otherSource.relationFocused && !otherTarget.relationFocused)
             compare(targetMark.width,target.width);compare(targetMark.height,target.height)
             verify(target.z>client.scene.opponentGrave.length,"侧栏对象整张置顶")
             verify(!findChild(item("opponentGravePanel"),"card-"+client.scene.opponentGrave[1].instance).related,
                    "同名的其他卡没有被取对象")
+            mouseMove(otherSource,otherSource.width/2,otherSource.height/2)
+            tryVerify(()=>otherA.scale<0.95)
+            compare(otherA.scale,otherB.scale)
+            verify(sourceMark.scale===1 && targetMark.scale===1 && sourceMark.visible && targetMark.visible)
             mouseMove(item("bottomReserve"),12,120)
-            tryVerify(()=>!sourceMark.visible && !targetMark.visible)
+            tryVerify(()=>marks.every(m=>m.visible && m.scale===1))
+            compare(ui.relationPulse,0)
             compare(target.z,restingZ)
             mouseMove(source,source.width/2,source.height/2)
             tryCompare(client,"hoveredInstance",sourceId)
-            verify(sourceMark.visible && targetMark.visible)
+            tryVerify(()=>sourceMark.scale<0.95)
+            compare(sourceMark.scale,targetMark.scale)
             testDriver.finishChainActivity()
             tryVerify(()=>!client.scene.ownSpells[1].chainRelated.length)
             verify(!findChild(item("duelField"),"card-"+sourceId).related)
+            verify(!findChild(item("opponentGravePanel"),"card-"+targetId).related)
+            verify(client.scene.ownMonsters[1].targetRelated.length===1)
+            testDriver.sendFixtureMessage("610004010001040200")
+            tryVerify(()=>!client.scene.ownMonsters[1].targetRelated.length)
         }
         function test_zLiveLayoutAndGraveRefresh() {
             testDriver.startLiveFixture()

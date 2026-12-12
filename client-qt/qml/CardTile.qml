@@ -17,11 +17,12 @@ AbstractButton {
     property real backOpacity: !concealed && setOnField ? (Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100) : 0
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
-    // 只标记悬停卡与直接相连的卡，避免多段关系沿链扩散。
+    // 关系存在时常显。只有悬停卡和它的直接关联卡同步收放。
     property bool targetFlash: false
-    readonly property bool related: enabled && !!cardData.instance && client.hoveredInstance > 0
-        && [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated].some(ids =>
-            ids && ids.length && (cardData.instance === client.hoveredInstance || ids.includes(client.hoveredInstance)))
+    readonly property var relationIds: [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated]
+    readonly property bool related: enabled && !!cardData.instance && relationIds.some(ids => ids?.length)
+    readonly property bool relationFocused: related && client.hoveredInstance > 0
+        && (cardData.instance === client.hoveredInstance || relationIds.some(ids => ids?.includes(client.hoveredInstance)))
     readonly property bool effectQuestion: !!cardData.instance && client.session.request.highlightInstance === cardData.instance
     property bool effectActive: cardData.effectActive === true && client.session.active
     property color edgeColor: "#354254"
@@ -173,17 +174,19 @@ AbstractButton {
     Loader {
         objectName: "cardRelationOutline"
         anchors.fill: parent
+        z: 2
         active: tile.related || tile.targetFlash
         visible: active
+        readonly property real pulse: tile.relationFocused ? (Window.window?.relationPulse ?? 0) : 0
+        // 只动边框，不改变卡图、蓝色发动流光或点击区域。
+        scale: 1 - 0.10 * pulse
+        opacity: tile.relationFocused || tile.targetFlash ? 1 : 0.8
         sourceComponent: Canvas {
             antialiasing: true
             readonly property real inset: (tile.effectActive || tile.chosen || tile.activatable ? 6 : 2.5) * tile.markerScale
+            readonly property bool focused: tile.relationFocused
+            onFocusedChanged: requestPaint()
             onInsetChanged: requestPaint()
-            SequentialAnimation on opacity {
-                running: parent.visible; loops: Animation.Infinite
-                NumberAnimation { to: 0.72; duration: 680; easing.type: Easing.InOutSine }
-                NumberAnimation { to: 1; duration: 680; easing.type: Easing.InOutSine }
-            }
             onPaint: {
                 const ctx = getContext("2d"), unit = tile.markerScale
                 const w = width - 2 * inset, h = height - 2 * inset
@@ -191,8 +194,8 @@ AbstractButton {
                 if(w <= 0 || h <= 0) return
                 ctx.translate(inset, inset)
                 ctx.lineCap = "round"; ctx.lineJoin = "round"
-                ctx.strokeStyle = Qt.alpha(Theme.relation, 0.55)
-                ctx.lineWidth = 1.4 * unit
+                ctx.strokeStyle = Qt.alpha(Theme.relation, focused ? 0.95 : 0.55)
+                ctx.lineWidth = (focused ? 2.4 : 1.4) * unit
                 ctx.strokeRect(0, 0, w, h)
                 for(let i = 0; i < 4; ++i) {
                     ctx.save()
@@ -201,9 +204,12 @@ AbstractButton {
                     ctx.beginPath()
                     ctx.moveTo(0, 21 * unit); ctx.lineTo(0, 4 * unit)
                     ctx.quadraticCurveTo(0, 0, 4 * unit, 0); ctx.lineTo(18 * unit, 0)
-                    ctx.strokeStyle = Theme.outlineShadow; ctx.lineWidth = 6 * unit; ctx.stroke()
-                    ctx.strokeStyle = Theme.relation; ctx.lineWidth = 4 * unit; ctx.stroke()
-                    ctx.strokeStyle = "#fff0da"; ctx.lineWidth = 1.4 * unit; ctx.stroke()
+                    if (focused) {
+                        ctx.strokeStyle = Qt.alpha(Theme.relation, 0.45); ctx.lineWidth = 11 * unit; ctx.stroke()
+                    }
+                    ctx.strokeStyle = Theme.outlineShadow; ctx.lineWidth = (focused ? 8 : 6) * unit; ctx.stroke()
+                    ctx.strokeStyle = Theme.relation; ctx.lineWidth = (focused ? 6 : 4) * unit; ctx.stroke()
+                    ctx.strokeStyle = "#fff0da"; ctx.lineWidth = (focused ? 3 : 1.4) * unit; ctx.stroke()
                     ctx.restore()
                 }
             }
