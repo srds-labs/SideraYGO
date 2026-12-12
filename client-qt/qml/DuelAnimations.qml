@@ -22,7 +22,6 @@ Item {
     signal practiceCollected()
     property double hintedZones: 0
     Timer {id: zoneHintTimer;interval: 667;onTriggered: animationSurface.hintedZones=0}
-    property var chainLinks: client.session.info.chainLinks || []
     readonly property int activeCount: flights.length
     readonly property bool presentationBusy: activeCount > 0 || bannerAnimation.running
     // 等待后续消息才能落位的超量素材不是正在播放的动画，不能阻塞录像推进。
@@ -345,39 +344,6 @@ Item {
                 onFinished: animationSurface.finish(flight)
             }
             Component.onCompleted: if(motion!=="overlayHold")travel.start()
-        }
-    }
-    Repeater {
-        model: animationSurface.chainLinks.length>1 || client.session.info.drawSingleChain ? animationSurface.chainLinks : []
-        delegate: DuelNumber {
-            id: chain
-            required property var modelData
-            number: modelData.number
-            objectName: "chainNumber-" + number
-            readonly property var point: animationSurface.locate(modelData)
-            readonly property var pose: point ? Geometry.normalized(point) : null
-            readonly property real cardWidth: {
-                if (!pose) return 0
-                const a = pose.corners[0], b = pose.corners[1]
-                return Math.hypot(b.x-a.x, b.y-a.y)
-            }
-            // 同格连锁按未处理的编号居中排布，避免放大后的数字相互遮挡。
-            readonly property var group: animationSurface.chainLinks.filter(c => !c.solved && c.player===modelData.player
-                && c.location===modelData.location && c.sequence===modelData.sequence)
-            readonly property int columns: Math.max(1, Math.ceil(Math.sqrt(group.length)))
-            readonly property int slot: group.findIndex(c => c.number===number)
-            readonly property int row: Math.floor(slot/columns)
-            readonly property int rowSize: Math.min(columns,group.length-row*columns)
-            readonly property real diameter: Math.max(46,Math.min(88,cardWidth*0.86))
-            width: columns > 1 ? Math.max(28,diameter*1.22/columns) : diameter
-            x: pose ? pose.center.x-width/2 + (slot-row*columns-(rowSize-1)/2)*(width+1) : 0
-            y: pose ? pose.center.y-height/2 + (row-(Math.ceil(group.length/columns)-1)/2)*(height+1) : 0
-            visible: !!pose && !modelData.solved
-            SequentialAnimation on opacity {
-                loops: 5;running: chain.modelData.resolving===true
-                NumberAnimation {to: 0;duration: 50}
-                NumberAnimation {to: 1;duration: 50}
-            }
         }
     }
     Component {

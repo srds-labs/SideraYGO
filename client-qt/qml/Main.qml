@@ -438,6 +438,14 @@ ApplicationWindow {
                     Layout.minimumHeight: window.reserveHeight
                     Layout.maximumHeight: window.reserveHeight
                     color: Theme.input; radius: 8; border.color: Theme.panel
+                    ChainStrip {
+                        id: chainStrip
+                        objectName: "chainStrip"
+                        anchors.fill: parent
+                        anchors.margins: 10
+                        links: window.session.active ? window.session.info.chainLinks || [] : []
+                        drawSingle: window.session.info.drawSingleChain === true
+                    }
                     component OpacityControl: RowLayout {
                         id: control
                         required property string caption
@@ -500,6 +508,7 @@ ApplicationWindow {
                     }
                     ColumnLayout {
                         objectName: "setOpacityControls"
+                        visible: !chainStrip.showing
                         anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 16
                         width: Math.min(460, parent.width - 32)
                         spacing: 10

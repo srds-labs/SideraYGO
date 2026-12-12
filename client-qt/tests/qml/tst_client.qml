@@ -27,6 +27,7 @@ Item {
         }
     }
     Component { id: animationComponent; App.DuelAnimations { width: 900; height: 600 } }
+    Component { id: chainComponent; App.ChainStrip { width: 608; height: 164 } }
     Component { id: activityComponent; App.CardActivity { width: 80; height: 80*254/177; visible: false } }
     Component { id: pileComponent; App.CardPile { width: 80; height: 80*254/177; back: true } }
     Component { id: handComponent; App.FieldRow { width: 460; height: 130 } }
@@ -940,18 +941,36 @@ Item {
             }
         }
         function test_chainNumbersScaleAndSeparate() {
-            const links=[1,2,12].map((number,i)=>({number,player:0,location:4,sequence:i===2?1:0}))
-            const animation=createTemporaryObject(animationComponent,ui.contentItem,{
-                chainLinks:links,locate:loc=>({x:100+loc.sequence*128,y:200,width:80,rotation:0})})
-            const first=findChild(animation,"chainNumber-1"),second=findChild(animation,"chainNumber-2")
-            const single=findChild(animation,"chainNumber-12")
-            verify(first.x+first.width<=second.x,"同一格的连锁编号不能互相覆盖")
-            verify(single.width>=64 && single.width<=80)
-            const text=findChild(single,"duelNumberText")
+            const links=Array.from({length:12},(_,i)=>({number:i+1,player:0,location:64,sequence:0,code:89631139}))
+            const strip=createTemporaryObject(chainComponent,ui.contentItem,{links:links.slice(0,1),drawSingle:false})
+            verify(!strip.visible)
+            strip.drawSingle=true
+            verify(strip.visible)
+            strip.drawSingle=false
+            strip.links=links.slice(0,4)
+            const entry=n=>findChild(strip,"chainEntry-"+n)
+            const badge=n=>findChild(strip,"chainNumber-"+n)
+            const left=n=>entry(n).mapToItem(strip,0,0).x
+            verify(left(1)>=0 && left(4)+entry(4).width<=strip.width)
+            for(let i=1;i<4;++i) verify(left(i)+entry(i).width<=left(i+1),"同一堆的连锁要分开显示")
+            const size=badge(1).width
+            strip.links=links
+            tryVerify(()=>left(12)+entry(12).width<=strip.width)
+            verify(badge(12).width>=64 && badge(12).width<=80)
+            const text=findChild(badge(12),"duelNumberText")
             compare(text.text,"12");verify(text.font.pixelSize>40 && !text.truncated)
-            animation.chainLinks=[links[0],Object.assign({},links[1],{solved:true}),links[2]]
-            verify(!findChild(animation,"chainNumber-2").visible)
-            fuzzyCompare(findChild(animation,"chainNumber-1").width,68.8,0.1)
+            strip.contentX=0
+            strip.links=links.map(link=>Object.assign({},link,{resolving:link.number===12}))
+            tryVerify(()=>left(12)+entry(12).width<=strip.width)
+            for(let n=11;n>=1;--n) {
+                strip.links=links.map(link=>Object.assign({},link,{solved:link.number>n,resolving:link.number===n}))
+                tryVerify(()=>left(n)>=0 && left(n)+entry(n).width<=strip.width)
+                tryVerify(()=>left(Math.max(1,n-3))>=0,1000,"逆序处理时保留接下来的三环")
+                verify(entry(n).resolving && badge(n).visible && !badge(n+1).visible)
+                compare(badge(n).width,size)
+            }
+            strip.links=links.map(link=>Object.assign({},link,{solved:true}))
+            verify(!strip.visible)
         }
         function test_stationaryHintsKeepGraveSlots_data(){
             return [{tag:"target-middle",kind:"target",index:1},{tag:"target-top",kind:"target",index:2},
@@ -2778,6 +2797,30 @@ Item {
             compare(JSON.stringify(client.session.request),closingRequest)
             client.session.leave()
         }
+        function checkChainStrip() {
+            const strip=item("chainStrip"),controls=item("setOpacityControls")
+            const face=ui.setCardOpacity,back=ui.setBackOpacity
+            testDriver.sendFixtureMessage("46a3a95705000401000004010000000001")
+            testDriver.sendFixtureMessage("4701")
+            testDriver.sendFixtureMessage("46a3a95705000401000140000000000002")
+            testDriver.sendFixtureMessage("4702")
+            tryCompare(strip,"visible",true)
+            verify(!controls.visible)
+            compare(findChild(item("duelAnimations"),"chainNumber-2"),null)
+            const second=findChild(item("bottomReserve"),"chainEntry-2")
+            verify(second && second.link.player===1 && second.link.location===64)
+            mouseMove(second,second.width/2,second.height/2)
+            tryVerify(()=>client.detail.code===89631139)
+            testDriver.sendFixtureMessage("4802")
+            tryCompare(second,"resolving",true)
+            testDriver.sendFixtureMessage("4902")
+            tryCompare(item("chainNumber-2"),"visible",false)
+            verify(item("chainNumber-1").visible)
+            testDriver.finishChainActivity()
+            tryCompare(strip,"visible",false)
+            verify(controls.visible)
+            compare(ui.setCardOpacity,face);compare(ui.setBackOpacity,back)
+        }
         function checkGraveTargetHover() {
             mouseMove(item("bottomReserve"),12,120)
             // 保留另一组场上对象关系，验证只有当前一对框同步运动。
@@ -3004,6 +3047,7 @@ Item {
             mouseClick(findChild(declaration.contentItem,"declareCard-89631139"))
             tryVerify(()=>client.session.request.serial===undefined)
             checkGraveTargetHover()
+            checkChainStrip()
             client.session.leave()
         }
     }
