@@ -65,8 +65,8 @@ ApplicationWindow {
     SequentialAnimation {
         id: pairAnimation
         loops: Animation.Infinite
-        NumberAnimation { target: window; property: "relationPulse"; to: 1; duration: 320; easing.type: Easing.OutSine }
-        NumberAnimation { target: window; property: "relationPulse"; to: 0; duration: 560; easing.type: Easing.InOutSine }
+        NumberAnimation { target: window; property: "relationPulse"; to: 1; duration: 440; easing.type: Easing.InOutSine }
+        NumberAnimation { target: window; property: "relationPulse"; to: 0; duration: 440; easing.type: Easing.InOutSine }
         PauseAnimation { duration: 120 }
     }
     // 沿用侧栏卡图的尺寸，按叠放后的实际宽度收窄两侧，录像控制保留最小宽度。
