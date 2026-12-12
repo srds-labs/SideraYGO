@@ -1026,13 +1026,17 @@ Item {
                 mark.scale=0.90
                 tryVerify(()=>mark.item && mark.item.available)
                 waitForRendering(card)
-                const frame=grabImage(ui.contentItem)
+                const frame=grabImage(ui.contentItem),scale=ui.screen.devicePixelRatio
                 // 收紧后左上角横线位于卡面内部，避免卡面把关联框遮住。
-                let lit=0
-                for(let y=9;y<16;++y)
-                    for(let x=18;x<32;++x)
-                        if(frame.red(x,y)>200 && frame.green(x,y)>120) ++lit
-                verify(lit>20,"收放过程中角光仍应在卡面之上")
+                let lit=0,magenta=0
+                for(let y=Math.round(9*scale);y<16*scale;++y)
+                    for(let x=Math.round(18*scale);x<32*scale;++x) {
+                        const r=frame.red(x,y),g=frame.green(x,y),b=frame.blue(x,y)
+                        if(r>200 && g>120) ++lit
+                        if(r>200 && b>145 && b-g>55) ++magenta
+                    }
+                verify(lit>20*scale*scale,"收放过程中角光仍应在卡面之上")
+                verify(magenta>12*scale*scale,"白色细线两侧应有亮洋红描边")
             } finally {client.hoveredInstance=0}
         }
         function test_relationKeepsCardEdge() {
@@ -1083,7 +1087,7 @@ Item {
             }
             animation.clear()
             verify(mark.visible)
-            compare(mark.opacity,0.8)
+            compare(mark.opacity,1)
         }
         function test_delayedTargetsFlashInOrder() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
@@ -1100,9 +1104,9 @@ Item {
             compare(second.opacity,0)
             verify(first.opacity>0)
             tryVerify(()=>second.opacity>0)
-            tryCompare(first,"opacity",0.8)
+            tryCompare(first,"opacity",1)
             tryCompare(animation,"activeCount",0)
-            compare(second.opacity,0.8)
+            compare(second.opacity,1)
         }
         function test_stationaryFieldHint_data() {
             return [{tag:"target",kind:"target",opponent:false},{tag:"highlight",kind:"highlight",opponent:true}]

@@ -195,7 +195,7 @@ AbstractButton {
         active: tile.visible && (tile.effectActive || (tile.activatable && !tile.chosen))
         sourceComponent: CardActivity { effectActive: tile.effectActive }
     }
-    // 蓝色流光和选择框都在卡外。暖色角光始终贴着同一条内缘，只有主动悬停才收放。
+    // 蓝色流光和选择框都在卡外。洋红色角光始终贴着同一条内缘，只有主动悬停才收放。
     Loader {
         objectName: "cardRelationOutline"
         anchors.fill: parent
@@ -206,8 +206,7 @@ AbstractButton {
         // 只动边框，不改变卡图、蓝色发动流光或点击区域。
         scale: 1 - 0.10 * pulse
         // 等待分批取对象时不提前亮框，只在自己的提示时段闪烁。
-        opacity: tile.targetHint ? (tile.showingTarget ? tile.targetHint.pulse : 0)
-            : tile.relationFocused ? 1 : 0.8
+        opacity: tile.targetHint ? (tile.showingTarget ? tile.targetHint.pulse : 0) : 1
         sourceComponent: Canvas {
             antialiasing: true
             readonly property real inset: 2.5 * tile.markerScale
@@ -234,9 +233,9 @@ AbstractButton {
                     if (focused) {
                         ctx.strokeStyle = Qt.alpha(Theme.relation, 0.45); ctx.lineWidth = 11 * unit; ctx.stroke()
                     }
-                    ctx.strokeStyle = Theme.outlineShadow; ctx.lineWidth = (focused ? 8 : 6) * unit; ctx.stroke()
-                    ctx.strokeStyle = Theme.relation; ctx.lineWidth = (focused ? 6 : 4) * unit; ctx.stroke()
-                    ctx.strokeStyle = "#fff0da"; ctx.lineWidth = (focused ? 3 : 1.4) * unit; ctx.stroke()
+                    ctx.strokeStyle = Theme.relationShadow; ctx.lineWidth = 8 * unit; ctx.stroke()
+                    ctx.strokeStyle = Theme.relation; ctx.lineWidth = (focused ? 6 : 5.6) * unit; ctx.stroke()
+                    ctx.strokeStyle = Theme.relationHighlight; ctx.lineWidth = (focused ? 3 : 1.9) * unit; ctx.stroke()
                     ctx.restore()
                 }
             }

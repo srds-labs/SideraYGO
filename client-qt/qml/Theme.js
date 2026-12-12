@@ -51,7 +51,9 @@ var fieldOpponentCorner = "#b69797"
 // 动画的色彩强度独立于界面装饰色，浅色卡图上仍需能清楚辨认。
 var available = "#fff096"
 var active = "#a5f5ff"
-var relation = "#ffb38a"
+var relation = "#ff36b3"
+var relationShadow = "#101627"
+var relationHighlight = "#ffffff"
 var defaultSetOpacityPercent = 33
 var defaultSetBackPercent = 10
 // 手牌没有场上的 faceDown 标记。知道对方手牌的身份不等于它正在公开。
