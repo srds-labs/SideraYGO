@@ -47,6 +47,7 @@ ApplicationWindow {
         }
     }
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
+    readonly property real setCardOpacity: Math.round(setOpacitySlider.value) / 100
     // 沿用侧栏卡图的尺寸，按叠放后的实际宽度收窄两侧，录像控制保留最小宽度。
     readonly property real sideCardHeight: Math.max(32, Math.min(
         Math.max(40, width * 0.034) * 254 / 177,
@@ -412,6 +413,63 @@ ApplicationWindow {
                     Layout.minimumHeight: window.reserveHeight
                     Layout.maximumHeight: window.reserveHeight
                     color: Theme.input; radius: 8; border.color: Theme.panel
+                    RowLayout {
+                        objectName: "setOpacityControls"
+                        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 16
+                        width: Math.min(460, parent.width - 32)
+                        spacing: 10
+                        Label { text: "盖卡不透明度"; color: Theme.secondary }
+                        UiButton {
+                            objectName: "setOpacityMinus"
+                            text: "−"; Accessible.name: "降低盖卡不透明度"
+                            Layout.preferredWidth: 30; leftPadding: 0; rightPadding: 0
+                            enabled: setOpacitySlider.value > setOpacitySlider.from
+                            autoRepeat: true; onClicked: setOpacitySlider.decrease()
+                        }
+                        Slider {
+                            id: setOpacitySlider
+                            objectName: "setOpacitySlider"
+                            Accessible.name: "盖卡不透明度"
+                            Layout.fillWidth: true
+                            from: 0; to: 100; stepSize: 1; snapMode: Slider.SnapAlways
+                            value: Theme.defaultSetOpacityPercent
+                            background: Rectangle {
+                                x: setOpacitySlider.leftPadding
+                                y: (setOpacitySlider.height - height) / 2
+                                width: setOpacitySlider.availableWidth; height: 5; radius: 2.5
+                                color: Theme.border
+                                Rectangle {
+                                    width: parent.width * setOpacitySlider.visualPosition
+                                    height: parent.height; radius: parent.radius; color: Theme.own
+                                }
+                            }
+                            handle: Rectangle {
+                                implicitWidth: 16; implicitHeight: 16; radius: 8
+                                x: setOpacitySlider.leftPadding + setOpacitySlider.visualPosition * (setOpacitySlider.availableWidth - width)
+                                y: (setOpacitySlider.height - height) / 2
+                                color: setOpacitySlider.pressed ? Theme.primaryDown : Theme.own
+                                border.color: setOpacitySlider.visualFocus ? Theme.text : Theme.input
+                            }
+                        }
+                        UiButton {
+                            objectName: "setOpacityPlus"
+                            text: "+"; Accessible.name: "提高盖卡不透明度"
+                            Layout.preferredWidth: 30; leftPadding: 0; rightPadding: 0
+                            enabled: setOpacitySlider.value < setOpacitySlider.to
+                            autoRepeat: true; onClicked: setOpacitySlider.increase()
+                        }
+                        Label {
+                            objectName: "setOpacityValue"
+                            Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight
+                            text: Math.round(setOpacitySlider.value) + "%"
+                            color: Theme.own; font.bold: true; font.pixelSize: 15
+                        }
+                        UiButton {
+                            objectName: "setOpacityReset"
+                            text: "重置"
+                            onClicked: setOpacitySlider.value = Theme.defaultSetOpacityPercent
+                        }
+                    }
                 }
             }
             ColumnLayout {

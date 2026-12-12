@@ -6,6 +6,7 @@ import "CardGeometry.js" as Geometry
 // 场面消息由 DuelSession 按原版顺序调度；这一层只呈现当前事件，不接收点击。
 Item {
     id: animationSurface
+    readonly property real setOpacity: Window.window?.setCardOpacity ?? (Theme.defaultSetOpacityPercent / 100)
     enabled: false
     property var locate: function(location) { return null }
     property point presentationCenter: Qt.point(width/2, height/2)
@@ -212,7 +213,9 @@ Item {
                         width:177;height:254
                         source:dissolve.card.kind==="hidden"?client.assets.cover:(dissolve.card.image || "")
                         sourceSize:Qt.size(354,508);asynchronous:true;cache:true;mipmap:true
-                        opacity:dissolve.card.kind!=="hidden" && (dissolve.card.faceDown || dissolve.card.location===2)?0.32:1
+                        opacity: dissolve.card.kind==="hidden" ? 1
+                            : dissolve.card.faceDown && [4,8].includes(dissolve.card.location) ? animationSurface.setOpacity
+                            : dissolve.card.faceDown || dissolve.card.location===2 ? 0.32 : 1
                     }
                 }
             }
@@ -249,9 +252,10 @@ Item {
             readonly property real faceTurn: motion==="reveal" ? revealProgress : flip ? flipProgress : 1
             readonly property bool showingFinal: motion==="reveal" || flip ? faceTurn>=0.5 : true
             readonly property real faceAngle: motion==="reveal" || flip ? (faceTurn<0.5 ? -180*faceTurn : 180-180*faceTurn) : 0
-            readonly property real sourceOpacity: initialCard.kind!=="hidden"
-                && (opponentSource || initialCard.faceDown && [4,8].indexOf(initialCard.location)>=0) ? 0.32 : 1
-            readonly property real targetOpacity: finalCard.kind!=="hidden" && (opponentTarget || knownSet) ? 0.32 : 1
+            readonly property real sourceOpacity: initialCard.kind==="hidden" ? 1 : opponentSource ? 0.32
+                : initialCard.faceDown && [4,8].includes(initialCard.location) ? animationSurface.setOpacity : 1
+            readonly property real targetOpacity: finalCard.kind==="hidden" ? 1 : opponentTarget ? 0.32
+                : knownSet ? animationSurface.setOpacity : 1
             readonly property real shownOpacity: {
                 if(motion==="reveal")return showingFinal ? 1 : opponentSource && progress>0.75 ? targetOpacity : sourceOpacity
                 // 在牌面侧向观众的瞬间切到落场样式，已知盖牌不经过普通卡背。
@@ -285,7 +289,8 @@ Item {
                 cardData: flight.knownSet ? flight.finalCard
                     : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
                     : flight.showingFinal || flight.motion==="reveal" && flight.opponentSource && flight.progress>0.75 ? flight.finalCard : flight.initialCard
-                effectActive: flight.motion==="highlight" || flight.motion==="target" || flight.motion==="reveal"
+                targetFlash: flight.motion==="target"
+                effectActive: flight.motion==="highlight" || flight.motion==="reveal"
                 transform: Rotation { id: faceRotation; origin.x: flyingCard.width / 2; origin.y: flyingCard.height / 2; axis.y: 1; axis.x: 0; axis.z: 0; angle: flight.faceAngle }
             }
             SequentialAnimation {

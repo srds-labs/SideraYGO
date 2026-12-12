@@ -717,6 +717,34 @@ Item {
             compare(flight.finalCard.code,89631139)
             animation.clear()
         }
+        function test_setOpacityControls() {
+            const slider=item("setOpacitySlider"), value=item("setOpacityValue")
+            const known=item("card-53"), unknown=item("card-22")
+            const hand=createTemporaryObject(handComponent,ui.contentItem,{opponentHand:true,
+                cards:[{instance:998,code:89631139,known:true,location:2}]})
+            const animation=createTemporaryObject(animationComponent,ui.contentItem,{locate:()=>({x:200,y:180,width:80,rotation:0})})
+            try {
+                compare(value.text,"32%")
+                mouseClick(item("setOpacityPlus"));compare(known.faceOpacity,0.33)
+                mouseClick(item("setOpacityMinus"));compare(known.faceOpacity,0.32)
+                mouseClick(slider,slider.width*0.7,slider.height/2)
+                verify(slider.value>65 && slider.value<80)
+                compare(value.text,slider.value+"%")
+                compare(known.faceOpacity,slider.value/100)
+                verify(unknown.concealed);compare(unknown.faceOpacity,1)
+                compare(findChild(hand,"card-998").faceOpacity,0.32)
+                animation.play({kind:"move",duration:1000,from:{location:2},to:{location:4},
+                    fromCard:{code:89631139,known:true,location:2},
+                    card:{code:89631139,known:true,faceDown:true,location:4,instance:99}})
+                const flight=animation.flights[0]
+                findChild(flight,"cardFlightTravel").pause()
+                flight.progress=0.8
+                compare(flight.presentedCard.faceOpacity,known.faceOpacity)
+                slider.value=0;compare(known.faceOpacity,0);compare(flight.presentedCard.faceOpacity,0)
+                slider.value=100;compare(known.faceOpacity,1)
+                mouseClick(item("setOpacityReset"));compare(value.text,"32%");compare(known.faceOpacity,0.32)
+            } finally {slider.value=32;animation.clear()}
+        }
         function test_knownSetFromEverySource_data() {
             const rows=[]
             for(const source of [1,2,16,32,64])for(const target of [4,8])rows.push({tag:source+"-"+target,source:source,target:target})
@@ -867,6 +895,10 @@ Item {
             const first=grid.itemAtIndex(0),last=grid.itemAtIndex(2),lastX=last.x,lastY=last.y
             animation.play({kind:data.kind,from:{player:1,location:16,sequence:data.index},to:{player:1,location:16,sequence:data.index},card:cards[data.index],fromCard:cards[data.index],duration:200})
             compare(animation.activeCount,1,"原地提示仍然播放")
+            if(data.kind==="target") {
+                const hint=animation.flights[0].presentedCard
+                verify(hint.targetFlash && !hint.effectActive,"取对象提示独立于发动流光")
+            }
             compare(panel.restingCards.length,3,"取对象提示不能把墓地卡片当作移动中的卡移出列表")
             waitForRendering(panel)
             compare(grid.count,3);compare(grid.itemAtIndex(0),first);compare(grid.itemAtIndex(2),last)
@@ -2345,7 +2377,9 @@ Item {
             verify(leftTop.height > leftBottom.height && rightBottom.height > rightTop.height,"墓地应比除外区更高")
             verify(reserve.height>=184 && reserve.height<=208,"保留原底栏的高度")
             if(data.h===760) compare(Math.round(reserve.height),184)
-            compare(reserve.children.length,0);compare(reserve.width,stage.width)
+            compare(reserve.width,stage.width)
+            const controls=item("setOpacityControls")
+            verify(controls.visible && controls.x+controls.width<=reserve.width && controls.y+controls.height<=reserve.height)
             compare(duelInfo.parent.scale,1)
             compare(item("cardEffectText").font.pixelSize,16)
             for(let player=0;player<2;++player) {
@@ -2436,6 +2470,37 @@ Item {
             tryCompare(item("exitDialog"),"visible",false)
             compare(JSON.stringify(client.session.request),closingRequest)
             client.session.leave()
+        }
+        function checkGraveTargetHover() {
+            // 我方发动死者苏生，以对方墓地中间一张卡为对象。
+            testDriver.sendFixtureMessage("32ee25fe04000000000008010100000000")
+            testDriver.sendFixtureMessage("46ee25fe04000801000008010000000001")
+            testDriver.sendFixtureMessage("530101100300")
+            testDriver.sendFixtureMessage("4701")
+            const targetId=client.scene.opponentGrave[3].instance
+            tryVerify(()=>client.scene.ownSpells[1].chainRelated.includes(targetId))
+            const sourceId=client.scene.ownSpells[1].instance
+            tryCompare(item("duelAnimations"),"activeCount",0)
+            const source=findChild(item("duelField"),"card-"+sourceId)
+            const target=findChild(item("opponentGravePanel"),"card-"+targetId)
+            const sourceMark=findChild(source,"cardRelationOutline")
+            const targetMark=findChild(target,"cardRelationOutline")
+            mouseMove(target,target.width/3,target.height/3)
+            tryCompare(client,"hoveredInstance",targetId)
+            verify(sourceMark.visible,"悬停对方墓地时发动源也应高亮")
+            verify(targetMark.visible,"被悬停的墓地对象应与发动源同时高亮")
+            verify(source.effectActive && !target.effectActive)
+            verify(targetMark.width<target.width,"侧栏标记不能被下一张卡压住")
+            verify(!findChild(item("opponentGravePanel"),"card-"+client.scene.opponentGrave[1].instance).related,
+                   "同名的其他卡没有被取对象")
+            mouseMove(item("bottomReserve"),12,120)
+            tryVerify(()=>!sourceMark.visible && !targetMark.visible)
+            mouseMove(source,source.width/2,source.height/2)
+            tryCompare(client,"hoveredInstance",sourceId)
+            verify(sourceMark.visible && targetMark.visible)
+            testDriver.finishChainActivity()
+            tryVerify(()=>!client.scene.ownSpells[1].chainRelated.length)
+            verify(!findChild(item("duelField"),"card-"+sourceId).related)
         }
         function test_zLiveLayoutAndGraveRefresh() {
             testDriver.startLiveFixture()
@@ -2601,6 +2666,7 @@ Item {
             tryVerify(()=>findChild(declaration.contentItem,"declareCard-89631139")!==null)
             mouseClick(findChild(declaration.contentItem,"declareCard-89631139"))
             tryVerify(()=>client.session.request.serial===undefined)
+            checkGraveTargetHover()
             client.session.leave()
         }
     }

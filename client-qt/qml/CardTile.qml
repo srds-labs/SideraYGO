@@ -12,13 +12,17 @@ AbstractButton {
     property bool selectable: false
     property bool activatable: false
     property bool dimFaceDown: false
-    property real faceOpacity: !concealed && cardData.faceDown && (setOnField || dimFaceDown) ? 0.32 : 1
+    readonly property real setOpacity: Window.window?.setCardOpacity ?? (Theme.defaultSetOpacityPercent / 100)
+    property real faceOpacity: !concealed && setOnField ? setOpacity : !concealed && cardData.faceDown && dimFaceDown ? 0.32 : 1
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
-    readonly property bool related: !!cardData.instance && client.hoveredInstance > 0 &&
-        ((cardData.equipRelated || []).indexOf(client.hoveredInstance) >= 0
-         || (cardData.targetRelated || []).indexOf(client.hoveredInstance) >= 0
-         || (cardData.chainRelated || []).indexOf(client.hoveredInstance) >= 0)
+    // 只标记悬停卡与直接相连的卡，避免多段关系沿链扩散。
+    property bool targetFlash: false
+    property real relationWidth: width
+    property real relationHeight: height
+    readonly property bool related: enabled && !!cardData.instance && client.hoveredInstance > 0
+        && [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated].some(ids =>
+            ids && ids.length && (cardData.instance === client.hoveredInstance || ids.includes(client.hoveredInstance)))
     readonly property bool effectQuestion: !!cardData.instance && client.session.request.highlightInstance === cardData.instance
     property bool effectActive: cardData.effectActive === true && client.session.active
     property color edgeColor: "#354254"
@@ -148,9 +152,8 @@ AbstractButton {
     }
     SelectionOutline { anchors.fill: parent; visible: tile.selectingCandidate; accent: Theme.available; lineWidth: 2.8*tile.markerScale }
     Rectangle {
-        objectName: "cardRelationOutline"
         anchors.fill: parent; color: "transparent"; radius: 2
-        visible: tile.related || tile.effectQuestion
+        visible: tile.effectQuestion
         border.color: Theme.active; border.width: 3.5*tile.markerScale
     }
     Loader {
@@ -158,5 +161,34 @@ AbstractButton {
         anchors.fill: parent
         active: tile.visible && (tile.effectActive || (tile.activatable && !tile.chosen))
         sourceComponent: CardActivity { effectActive: tile.effectActive }
+    }
+    // 粉色四角内收，给正在发动的蓝色边光留出独立位置。
+    Loader {
+        objectName: "cardRelationOutline"
+        width: tile.relationWidth; height: tile.relationHeight
+        active: tile.related || tile.targetFlash
+        visible: active
+        sourceComponent: Rectangle {
+            color: Qt.alpha(Theme.relation, 0.17)
+            readonly property real inset: 6 * tile.markerScale
+            Repeater {
+                model: 4
+                delegate: Item {
+                    required property int index
+                    width: Math.min(20 * tile.markerScale, parent.width * 0.29); height: width
+                    x: index % 2 ? parent.width - width - parent.inset : parent.inset
+                    y: index >= 2 ? parent.height - height - parent.inset : parent.inset
+                    rotation: [0, 90, 270, 180][index]
+                    Rectangle {
+                        width: parent.width; height: 5 * tile.markerScale
+                        color: Theme.relation; border.color: "#582039"; border.width: tile.markerScale
+                    }
+                    Rectangle {
+                        height: parent.height; width: 5 * tile.markerScale
+                        color: Theme.relation; border.color: "#582039"; border.width: tile.markerScale
+                    }
+                }
+            }
+        }
     }
 }
