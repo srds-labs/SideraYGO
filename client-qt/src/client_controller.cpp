@@ -189,16 +189,17 @@ QVariantMap ClientController::enrich(QVariantMap raw) const {
         if(raw.contains("currentRace")) {
             const auto race=catalog_.raceName(raw.value("currentRace").toULongLong());
             if(raw.value("currentRace").toULongLong()!=result.value("baseRace").toULongLong())
-                changes.append(QStringLiteral("种族：%1 → %2").arg(result.value("race").toString(),race));
+                changes.append(race);
             result.insert("race",race);
         }
         if(raw.contains("currentAttribute")) {
             const auto attribute=catalog_.attributeName(raw.value("currentAttribute").toULongLong());
             if(raw.value("currentAttribute").toULongLong()!=result.value("baseAttribute").toULongLong())
-                changes.append(QStringLiteral("属性：%1 → %2").arg(result.value("attribute").toString(),attribute));
+                changes.append(attribute);
             result.insert("attribute",attribute);
         }
-        result.insert("changesText",changes.join("\n"));
+        changes.removeAll(QString());
+        result.insert("changesText",changes.join(QStringLiteral(" · ")));
         QStringList counters;
         const auto values=raw.value("counters").toMap();
         for(auto it=values.cbegin();it!=values.cend();++it)

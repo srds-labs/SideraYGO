@@ -53,6 +53,7 @@ Item {
         }
     }
     MetricBadge {
+        id: levelBadge
         visible: status.monster && !status.link
         y: status.opponent ? parent.height - height : 0
         textObjectName: "fieldLevel-" + (status.cardData.instance || 0)
@@ -92,16 +93,17 @@ Item {
         ink: Theme.gold
         textSize: 14
     }
-    Text {
-        objectName: "fieldChanges-" + (status.cardData.instance || 0)
+    MetricBadge {
+        textObjectName: "fieldChanges-" + (status.cardData.instance || 0)
         visible: status.visibleStatus && !status.cardData.faceDown && text.length > 0
-        y: 26
-        width: parent.width
+        readonly property real offset: levelBadge.visible ? levelBadge.height + 3 : 0
+        y: status.opponent ? parent.height - height - offset : offset
         text: status.cardData.changesText || ""
-        color: Theme.increased
-        font.pixelSize: 12
-        wrapMode: Text.Wrap
-        style: Text.Outline
-        styleColor: Theme.hud
+        ink: Theme.increased
+        textSize: 14
+        horizontalPadding: 6
+        verticalPadding: 2
+        scale: Math.min(1, parent.width / Math.max(1,width))
+        transformOrigin: status.opponent ? Item.BottomLeft : Item.TopLeft
     }
 }

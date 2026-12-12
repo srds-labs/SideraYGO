@@ -13,13 +13,12 @@ AbstractButton {
     property bool activatable: false
     property bool dimFaceDown: false
     readonly property real setOpacity: Window.window?.setCardOpacity ?? (Theme.defaultSetOpacityPercent / 100)
-    property real faceOpacity: !concealed && setOnField ? setOpacity : !concealed && cardData.faceDown && dimFaceDown ? 0.32 : 1
+    property real faceOpacity: !concealed && (setOnField || (cardData.faceDown && dimFaceDown)) ? setOpacity : 1
+    property real backOpacity: !concealed && setOnField ? (Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100) : 0
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
     // 只标记悬停卡与直接相连的卡，避免多段关系沿链扩散。
     property bool targetFlash: false
-    property real relationWidth: width
-    property real relationHeight: height
     readonly property bool related: enabled && !!cardData.instance && client.hoveredInstance > 0
         && [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated].some(ids =>
             ids && ids.length && (cardData.instance === client.hoveredInstance || ids.includes(client.hoveredInstance)))
@@ -60,7 +59,6 @@ AbstractButton {
     ToolTip.text: (cardData.name || "")
         + (!concealed && cardData.stats ? "\n" + cardData.stats : "")
         + (!concealed && cardData.race ? "\n" + cardData.race + " / " + (cardData.attribute || "") : "")
-        + (!concealed && cardData.changesText ? "\n" + cardData.changesText : "")
         + (!concealed && cardData.counterText ? "\n" + cardData.counterText : "")
     ToolTip {
         id: cardTip
@@ -86,6 +84,15 @@ AbstractButton {
         border.width: tile.chosen ? 3.2*tile.markerScale : 1
         border.color: tile.chosen ? Theme.selected
                     : tile.selectable && !tile.activatable ? tile.operableColor : tile.hovered ? "#8b9db1" : tile.edgeColor
+        Image {
+            objectName: "setCardBack"
+            anchors.fill: parent; anchors.margins: 1
+            opacity: tile.backOpacity
+            source: opacity > 0 ? client.assets.cover : ""
+            fillMode: Image.PreserveAspectFit
+            sourceSize: Qt.size(354,508)
+            asynchronous: true; mipmap: true
+        }
     }
     contentItem: Item {
         clip: true
@@ -162,31 +169,42 @@ AbstractButton {
         active: tile.visible && (tile.effectActive || (tile.activatable && !tile.chosen))
         sourceComponent: CardActivity { effectActive: tile.effectActive }
     }
-    // 粉色四角内收，给正在发动的蓝色边光留出独立位置。
+    // 整张卡共用一层暖色角光，发动时内收，留出蓝色流光的位置。
     Loader {
         objectName: "cardRelationOutline"
-        width: tile.relationWidth; height: tile.relationHeight
+        anchors.fill: parent
         active: tile.related || tile.targetFlash
         visible: active
-        sourceComponent: Rectangle {
-            color: Qt.alpha(Theme.relation, 0.17)
-            readonly property real inset: 6 * tile.markerScale
-            Repeater {
-                model: 4
-                delegate: Item {
-                    required property int index
-                    width: Math.min(20 * tile.markerScale, parent.width * 0.29); height: width
-                    x: index % 2 ? parent.width - width - parent.inset : parent.inset
-                    y: index >= 2 ? parent.height - height - parent.inset : parent.inset
-                    rotation: [0, 90, 270, 180][index]
-                    Rectangle {
-                        width: parent.width; height: 5 * tile.markerScale
-                        color: Theme.relation; border.color: "#582039"; border.width: tile.markerScale
-                    }
-                    Rectangle {
-                        height: parent.height; width: 5 * tile.markerScale
-                        color: Theme.relation; border.color: "#582039"; border.width: tile.markerScale
-                    }
+        sourceComponent: Canvas {
+            antialiasing: true
+            readonly property real inset: (tile.effectActive || tile.chosen || tile.activatable ? 6 : 2.5) * tile.markerScale
+            onInsetChanged: requestPaint()
+            SequentialAnimation on opacity {
+                running: parent.visible; loops: Animation.Infinite
+                NumberAnimation { to: 0.72; duration: 680; easing.type: Easing.InOutSine }
+                NumberAnimation { to: 1; duration: 680; easing.type: Easing.InOutSine }
+            }
+            onPaint: {
+                const ctx = getContext("2d"), unit = tile.markerScale
+                const w = width - 2 * inset, h = height - 2 * inset
+                ctx.reset()
+                if(w <= 0 || h <= 0) return
+                ctx.translate(inset, inset)
+                ctx.lineCap = "round"; ctx.lineJoin = "round"
+                ctx.strokeStyle = Qt.alpha(Theme.relation, 0.55)
+                ctx.lineWidth = 1.4 * unit
+                ctx.strokeRect(0, 0, w, h)
+                for(let i = 0; i < 4; ++i) {
+                    ctx.save()
+                    ctx.translate(i % 2 ? w : 0, i >= 2 ? h : 0)
+                    ctx.scale(i % 2 ? -1 : 1, i >= 2 ? -1 : 1)
+                    ctx.beginPath()
+                    ctx.moveTo(0, 21 * unit); ctx.lineTo(0, 4 * unit)
+                    ctx.quadraticCurveTo(0, 0, 4 * unit, 0); ctx.lineTo(18 * unit, 0)
+                    ctx.strokeStyle = Theme.outlineShadow; ctx.lineWidth = 6 * unit; ctx.stroke()
+                    ctx.strokeStyle = Theme.relation; ctx.lineWidth = 4 * unit; ctx.stroke()
+                    ctx.strokeStyle = "#fff0da"; ctx.lineWidth = 1.4 * unit; ctx.stroke()
+                    ctx.restore()
                 }
             }
         }

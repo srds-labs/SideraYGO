@@ -6,7 +6,8 @@ import "CardGeometry.js" as Geometry
 // 场面消息由 DuelSession 按原版顺序调度；这一层只呈现当前事件，不接收点击。
 Item {
     id: animationSurface
-    readonly property real setOpacity: Window.window?.setCardOpacity ?? (Theme.defaultSetOpacityPercent / 100)
+    readonly property real setOpacity: Window.window?.setCardOpacity ?? Theme.defaultSetOpacityPercent / 100
+    readonly property real setBackOpacity: Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100
     enabled: false
     property var locate: function(location) { return null }
     property point presentationCenter: Qt.point(width/2, height/2)
@@ -30,6 +31,7 @@ Item {
     readonly property var movingInstances: heldInstances.concat(flights
         .filter(f => f.motion!=="target" && f.motion!=="highlight")
         .map(f => f.instance).filter(id => id > 0))
+    readonly property var targetInstances: flights.filter(f => f.motion==="target" && f.departed).map(f => f.instance)
     readonly property var pileShuffles:flights.filter(f=>f.motion==="shufflePile")
     readonly property var pileDepartures:flights.filter(f=>f.sourceLocation && [1,64].indexOf(f.sourceLocation.location)>=0 && f.motion==="move")
     function pendingCount(player,location){return pileDepartures.filter(f=>f.sourceLocation.player===player && f.sourceLocation.location===location && !f.departed).length}
@@ -191,6 +193,7 @@ Item {
         id:dissolveComponent
         Item {
             id:dissolve
+            readonly property bool knownSet: card.kind!=="hidden" && !!card.faceDown && [4,8].includes(card.location)
             property string motion:"dissolve"
             property int instance:0
             property var from
@@ -209,13 +212,19 @@ Item {
                     y:Math.floor(index/4)*254/6-10*amount
                     width:177/4;height:254/6;clip:true;opacity:1-amount
                     Image {
+                        anchors.fill: fragment
+                        source: dissolve.knownSet ? client.assets.cover : ""
+                        sourceSize: Qt.size(354,508); asynchronous:true; mipmap:true
+                        opacity: animationSurface.setBackOpacity
+                    }
+                    Image {
+                        id: fragment
                         x:-(parent.index%4)*177/4;y:-Math.floor(parent.index/4)*254/6
                         width:177;height:254
                         source:dissolve.card.kind==="hidden"?client.assets.cover:(dissolve.card.image || "")
                         sourceSize:Qt.size(354,508);asynchronous:true;cache:true;mipmap:true
-                        opacity: dissolve.card.kind==="hidden" ? 1
-                            : dissolve.card.faceDown && [4,8].includes(dissolve.card.location) ? animationSurface.setOpacity
-                            : dissolve.card.faceDown || dissolve.card.location===2 ? 0.32 : 1
+                        opacity: dissolve.knownSet ? animationSurface.setOpacity
+                            : dissolve.card.kind!=="hidden" && dissolve.card.location===2 && !dissolve.card.publicHand ? Theme.knownHandOpacity : 1
                     }
                 }
             }
@@ -252,10 +261,11 @@ Item {
             readonly property real faceTurn: motion==="reveal" ? revealProgress : flip ? flipProgress : 1
             readonly property bool showingFinal: motion==="reveal" || flip ? faceTurn>=0.5 : true
             readonly property real faceAngle: motion==="reveal" || flip ? (faceTurn<0.5 ? -180*faceTurn : 180-180*faceTurn) : 0
-            readonly property real sourceOpacity: initialCard.kind==="hidden" ? 1 : opponentSource ? 0.32
-                : initialCard.faceDown && [4,8].includes(initialCard.location) ? animationSurface.setOpacity : 1
-            readonly property real targetOpacity: finalCard.kind==="hidden" ? 1 : opponentTarget ? 0.32
-                : knownSet ? animationSurface.setOpacity : 1
+            readonly property bool sourceSet: initialCard.kind!=="hidden" && !!initialCard.faceDown && [4,8].includes(initialCard.location)
+            readonly property real sourceOpacity: sourceSet ? animationSurface.setOpacity
+                : initialCard.kind!=="hidden" && opponentSource && !initialCard.publicHand ? Theme.knownHandOpacity : 1
+            readonly property real targetOpacity: knownSet ? animationSurface.setOpacity
+                : finalCard.kind!=="hidden" && opponentTarget && !finalCard.publicHand ? Theme.knownHandOpacity : 1
             readonly property real shownOpacity: {
                 if(motion==="reveal")return showingFinal ? 1 : opponentSource && progress>0.75 ? targetOpacity : sourceOpacity
                 // 在牌面侧向观众的瞬间切到落场样式，已知盖牌不经过普通卡背。
@@ -286,6 +296,8 @@ Item {
                 id: flyingCard
                 anchors.fill: parent; compact: true
                 faceOpacity: flight.shownOpacity
+                backOpacity: (flight.flip && !flight.showingFinal ? flight.sourceSet : flight.knownSet)
+                    ? animationSurface.setBackOpacity : 0
                 cardData: flight.knownSet ? flight.finalCard
                     : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
                     : flight.showingFinal || flight.motion==="reveal" && flight.opponentSource && flight.progress>0.75 ? flight.finalCard : flight.initialCard

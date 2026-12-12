@@ -351,7 +351,11 @@ private slots:
         QCOMPARE(c.detail()["race"].toString(),QStringLiteral("战士"));
         QCOMPARE(c.detail()["attribute"].toString(),QStringLiteral("暗"));
         QCOMPARE(c.detail()["stats"].toString(),QStringLiteral("ATK 3500 / DEF 2000"));
-        QCOMPARE(c.detail()["changesText"].toString(),QStringLiteral("种族：龙 → 战士\n属性：光 → 暗"));
+        QCOMPARE(c.detail()["changesText"].toString(),QStringLiteral("战士 · 暗"));
+        peer->write(wire::packet(1,QByteArray::fromHex("070004000c0000008000000000200000")));
+        QTRY_COMPARE(c.detail()["changesText"].toString(),QStringLiteral("暗"));
+        peer->write(wire::packet(1,QByteArray::fromHex("070004000c0000004000000010000000")));
+        QTRY_COMPARE(c.detail()["changesText"].toString(),QString());
         QCOMPARE(c.detail()["counterText"].toString(),QStringLiteral("测试指示物：3"));
         // 隐藏更新必须一并清除数值、指示物和已悬停的详情。
         peer->write(wire::packet(1,QByteArray::fromHex("070004000800000000000000")));

@@ -29,6 +29,7 @@ Rectangle {
         : 54 + visibleRows * (cardHeight + cardGap)
     property var interaction: null
     property var movingInstances: []
+    property var targetInstances: []
     // 与场上牌堆一致：飞行中的卡尚未入列，不能隐藏卡面却留下空格。
     readonly property var restingCards: cards.filter(c => movingInstances.indexOf(c.instance) < 0)
     readonly property bool locked: cards.some(c=>c.viewLocked)
@@ -78,11 +79,9 @@ Rectangle {
                 required property int index
                 width: panel.cardWidth
                 height: panel.cardHeight
-                z: index + 1
-                // 标记收进露出的区域，保持原本的叠放与鼠标命中顺序。
-                relationWidth: index % panel.columns < panel.columns - 1 && index + 1 < cardsView.count
-                    ? Math.min(width, panel.cardStep) : width
-                relationHeight: index + panel.columns < cardsView.count ? Math.min(height, panel.rowStep) : height
+                // 只提升绘制层级，不改变卡片所在的格子或列表顺序。
+                targetFlash: panel.targetInstances.includes(modelData.instance)
+                z: index + 1 + (related || targetFlash ? cardsView.count * (hovered ? 2 : 1) : 0)
                 // 后一张压住前一张，绘制和点击都遵循同一顺序。
                 transform: Translate { x: (index % panel.columns) * (panel.cardStep - cardsView.cellWidth) }
                 compact: true

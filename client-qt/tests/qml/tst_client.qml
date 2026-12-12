@@ -649,10 +649,12 @@ Item {
         function test_opponentHandFacesViewerWithoutExposingUnknownCards() {
             const hand=createTemporaryObject(handComponent,ui.contentItem,{opponentHand:true,cards:[
                 Object.assign({},client.cardInfo(89631139),{instance:901,known:true,location:2,faceDown:false}),
+                Object.assign({},client.cardInfo(89631139),{instance:903,known:true,location:2,publicHand:true}),
                 {instance:902,kind:"hidden",known:false,location:2}]})
             const known=findChild(hand,"card-901"),hidden=findChild(hand,"card-902")
             compare(known.rotation,0);compare(hidden.rotation,0)
-            compare(known.faceOpacity,0.32);compare(hidden.faceOpacity,1);verify(hidden.concealed)
+            compare(known.faceOpacity,0.26);compare(hidden.faceOpacity,1);verify(hidden.concealed)
+            compare(findChild(hand,"card-903").faceOpacity,1)
             compare(hand.pointFor(0,hand).rotation,0)
             hand.opponentHand=false;compare(known.faceOpacity,1)
         }
@@ -667,14 +669,14 @@ Item {
                 findChild(flight,"cardFlightTravel").pause()
                 verify(flight.handLanding);verify(flight.flip)
                 flight.progress=0
-                compare(card.faceOpacity,0.32)
+                compare(card.faceOpacity,0.26)
                 flight.progress=0.175
                 compare(flight.pose.center.x,from.center.x);compare(flight.pose.center.y,from.center.y)
                 verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
                 flight.progress=0.35;compare(flight.pose.center.x,from.center.x)
                 flight.progress=0.7;verify(flight.pose.center.y>from.center.y && flight.pose.center.y<to.center.y)
                 flight.progress=1
-                compare(card.faceOpacity,knownSet?0.32:1)
+                compare(card.faceOpacity,knownSet?0.26:1)
                 for(let i=0;i<4;++i)verify(Math.hypot(flight.pose.corners[i].x-to.corners[i].x,flight.pose.corners[i].y-to.corners[i].y)<0.01)
                 verify(!card.concealed)
                 animation.clear()
@@ -689,7 +691,7 @@ Item {
             flight.progress=0;verify(card.concealed)
             flight.progress=0.125;verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
             flight.progress=0.5;verify(!card.concealed);compare(card.faceOpacity,1);compare(flight.faceAngle,0)
-            flight.progress=1;verify(!card.concealed);compare(card.faceOpacity,0.32);compare(flight.pose.rotation,0)
+            flight.progress=1;verify(!card.concealed);compare(card.faceOpacity,0.26);compare(flight.pose.rotation,0)
             animation.clear()
         }
         function test_knownFacedownFlipStartsDimmed() {
@@ -698,7 +700,7 @@ Item {
                 fromCard:{code:89631139,known:true,location:4,faceDown:true},card:{code:89631139,known:true,location:4,faceDown:false,instance:909}})
             const flight=animation.flights[0]
             findChild(flight,"cardFlightTravel").pause()
-            flight.progress=0;compare(flight.presentedCard.faceOpacity,0.32)
+            flight.progress=0;compare(flight.presentedCard.faceOpacity,0.26)
             flight.progress=1;compare(flight.presentedCard.faceOpacity,1)
             animation.clear()
         }
@@ -712,38 +714,53 @@ Item {
             flight.progress=0;compare(flight.presentedCard.faceOpacity,1)
             flight.progress=0.49;compare(flight.presentedCard.faceOpacity,1);verify(flight.faceAngle<0,"右手持牌向左翻转")
             flight.progress=0.5;verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
-            compare(flight.presentedCard.faceOpacity,0.32);verify(!flight.presentedCard.concealed)
-            flight.progress=1;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,0.32)
+            compare(flight.presentedCard.faceOpacity,0.26);verify(!flight.presentedCard.concealed)
+            flight.progress=1;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,0.26)
             compare(flight.finalCard.code,89631139)
             animation.clear()
         }
         function test_setOpacityControls() {
             const slider=item("setOpacitySlider"), value=item("setOpacityValue")
             const known=item("card-53"), unknown=item("card-22")
+            const back=item("setBackSlider"), layer=findChild(known,"setCardBack")
             const hand=createTemporaryObject(handComponent,ui.contentItem,{opponentHand:true,
                 cards:[{instance:998,code:89631139,known:true,location:2}]})
             const animation=createTemporaryObject(animationComponent,ui.contentItem,{locate:()=>({x:200,y:180,width:80,rotation:0})})
             try {
-                compare(value.text,"32%")
-                mouseClick(item("setOpacityPlus"));compare(known.faceOpacity,0.33)
-                mouseClick(item("setOpacityMinus"));compare(known.faceOpacity,0.32)
+                compare(value.text,"26%")
+                compare(item("setBackValue").text,"18%")
+                compare(layer.opacity,0.18)
+                mouseClick(item("setBackPlus"));compare(layer.opacity,0.19)
+                mouseClick(item("setBackMinus"));compare(layer.opacity,0.18)
+                mouseClick(back,back.width*0.4,back.height/2)
+                compare(layer.opacity,back.value/100)
+                compare(known.faceOpacity,0.26)
+                compare(unknown.backOpacity,0)
+                mouseClick(item("setOpacityPlus"));compare(known.faceOpacity,0.27)
+                mouseClick(item("setOpacityMinus"));compare(known.faceOpacity,0.26)
                 mouseClick(slider,slider.width*0.7,slider.height/2)
                 verify(slider.value>65 && slider.value<80)
                 compare(value.text,slider.value+"%")
                 compare(known.faceOpacity,slider.value/100)
                 verify(unknown.concealed);compare(unknown.faceOpacity,1)
-                compare(findChild(hand,"card-998").faceOpacity,0.32)
+                compare(findChild(hand,"card-998").faceOpacity,0.26)
                 animation.play({kind:"move",duration:1000,from:{location:2},to:{location:4},
                     fromCard:{code:89631139,known:true,location:2},
                     card:{code:89631139,known:true,faceDown:true,location:4,instance:99}})
                 const flight=animation.flights[0]
                 findChild(flight,"cardFlightTravel").pause()
+                flight.progress=0.1;compare(flight.presentedCard.backOpacity,0)
                 flight.progress=0.8
                 compare(flight.presentedCard.faceOpacity,known.faceOpacity)
+                compare(flight.presentedCard.backOpacity,known.backOpacity)
+                back.value=0;compare(known.backOpacity,0)
+                back.value=100;compare(known.backOpacity,1)
+                mouseClick(item("setBackReset"));compare(known.backOpacity,0.18)
+                compare(known.faceOpacity,slider.value/100)
                 slider.value=0;compare(known.faceOpacity,0);compare(flight.presentedCard.faceOpacity,0)
                 slider.value=100;compare(known.faceOpacity,1)
-                mouseClick(item("setOpacityReset"));compare(value.text,"32%");compare(known.faceOpacity,0.32)
-            } finally {slider.value=32;animation.clear()}
+                mouseClick(item("setOpacityReset"));compare(value.text,"26%");compare(known.faceOpacity,0.26)
+            } finally {slider.value=26;back.value=18;animation.clear()}
         }
         function test_knownSetFromEverySource_data() {
             const rows=[]
@@ -762,10 +779,10 @@ Item {
                 flight.progress=progress
                 compare(card.cardData.code,89631139)
                 verify(!card.concealed,"盖放飞行全程不能切到卡背")
-                compare(card.faceOpacity,progress<0.5?1:0.32,"翻过侧边后立即使用最终半透明牌面")
+                compare(card.faceOpacity,progress<0.5?1:0.26,"翻过侧边后立即使用最终半透明牌面")
                 if(progress===0.5)verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01,"盖放过程必须有翻转")
             }
-            verify(Math.abs(card.faceOpacity-0.32)<0.001)
+            verify(Math.abs(card.faceOpacity-0.26)<0.001)
             animation.clear()
         }
         function test_existingSetsMoveWithoutTurningAndUnknownStayHidden() {
@@ -776,7 +793,7 @@ Item {
                     card:{code:89631139,known:true,faceDown:true,location:8,instance:99}})
                 const flight=animation.flights[0];findChild(flight,"cardFlightTravel").pause()
                 verify(!flight.flip)
-                for(const progress of [0,0.5,1]){flight.progress=progress;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,0.32);verify(!flight.presentedCard.concealed)}
+                for(const progress of [0,0.5,1]){flight.progress=progress;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,0.26);verify(!flight.presentedCard.concealed)}
                 animation.clear()
             }
             animation.play({kind:"move",duration:1000,from:{player:1,location:2},to:{player:1,location:8},
@@ -888,6 +905,7 @@ Item {
             board.field.scene={opponentGrave:cards}
             const animation=createTemporaryObject(animationComponent,ui.contentItem,{locate:location=>({x:200,y:180,width:80,rotation:0})})
             panel.movingInstances=Qt.binding(()=>animation.movingInstances)
+            panel.targetInstances=Qt.binding(()=>animation.targetInstances)
             board.field.movingInstances=Qt.binding(()=>animation.movingInstances)
             const grid=findChild(panel,"zoneCardsView"),pile=findChild(board.field,"cardPile-1-16")
             tryCompare(grid,"count",3)
@@ -944,7 +962,7 @@ Item {
             verify(hand.stepFor(16)<first.width)
         }
         function test_setCardAndReadOnlyDetails() {
-            compare(item("card-53").contentItem.opacity,0.32)
+            compare(item("card-53").contentItem.opacity,0.26)
             const detail=item("cardEffectText")
             mouseClick(item("card-53"))
             mouseClick(detail,20,20)
@@ -1386,6 +1404,27 @@ Item {
             verify(p.y>=0 && p.y+last.height<=grid.height+1,"最后一行能完整滚入视口 "+[p.y,last.height,grid.height,grid.cellHeight,grid.contentY,grid.contentHeight,grid.bottomMargin])
             mouseClick(last);compare(activated,9200)
         }
+        function test_banishedTargetFloatsAboveBothNeighbors() {
+            const cards=Array.from({length:12},(_,i)=>({instance:300+i,code:89631139,location:32,
+                known:true,chainRelated:i===9?[499]:[]}))
+            const panel=createTemporaryObject(zoneComponent,ui.contentItem,
+                {title:"对方除外",width:264,compact:true,visibleRows:2,cardHeight:66,cards,z:300})
+            panel.height=panel.implicitHeight
+            waitForRendering(panel)
+            const grid=findChild(panel,"zoneCardsView"),target=grid.itemAtIndex(2)
+            const right=grid.itemAtIndex(3),lower=grid.itemAtIndex(8)
+            const mark=findChild(target,"cardRelationOutline"),restingZ=target.z
+            verify(restingZ<lower.z && restingZ<right.z)
+            try {
+                client.hoveredInstance=499
+                verify(target.z>lower.z && target.z>right.z && mark.visible)
+                compare(mark.width,target.width);compare(mark.height,target.height)
+                client.hoveredInstance=0;compare(target.z,restingZ)
+                panel.targetInstances=[309]
+                verify(target.z>lower.z && target.z>right.z && mark.visible)
+                panel.targetInstances=[];compare(target.z,restingZ);verify(!mark.visible)
+            } finally {client.hoveredInstance=0}
+        }
         function test_graveArrivalDoesNotReserveEmptySlot() {
             const panel=createTemporaryObject(zoneComponent,ui.contentItem,{width:264,visibleRows:3,cardHeight:66})
             panel.height=panel.implicitHeight
@@ -1609,13 +1648,13 @@ Item {
         }
         function test_statusValuesAndHiddenCards() {
             const status = createTemporaryObject(statusComponent, ui.contentItem,
-                {cardData: {code: 1, instance: 91, type: 0x800001, attack: 3300, defense: 2000, baseAttack: 3000, baseDefense: 2500, rank: 4, counterText: "魔力指示物：3", changesText: "属性：光 → 暗"}})
+                {cardData: {code: 1, instance: 91, type: 0x800001, attack: 3300, defense: 2000, baseAttack: 3000, baseDefense: 2500, rank: 4, counterText: "魔力指示物：3", changesText: "暗"}})
             compare(findChild(status, "fieldAttack-91").text, "3300")
             compare(findChild(status, "fieldAttack-91").color, Theme.increased)
             compare(findChild(status, "fieldDefense-91").color, Theme.decreased)
             compare(findChild(status, "fieldLevel-91").text, "R4")
             compare(findChild(status, "fieldCounters-91").text, "魔力指示物：3")
-            compare(findChild(status, "fieldChanges-91").text, "属性：光 → 暗")
+            compare(findChild(status, "fieldChanges-91").text, "暗")
             status.cardData = Object.assign({}, status.cardData, {faceDown: true, printedAttack: 3000, printedDefense: 2500})
             verify(findChild(status, "fieldAttack-91").visible)
             compare(findChild(status, "fieldAttack-91").text,"3000")
@@ -2051,7 +2090,7 @@ Item {
             fuzzyCompare(gapX,gap,0.01,"每列间距与展开的手牌相同")
             fuzzyCompare(gapY,gap,0.01,"每行只留卡间距，不留文字行")
             verify(tile(2).parent.clip && tile(2).x>0 && tile(2).y>0,"波纹只在本格内扩散")
-            verify(!tile(0).enabled && tile(0).opacity<0.6 && !tile(0).effectActive && !tile(0).activatable)
+            verify(!tile(0).enabled && tile(0).opacity===1 && tile(0).faceOpacity===1 && !tile(0).effectActive && !tile(0).activatable)
             mouseClick(tile(0));compare(testSession.answerCount,0)
             mouseClick(tile(7));tryCompare(board.control.menu,"opened",true)
             mouseClick(findChild(board.control.menu.contentItem,"cardAction-21"))
@@ -2485,16 +2524,19 @@ Item {
             const target=findChild(item("opponentGravePanel"),"card-"+targetId)
             const sourceMark=findChild(source,"cardRelationOutline")
             const targetMark=findChild(target,"cardRelationOutline")
+            const restingZ=target.z
             mouseMove(target,target.width/3,target.height/3)
             tryCompare(client,"hoveredInstance",targetId)
             verify(sourceMark.visible,"悬停对方墓地时发动源也应高亮")
             verify(targetMark.visible,"被悬停的墓地对象应与发动源同时高亮")
             verify(source.effectActive && !target.effectActive)
-            verify(targetMark.width<target.width,"侧栏标记不能被下一张卡压住")
+            compare(targetMark.width,target.width);compare(targetMark.height,target.height)
+            verify(target.z>client.scene.opponentGrave.length,"侧栏对象整张置顶")
             verify(!findChild(item("opponentGravePanel"),"card-"+client.scene.opponentGrave[1].instance).related,
                    "同名的其他卡没有被取对象")
             mouseMove(item("bottomReserve"),12,120)
             tryVerify(()=>!sourceMark.visible && !targetMark.visible)
+            compare(target.z,restingZ)
             mouseMove(source,source.width/2,source.height/2)
             tryCompare(client,"hoveredInstance",sourceId)
             verify(sourceMark.visible && targetMark.visible)
@@ -2538,7 +2580,7 @@ Item {
             const handCard=findChild(ownHand,"card-"+ownHand.cards[0].instance)
             compare(extraCard.height,handCard.height)
             compare(extraCard.width,handCard.width)
-            verify(!extraCard.enabled && extraCard.opacity<0.6)
+            verify(!extraCard.enabled && extraCard.opacity===1 && extraCard.faceOpacity===1)
             mouseMove(extraCard,extraCard.width/2,extraCard.height/2)
             tryVerify(()=>client.detail.code===89631139)
             mouseClick(ownExtra.header,20,20,Qt.RightButton);tryCompare(ownExtra,"visible",false)

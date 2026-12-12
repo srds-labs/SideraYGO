@@ -830,6 +830,19 @@ private slots:
         delete s;
         QCOMPARE(teardownSignals,0);
     }
+    void knownHandIsNotAlwaysPublic() {
+        DuelState s;s.apply(start());s.apply(draw(1,89631139));
+        const auto hand=[&]{return s.scene()["opponentHand"].toList().first().toMap();};
+        QVERIFY(hand()["known"].toBool());
+        QVERIFY(!hand()["publicHand"].toBool());
+        s.apply(QByteArray::fromHex("070102000c0000000200000001020005"));
+        QVERIFY(hand()["publicHand"].toBool());
+        s.apply(QByteArray::fromHex("070102000c000000020000000102000a"));
+        QVERIFY(!hand()["publicHand"].toBool());
+        s.apply(start());s.apply(draw(1,89631139u | 0x80000000u));
+        QVERIFY(hand()["publicHand"].toBool());
+        QCOMPARE(hand()["code"].toUInt(),89631139u);
+    }
     void handQueryDoesNotMeanSetCard() {
         DuelState s; s.apply(start()); s.apply(draw(0,89631139));
         // core 可以给手牌写入里侧位置；它不是场上的盖放标记。

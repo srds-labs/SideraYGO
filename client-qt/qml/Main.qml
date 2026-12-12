@@ -47,7 +47,8 @@ ApplicationWindow {
         }
     }
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
-    readonly property real setCardOpacity: Math.round(setOpacitySlider.value) / 100
+    readonly property real setCardOpacity: setFace.amount
+    readonly property real setBackOpacity: setBack.amount
     // 沿用侧栏卡图的尺寸，按叠放后的实际宽度收窄两侧，录像控制保留最小宽度。
     readonly property real sideCardHeight: Math.max(32, Math.min(
         Math.max(40, width * 0.034) * 254 / 177,
@@ -62,6 +63,7 @@ ApplicationWindow {
         compact: true
         cardHeight: window.sideCardHeight
         movingInstances: duelAnimations.movingInstances
+        targetInstances: duelAnimations.targetInstances
         interaction: duelInteraction
         onCardActivated: (instance, anchor) => { client.activateCard(instance); duelInteraction.activateCard(instance, anchor) }
     }
@@ -413,26 +415,29 @@ ApplicationWindow {
                     Layout.minimumHeight: window.reserveHeight
                     Layout.maximumHeight: window.reserveHeight
                     color: Theme.input; radius: 8; border.color: Theme.panel
-                    RowLayout {
-                        objectName: "setOpacityControls"
-                        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 16
-                        width: Math.min(460, parent.width - 32)
+                    component OpacityControl: RowLayout {
+                        id: control
+                        required property string caption
+                        required property string prefix
+                        required property int initialPercent
+                        readonly property real amount: Math.round(setOpacitySlider.value) / 100
+                        Layout.fillWidth: true
                         spacing: 10
-                        Label { text: "盖卡不透明度"; color: Theme.secondary }
+                        Label { text: control.caption; color: Theme.secondary }
                         UiButton {
-                            objectName: "setOpacityMinus"
-                            text: "−"; Accessible.name: "降低盖卡不透明度"
+                            objectName: control.prefix + "Minus"
+                            text: "−"; Accessible.name: "降低" + control.caption + "不透明度"
                             Layout.preferredWidth: 30; leftPadding: 0; rightPadding: 0
                             enabled: setOpacitySlider.value > setOpacitySlider.from
                             autoRepeat: true; onClicked: setOpacitySlider.decrease()
                         }
                         Slider {
                             id: setOpacitySlider
-                            objectName: "setOpacitySlider"
-                            Accessible.name: "盖卡不透明度"
+                            objectName: control.prefix + "Slider"
+                            Accessible.name: control.caption
                             Layout.fillWidth: true
                             from: 0; to: 100; stepSize: 1; snapMode: Slider.SnapAlways
-                            value: Theme.defaultSetOpacityPercent
+                            value: control.initialPercent
                             background: Rectangle {
                                 x: setOpacitySlider.leftPadding
                                 y: (setOpacitySlider.height - height) / 2
@@ -452,22 +457,38 @@ ApplicationWindow {
                             }
                         }
                         UiButton {
-                            objectName: "setOpacityPlus"
-                            text: "+"; Accessible.name: "提高盖卡不透明度"
+                            objectName: control.prefix + "Plus"
+                            text: "+"; Accessible.name: "提高" + control.caption + "不透明度"
                             Layout.preferredWidth: 30; leftPadding: 0; rightPadding: 0
                             enabled: setOpacitySlider.value < setOpacitySlider.to
                             autoRepeat: true; onClicked: setOpacitySlider.increase()
                         }
                         Label {
-                            objectName: "setOpacityValue"
+                            objectName: control.prefix + "Value"
                             Layout.preferredWidth: 44; horizontalAlignment: Text.AlignRight
                             text: Math.round(setOpacitySlider.value) + "%"
                             color: Theme.own; font.bold: true; font.pixelSize: 15
                         }
                         UiButton {
-                            objectName: "setOpacityReset"
+                            objectName: control.prefix + "Reset"
                             text: "重置"
-                            onClicked: setOpacitySlider.value = Theme.defaultSetOpacityPercent
+                            onClicked: setOpacitySlider.value = control.initialPercent
+                        }
+                    }
+                    ColumnLayout {
+                        objectName: "setOpacityControls"
+                        anchors.left: parent.left; anchors.top: parent.top; anchors.margins: 16
+                        width: Math.min(460, parent.width - 32)
+                        spacing: 10
+                        OpacityControl {
+                            id: setFace
+                            caption: "盖卡卡面"; prefix: "setOpacity"
+                            initialPercent: Theme.defaultSetOpacityPercent
+                        }
+                        OpacityControl {
+                            id: setBack
+                            caption: "盖卡卡背"; prefix: "setBack"
+                            initialPercent: Theme.defaultSetBackPercent
                         }
                     }
                 }

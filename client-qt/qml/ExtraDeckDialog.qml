@@ -105,11 +105,6 @@ AnimatedDialog {
                                     onHoveredChanged: if (hovered && entry.info.code && entry.info.known !== false)
                                         client.inspectCode(entry.info.code)
                                 }
-                                Rectangle {
-                                    anchors.fill: tile
-                                    color: "#555c63"
-                                    radius: 3
-                                }
                                 CardTile {
                                     id: tile
                                     objectName: "extraDeckCard-" + entry.modelData.sequence
@@ -119,7 +114,8 @@ AnimatedDialog {
                                     height: dialog.tileHeight
                                     enabled: entry.playable
                                     faceOpacity: 1
-                                    opacity: entry.playable ? 1 : 0.44
+                                    backOpacity: 0
+                                    effectActive: false
                                     activatable: entry.playable
                                     compact: true
                                     cardData: entry.info

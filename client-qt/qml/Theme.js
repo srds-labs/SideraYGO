@@ -51,8 +51,10 @@ var fieldOpponentCorner = "#b69797"
 // 动画的色彩强度独立于界面装饰色，浅色卡图上仍需能清楚辨认。
 var available = "#fff096"
 var active = "#a5f5ff"
-var relation = "#ff82c4"
-var defaultSetOpacityPercent = 32
+var relation = "#ffb38a"
+var knownHandOpacity = 0.26
+var defaultSetOpacityPercent = 26
+var defaultSetBackPercent = 18
 var selected = "#adffe2"
 var operable = "#dbd39a"
 var outlineShadow = "#c01b2930"

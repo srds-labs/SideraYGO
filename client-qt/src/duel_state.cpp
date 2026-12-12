@@ -65,6 +65,8 @@ QVariantMap DuelState::present(const DuelCard& c, int location) const {
     v.insert("empty", !c.id); v.insert("known", c.code != 0 || !c.id);
     v.insert("location", location);
     v.insert("viewLocked",location==16 && cannotCheckGrave);
+    // 确认过身份的手牌未必持续公开，手牌也不使用场上的盖放标记。
+    if(location==2) v.insert("publicHand",bool(c.code && (c.position & 5)));
     v.insert("faceDown", location == 1 ? deckReversed == c.reversed : location != 2 && location != 128 && bool(c.position & 0xA));
     v.insert("defensePosition", location == 4 && bool(c.position & 0xC));
     v.insert("overlayCount", c.overlays.size());
@@ -288,8 +290,10 @@ void DuelState::parse(Reader& r) {
     case 90: {
         int p=r.u8(), count=r.u8();
         for(int i=0;i<count;++i) {
-            auto code=r.u32() & 0x7fffffff;
-            auto c=remove(p,1,int(zone(p,1).size())-1,0); c.code=code; c.position=1;
+            const auto raw=r.u32();
+            auto c=remove(p,1,int(zone(p,1).size())-1,0);
+            c.code=raw & 0x7fffffff;
+            c.position=(raw & 0x80000000) ? 0x5 : 0xa;
             zone(p,2).append(c);
         }
         break;
@@ -360,6 +364,7 @@ void DuelState::parse(Reader& r) {
                 c=*std::find_if(previous.cbegin(),previous.cend(),[&](const DuelCard& old){return old.code==code && (msg==33 || !(old.position&5));});
             } else c=create();
             c.code=code;c.values.clear();c.knownSet=false;
+            if(msg==33) c.position=0xa; // 洗手后由后续位置查询重新确认公开状态。
         }
         if(read!=count) throw Error("洗额外卡组数量与里侧卡片不一致");
         break;
