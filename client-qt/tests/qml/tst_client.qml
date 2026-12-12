@@ -22,7 +22,7 @@ Item {
         id: relationTileComponent
         App.CardTile {
             width: 120; height: 172; z: 300
-            cardData: ({instance: 900, targetRelated: [901]})
+            cardData: ({instance: 900, targetSources: [901]})
             contentItem: Rectangle { color: "#162c39" }
         }
     }
@@ -1018,7 +1018,7 @@ Item {
             const card=createTemporaryObject(relationTileComponent,ui.contentItem)
             const mark=findChild(card,"cardRelationOutline")
             try {
-                client.hoveredInstance=901
+                client.hoveredInstance=900
                 mark.scale=0.90
                 tryVerify(()=>mark.item && mark.item.available)
                 waitForRendering(card)
@@ -1038,7 +1038,7 @@ Item {
         function test_relationKeepsCardEdge() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const card=Object.assign({},client.cardInfo(89631139),{instance:990,known:true,location:4,
-                type:1,defensePosition:true,chainRelated:[991]})
+                type:1,defensePosition:true,targetSources:[991]})
             board.field.scene={ownMonsters:[card]}
             const tile=findChild(board.field,"card-990"),mark=findChild(tile,"cardRelationOutline")
             const inset=mark.item.inset
@@ -1061,7 +1061,7 @@ Item {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const animation=createTemporaryObject(animationComponent,board,{locate:()=>Geometry.rectangle(200,80,90,130,0)})
             board.field.fieldHints=Qt.binding(()=>animation.fieldHints)
-            const card={instance:990,code:89631139,known:true,location:data.location,chainRelated:[991]}
+            const card={instance:990,code:89631139,known:true,location:data.location,targetSources:[991]}
             const pos={player:0,location:data.location,sequence:0,position:1}
             board.field.scene=data.location===4?{ownMonsters:[card]}:{ownGrave:[card]}
             const hand=createTemporaryObject(handComponent,board,{cards:[card]})
@@ -1089,7 +1089,7 @@ Item {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const animation=createTemporaryObject(animationComponent,board,{locate:()=>Geometry.rectangle(200,80,90,130,0)})
             board.field.fieldHints=Qt.binding(()=>animation.fieldHints)
-            const cards=[990,991].map(id=>({instance:id,known:true,code:89631139,location:4,chainRelated:[992]}))
+            const cards=[990,991].map(id=>({instance:id,known:true,code:89631139,location:4,targetSources:[992]}))
             board.field.scene={ownMonsters:cards}
             cards.forEach((card,i)=>{
                 const pos={player:0,location:4,sequence:i,position:1}
@@ -1209,7 +1209,7 @@ Item {
         }
         function test_negationVeilAlwaysFallsDown() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
-            const card={instance:990,code:89631139,known:true,status:1,type:1,location:4,chainRelated:[999]}
+            const card={instance:990,code:89631139,known:true,status:1,type:1,location:4,targetSources:[999]}
             for (const opponent of [false,true]) for (const defensePosition of [false,true]) {
                 const cards=[Object.assign({},card,{defensePosition})]
                 board.field.scene=opponent ? {opponentMonsters:cards} : {ownMonsters:cards}
@@ -1247,7 +1247,7 @@ Item {
         function test_disabledZoneAndHoverRelations() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const scene=Object.assign({},client.scene)
-            scene.ownMonsters=[{code:89631139,instance:990,known:true,zoneDisabled:true,equipRelated:[991],overlayCount:1,
+            scene.ownMonsters=[{code:89631139,instance:990,known:true,zoneDisabled:true,targetSources:[991],overlayCount:1,
                 overlayCards:[{code:10045474,instance:993,known:true,location:128}]},
                 {code:46986414,instance:991,known:true}, {empty:true},{empty:true},{empty:true}]
             board.field.scene=scene
@@ -1256,6 +1256,8 @@ Item {
             const tile=findChild(board.field,"card-990")
             verify(findChild(tile,"cardRelationOutline").visible)
             client.hoveredInstance=991
+            verify(!tile.relationFocused)
+            client.hoveredInstance=990
             verify(tile.relationFocused)
             client.hoveredInstance=0
             verify(findChild(tile,"cardRelationOutline").visible && !tile.relationFocused)
@@ -1729,7 +1731,7 @@ Item {
         }
         function test_banishedTargetFloatsAboveBothNeighbors() {
             const cards=Array.from({length:12},(_,i)=>({instance:300+i,code:89631139,location:32,
-                known:true,chainRelated:i===9?[499]:[]}))
+                known:true,targetSources:i===9?[499]:[]}))
             const panel=createTemporaryObject(zoneComponent,ui.contentItem,
                 {title:"对方除外",width:264,compact:true,visibleRows:2,cardHeight:66,cards,z:300})
             panel.height=panel.implicitHeight
@@ -1740,6 +1742,8 @@ Item {
             verify(restingZ>lower.z && restingZ>right.z && mark.visible)
             try {
                 client.hoveredInstance=499
+                compare(target.z,restingZ)
+                client.hoveredInstance=target.cardData.instance
                 verify(target.z>restingZ && mark.visible)
                 compare(mark.width,target.width);compare(mark.height,target.height)
                 client.hoveredInstance=0;compare(target.z,restingZ)
@@ -2899,8 +2903,9 @@ Item {
             const otherSource=findChild(item("duelField"),"card-"+client.scene.ownMonsters[1].instance)
             const otherTarget=findChild(item("duelField"),"card-"+client.scene.opponentMonsters[2].instance)
             const otherA=findChild(otherSource,"cardRelationOutline"),otherB=findChild(otherTarget,"cardRelationOutline")
-            const marks=[sourceMark,targetMark,otherA,otherB]
-            verify(marks.every(m=>m.visible && m.scale===1),"无人悬停时两组关系都有静态框")
+            const targetsOnly=()=>!sourceMark.visible && !otherA.visible && targetMark.visible && otherB.visible
+                && targetMark.scale===1 && otherB.scale===1
+            verify(targetsOnly(),"无人悬停时只有两个目标有静态框")
             const restingZ=target.z
             mouseMove(target,target.width/3,target.height/3)
             tryCompare(client,"hoveredInstance",targetId)
@@ -2912,23 +2917,25 @@ Item {
             const firstScale=sourceMark.scale
             tryVerify(()=>Math.abs(sourceMark.scale-firstScale)>0.02)
             compare(sourceMark.scale,targetMark.scale)
-            verify(otherA.scale===1 && otherB.scale===1 && !otherSource.relationFocused && !otherTarget.relationFocused)
+            verify(!otherA.visible && otherB.visible && otherB.scale===1 && !otherSource.relationFocused && !otherTarget.relationFocused)
             compare(targetMark.width,target.width);compare(targetMark.height,target.height)
             verify(target.z>client.scene.opponentGrave.length,"侧栏对象整张置顶")
             verify(!findChild(item("opponentGravePanel"),"card-"+client.scene.opponentGrave[1].instance).related,
                    "同名的其他卡没有被取对象")
-            mouseMove(otherSource,otherSource.width/2,otherSource.height/2)
-            tryVerify(()=>otherA.scale<0.95)
+            mouseMove(otherTarget,otherTarget.width/2,otherTarget.height/2)
+            tryVerify(()=>otherA.visible && otherA.scale<0.95)
             compare(otherA.scale,otherB.scale)
-            verify(sourceMark.scale===1 && targetMark.scale===1 && sourceMark.visible && targetMark.visible)
+            verify(!sourceMark.visible && targetMark.visible && targetMark.scale===1)
             mouseMove(item("bottomReserve"),12,120)
-            tryVerify(()=>marks.every(m=>m.visible && m.scale===1))
+            tryVerify(targetsOnly)
             compare(ui.relationPulse,0)
             compare(target.z,restingZ)
             mouseMove(source,source.width/2,source.height/2)
             tryCompare(client,"hoveredInstance",sourceId)
-            tryVerify(()=>sourceMark.scale<0.95)
-            compare(sourceMark.scale,targetMark.scale)
+            verify(targetsOnly(),"只悬停发动卡时不显示来源框，也不带动目标")
+            compare(ui.relationFocus,0)
+            mouseMove(target,target.width/3,target.height/3)
+            tryVerify(()=>sourceMark.visible && sourceMark.scale<0.95)
             testDriver.finishChainActivity()
             tryVerify(()=>!client.scene.ownSpells[1].chainRelated.length)
             verify(!findChild(item("duelField"),"card-"+sourceId).related)

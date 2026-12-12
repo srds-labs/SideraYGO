@@ -74,23 +74,29 @@ QVariantMap DuelState::present(const DuelCard& c, int location) const {
     v.insert("effectActive", c.id != 0 && c.id == activeEffect_ && c.code != 0);
     v.insert("effectResolving", c.id != 0 && c.id == activeEffect_ && resolvingEffect_);
     v.insert("equipped",equipTargets_.contains(c.id));
-    QVariantList equips,targets,chains;
+    QVariantList equips,targets,chains,targetSources;
+    // 同一张来源卡可能同时出现在装备、持续对象和连锁关系里。
+    auto addSource=[&](QVariantList& related,int source) {
+        related.append(source);
+        if(!targetSources.contains(source)) targetSources.append(source);
+    };
     if(c.id) {
         for(auto it=equipTargets_.cbegin();it!=equipTargets_.cend();++it) {
             if(it.key()==c.id && it.value()) equips.append(it.value());
-            if(it.value()==c.id) equips.append(it.key());
+            if(it.value()==c.id) addSource(equips,it.key());
         }
         for(auto it=cardTargets_.cbegin();it!=cardTargets_.cend();++it) {
             if(it.key()==c.id) for(int target:it.value()) targets.append(target);
-            if(it.value().contains(c.id)) targets.append(it.key());
+            if(it.value().contains(c.id)) addSource(targets,it.key());
         }
         for(auto it=chainTargets_.cbegin();it!=chainTargets_.cend();++it) {
             const int source=chainLinks_.value(it.key()).value("instance").toInt();
             if(source==c.id) for(int target:it.value()) chains.append(target);
-            if(it.value().contains(c.id) && source) chains.append(source);
+            if(it.value().contains(c.id) && source) addSource(chains,source);
         }
     }
     v.insert("equipRelated",equips);v.insert("targetRelated",targets);v.insert("chainRelated",chains);
+    v.insert("targetSources",targetSources);
     return v;
 }
 QVariantMap DuelState::scene() const {

@@ -48,13 +48,9 @@ ApplicationWindow {
     }
     readonly property real reserveHeight: 184 + Math.min(24, Math.max(0, (height - 760) * 0.04))
     readonly property var chainLinks: session.active ? session.info.chainLinks || [] : []
-    // 场地与侧栏共享同一拍。换一张关联卡时重新起拍，普通悬停不运行动画。
-    readonly property int relationFocus: {
-        if (!client.hoveredInstance) return 0
-        const card = client.hoveredCard
-        return card.equipRelated?.length || card.targetRelated?.length || card.chainRelated?.length
-            ? client.hoveredInstance : 0
-    }
+    // 只从当前目标反查来源，场地与侧栏共用同一拍。
+    readonly property var hoveredTargetSources: client.hoveredInstance ? (client.hoveredCard.targetSources ?? []) : []
+    readonly property int relationFocus: hoveredTargetSources.length ? client.hoveredInstance : 0
     property real relationPulse: 0
     onRelationFocusChanged: {
         pairAnimation.stop()

@@ -22,14 +22,15 @@ AbstractButton {
         : knownBackAmount * Theme.setBackOpacity
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
-    // 关系存在时常显。只有悬停卡和它的直接关联卡同步收放。
     property var fieldHint: null
     property var targetHint: fieldHint?.motion === "target" ? fieldHint : null
     readonly property bool showingTarget: targetHint?.departed === true
-    readonly property var relationIds: [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated]
-    readonly property bool related: enabled && !!cardData.instance && relationIds.some(ids => ids?.length)
-    readonly property bool relationFocused: related && client.hoveredInstance > 0
-        && (cardData.instance === client.hoveredInstance || relationIds.some(ids => ids?.includes(client.hoveredInstance)))
+    // 目标常显，来源只在悬停其目标时显示。兼任来源和目标的卡不向下传递高亮。
+    readonly property bool isRelationTarget: enabled && !!cardData.instance && !!cardData.targetSources?.length
+    readonly property bool relationFocused: enabled && !!cardData.instance && client.hoveredInstance > 0
+        && (cardData.instance === client.hoveredInstance ? isRelationTarget
+            : !!Window.window?.hoveredTargetSources?.includes(cardData.instance))
+    readonly property bool related: isRelationTarget || relationFocused
     readonly property bool effectQuestion: !!cardData.instance && client.session.request.highlightInstance === cardData.instance
     property bool effectActive: fieldHint?.motion === "highlight" || (cardData.effectActive === true && client.session.active)
     property color edgeColor: "#354254"

@@ -462,8 +462,15 @@ private slots:
         s.apply(QByteArray::fromHex("5d0008000001040100"));
         QVERIFY(s.card(source)["equipRelated"].toList().contains(target));
         QVERIFY(s.card(target)["equipRelated"].toList().contains(source));
+        QVERIFY(s.card(source)["targetSources"].toList().isEmpty());
+        QCOMPARE(s.card(target)["targetSources"].toList(),QVariantList{source});
         s.apply(QByteArray::fromHex("600008000001040100"));
         QVERIFY(s.card(target)["targetRelated"].toList().contains(source));
+        QCOMPARE(s.card(target)["targetSources"].toList(),QVariantList{source});
+        s.apply(QByteArray::fromHex("600104010000080000"));
+        QCOMPARE(s.card(source)["targetSources"].toList(),QVariantList{target});
+        s.apply(QByteArray::fromHex("610104010000080000"));
+        QVERIFY(s.card(source)["targetSources"].toList().isEmpty());
         s.apply(QByteArray::fromHex("610008000001040100"));
         QVERIFY(s.card(target)["targetRelated"].toList().isEmpty());
         QByteArray chain(1,char(70));wire::u32(chain,100);chain+=QByteArray::fromHex("00080000000800");wire::u32(chain,0);wire::u8(chain,1);s.apply(chain);
@@ -473,7 +480,9 @@ private slots:
         s.apply(move(0,8,0,0,16,0,1,100));
         QVERIFY(s.card(target)["equipRelated"].toList().isEmpty());
         QVERIFY(s.card(target)["chainRelated"].toList().contains(source));
+        QCOMPARE(s.card(target)["targetSources"].toList(),QVariantList{source});
         s.apply(QByteArray::fromHex("4a"));QVERIFY(s.card(target)["chainRelated"].toList().isEmpty());
+        QVERIFY(s.card(target)["targetSources"].toList().isEmpty());
     }
     void legacyStateMessagesContinueAndPreserveIdentity() {
         DuelState s;s.apply(start());
