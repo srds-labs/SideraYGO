@@ -61,10 +61,10 @@ bool DuelSession::loadReplay(const QByteArray& cache) {
         replaySteps_=std::move(steps);names_[0]=names[0].toString();names_[1]=names[1].toString();
         active_=true;joined_=inDuel_=host_=ready_=siding_=false;seat_=7;roomMode_=0;gameNumber_=1;
         matchWins_[0]=matchWins_[1]=matchDraws_=0;timeLimit_=0;timePlayer_=-1;timeLeft_[0]=timeLeft_[1]=0;clockTimer_.stop();
-        replayMode_=true;replayPlaying_=false;replayPerspective_=0;replayPosition_=0;state_={};state_.cardType=cardType;
+        replayMode_=true;replayPlaying_=replayLength()>1;replayPerspective_=0;replayPosition_=0;state_={};state_.cardType=cardType;
         pendingOverlayMoves_.clear();presentationTimer_.stop();pendingPresentation_.clear();clearRequest();
         error_.clear();messages_.clear();chatMessages_.clear();chatEntries_.clear();waiting_=false;status_=QStringLiteral("录像回放");eventText_.clear();
-        emit replayReset();stepReplay();emit changed();return true;
+        emit replayReset();stepReplay();return true;
     } catch(const std::exception& e){error_=QString::fromUtf8(e.what());emit changed();return false;}
 }
 void DuelSession::setReplaySpeed(double speed) {
@@ -78,16 +78,19 @@ void DuelSession::playReplay(bool playing) {
     if(replayPlaying_)replayTimer_.start(1);else replayTimer_.stop();
     emit changed();
 }
+void DuelSession::setAnimationBusy(bool busy) {
+    animationBusy_=busy;
+    // 步间计时已到时由动画结束通知续播，避免高速播放每步额外轮询一帧。
+    if(!busy && replayPlaying_ && !replayTimer_.isActive())replayTimer_.start(0);
+}
 void DuelSession::stepReplay() {
     if(!replayMode_)return;
     replayTimer_.stop();
     // QML 动画以渲染帧推进；计时器到期不代表最后一帧已经呈现。
-    if(presentationEnabled_ && animationBusy_) {
-        if(replayPlaying_)replayTimer_.start(16);
-        return;
-    }
+    if(presentationEnabled_ && animationBusy_)return;
     if(replayPosition_>=replayLength()){playReplay(false);return;}
-    int duration=qMax(1,int(160/replaySpeed_));
+    const auto scaled=[speed=replaySpeed_](int ms){return qRound(ms/speed);};
+    int duration=scaled(160);
     try {
         const auto& step=replaySteps_[replayPosition_++];
         const auto before=state_;
@@ -97,15 +100,12 @@ void DuelSession::stepReplay() {
         const auto& message=step.first();const int kind=quint8(message[0]);
         updateEvent(message);playMessageSound(message);emit stateChanged();
         if(kind!=6)for(const auto& value:visualEvents(message,before)) {
-                auto event=value.toMap();const auto animation=event["kind"].toString();
-                const int original=event["duration"].toInt();
-                // 倍速优先压缩停顿，动作仍需足够的渲染帧，避免变成一两帧闪现。
-                const int minimum=animation=="banner"?500:animation=="showCard"?250:
-                    animation=="life"?383:animation=="lifeSet"?167:animation=="reveal"?200:
-                    animation.startsWith("shuffle") || animation=="target" || animation=="highlight"?160:100;
-                event["duration"]=original>0?qMax(qMin(original,minimum),int(original/replaySpeed_)):0;
-                if(event.contains("delay"))event["delay"]=int(event["delay"].toInt()/replaySpeed_);
-                duration=qMax(duration,event["duration"].toInt()+event.value("delay").toInt());emit animationRequested(event);
+            auto event=value.toMap();
+            event["playbackRate"]=replaySpeed_;
+            event["duration"]=scaled(event.value("duration").toInt());
+            if(event.contains("delay"))event["delay"]=scaled(event.value("delay").toInt());
+            duration=qMax(duration,event["duration"].toInt()+event.value("delay").toInt());
+            emit animationRequested(event);
         }
         emit changed();
         if(replayPlaying_)replayTimer_.start(duration);
@@ -113,7 +113,7 @@ void DuelSession::stepReplay() {
 }
 void DuelSession::seekReplay(int position) {
     if(!replayMode_)return;
-    playReplay(false);position=qBound(1,position,replayLength());
+    replayTimer_.stop();replayPlaying_=false;position=qBound(1,position,replayLength());
     state_={};state_.cardType=cardType;pendingOverlayMoves_.clear();eventText_.clear();emit replayReset();
     for(int i=0;i<position;++i)for(const auto& message:replaySteps_[i])state_.apply(message);
     state_.perspectivePlayer=replayPerspective_;replayPosition_=position;
@@ -121,6 +121,10 @@ void DuelSession::seekReplay(int position) {
 }
 void DuelSession::swapReplayView() {
     if(!replayMode_)return;
-    replayPerspective_^=1;seekReplay(replayPosition_);
+    // 视角只影响显示，清掉旧坐标的动画，保留当前步及下一步的播放计时。
+    pendingOverlayMoves_.clear();eventText_.clear();emit replayReset();
+    replayPerspective_^=1;
+    state_.perspectivePlayer=replayPerspective_;
+    emit stateChanged();emit changed();
 }
 }

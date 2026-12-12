@@ -978,6 +978,59 @@ Item {
             return [{tag:"target-middle",kind:"target",index:1},{tag:"target-top",kind:"target",index:2},
                 {tag:"highlight",kind:"highlight",index:1}]
         }
+        function test_zzzReplaySwap(){
+            const session=client.session
+            try {
+                verify(testDriver.startFastReplayFixture(false,40))
+                compare(item("replaySpeed").currentText,"4×")
+                const banner=item("duelBanner")
+                compare(banner.duration,125)
+                compare(banner.enterTime,25)
+                tryVerify(()=>session.replayPosition>1)
+                const swap=item("replaySwap"),before=session.replayPosition
+                mouseClick(swap)
+                compare(session.info.ownName,"second")
+                verify(session.replayPlaying,"切换视角后继续播放")
+                tryVerify(()=>session.replayPosition>before)
+                mouseClick(item("replayPlay"))
+                mouseClick(swap)
+                compare(session.info.ownName,"first")
+                verify(!session.replayPlaying)
+                const speed=item("replaySpeed")
+                speed.decrementCurrentIndex()
+                compare(session.replaySpeed,2)
+                session.replaySpeed=0.5
+                compare(speed.currentText,"0.5×")
+            } finally {session.leave()}
+        }
+        function test_zzzReplayScrub(){
+            const session=client.session
+            let resets=0
+            const observe=()=>++resets
+            try {
+                verify(testDriver.startFastReplayFixture(false,40))
+                const slider=item("replaySlider")
+                waitForRendering(ui.contentItem)
+                session.replayReset.connect(observe)
+                const y=slider.height/2
+                mousePress(slider,slider.width*0.1,y)
+                for(let i=2;i<=18;++i)mouseMove(slider,slider.width*i/20,y,1)
+                const held=resets,preview=slider.value
+                mouseRelease(slider,slider.width/2,y)
+                verify(preview>30)
+                compare(held,0,"快速拖动中跳过中间场面重建")
+                compare(resets,1)
+                compare(session.replayPosition,21)
+                verify(!session.replayPlaying)
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/replay-slider.png")
+                mouseClick(slider,slider.width*0.25,y)
+                verify(session.replayPosition>1 && session.replayPosition<21)
+                compare(resets,2)
+                compare(session.replayPosition,Math.round(slider.value))
+                mouseClick(item("replayNext"))
+                tryCompare(slider,"value",session.replayPosition)
+            } finally {session.replayReset.disconnect(observe);session.leave()}
+        }
         function test_zzzFastReplayWaitsForVisibleAnimation(){
             const animation=item("duelAnimations"),session=client.session
             let overlaps=0
@@ -985,6 +1038,7 @@ Item {
             session.stateChanged.connect(observe)
             try {
                 verify(testDriver.startFastReplayFixture())
+                verify(session.replayPlaying,"录像载入后自动播放")
                 tryCompare(session,"replayPlaying",false,5000)
                 compare(session.replayPosition,4)
                 compare(overlaps,0,"录像不能在上一段实际动画结束前替换场面")

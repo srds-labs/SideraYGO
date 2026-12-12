@@ -23,7 +23,7 @@ signals:
 public slots:
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     void enablePracticeAnimations() {controller_.duelSession().setPresentationEnabled(true);}
-    bool startFastReplayFixture(bool targetMonster = false) {
+    bool startFastReplayFixture(bool targetMonster = false, int draws = 3) {
         using namespace sidera;
         auto& session=controller_.duelSession();session.leave();session.setPresentationEnabled(true);session.setReplaySpeed(4);
         QByteArray start=QByteArray::fromHex("040005");wire::u32(start,8000);wire::u32(start,8000);
@@ -31,7 +31,8 @@ public slots:
         QByteArray draw=QByteArray::fromHex("5a0001");wire::u32(draw,89631139);
         const QByteArray metadata="{\"players\":[\"first\",\"second\"]}";
         QByteArray cache="YGEC1\n";wire::u32(cache,metadata.size());cache+=metadata;
-        QList<QByteArray> frames{start,draw,draw,draw};
+        QList<QByteArray> frames{start};
+        for(int i=0;i<draws;++i)frames.append(draw);
         if (targetMonster) {
             // 表侧怪兽入场后被无效，连续两次成为对象，中间只刷新攻击力。
             QByteArray move(1,char(50));wire::u32(move,89631139);
@@ -42,7 +43,7 @@ public slots:
             frames={start,move,disabled,target,attack,target};
         }
         for(const auto& frame:frames){wire::u32(cache,frame.size());cache+=frame;}
-        if(!session.loadReplay(cache))return false;session.playReplay(true);return true;
+        return session.loadReplay(cache);
     }
     void dragCard(QQuickItem* from, QQuickItem* to) {
         auto window=from->window();

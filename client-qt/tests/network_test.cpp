@@ -29,26 +29,52 @@ QByteArray replayCache(const QList<QByteArray>& frames) {
 class NetworkTest:public QObject {
     Q_OBJECT
 private slots:
-    void fastReplayKeepsMotionVisibleWithoutIdleGaps() {
+    void replayPerspectiveFollowsCurrentPlayer() {
+        QByteArray hint=QByteArray::fromHex("a50006");wire::u32(hint,38723936);
+        QByteArray chain(1,char(70));wire::u32(chain,100);chain+=QByteArray::fromHex("00080000000800");wire::u32(chain,0);wire::u8(chain,1);
+        DuelSession s;
+        QVERIFY(s.loadReplay(replayCache({start(),move(0,0,0,0,8,0,1,100),hint,chain})));
+        s.seekReplay(4);
+        const auto chainSide=[&]{return s.info()["chainLinks"].toList().first().toMap()["player"].toInt();};
+        QCOMPARE(chainSide(),0);QVERIFY(s.info()["cannotCheckGrave"].toBool());
+        s.swapReplayView();
+        QCOMPARE(chainSide(),1);QVERIFY(!s.info()["cannotCheckGrave"].toBool());
+        s.seekReplay(3);s.stepReplay();
+        QCOMPARE(chainSide(),1);QVERIFY(!s.info()["cannotCheckGrave"].toBool());
+        s.swapReplayView();
+        QCOMPARE(chainSide(),0);QVERIFY(s.info()["cannotCheckGrave"].toBool());
+    }
+    void singleStepReplayStaysAtEnd() {
+        DuelSession s;QVERIFY(s.loadReplay(replayCache({start()})));
+        QCOMPARE(s.replayPosition(),1);QVERIFY(!s.replayPlaying());
+        s.swapReplayView();QVERIFY(!s.replayPlaying());
+    }
+    void fastReplayScalesDrawsAndIdleGaps() {
         DuelSession s;s.setReplaySpeed(4);
         QVERIFY(s.loadReplay(replayCache({start(),draw(0,89631139),draw(0,89631139),draw(0,89631139)})));
         QList<int> durations;QList<qint64> times;QElapsedTimer clock;clock.start();
         connect(&s,&DuelSession::animationRequested,this,[&](const QVariantMap& event){
             if(event["kind"]=="move" && event["from"].toMap()["location"].toInt()==1){durations.append(event["duration"].toInt());times.append(clock.elapsed());}
         });
-        s.playReplay(true);QTRY_COMPARE(durations.size(),3);
-        QVERIFY2(durations[0]>=100,"4 倍速抽牌不能只剩 30 ms 的一两帧闪现");
+        QVERIFY(s.replayPlaying());QTRY_COMPARE(durations.size(),3);
+        QCOMPARE(durations,QList<int>({30,30,30}));
         for(int i=1;i<times.size();++i){QVERIFY(times[i]-times[i-1]>=durations[i-1]-5);QVERIFY2(times[i]-times[i-1]<=durations[i-1]+45,"短动画结束后不能仍按固定 160 ms 留空等待");}
     }
-    void replaySpeedPreservesReadablePresentations() {
+    void replaySpeedScalesAllPresentations() {
         QByteArray hint=QByteArray::fromHex("020a00");wire::u32(hint,89631139);
+        QByteArray draws=QByteArray::fromHex("5a0002");wire::u32(draws,89631139);wire::u32(draws,89631139);
         for(double speed:{0.5,1.0,2.0,4.0}) {
             DuelSession s;s.setReplaySpeed(speed);
-            QVERIFY(s.loadReplay(replayCache({start(),hint,QByteArray::fromHex("290400")})));
             QSignalSpy animations(&s,&DuelSession::animationRequested);
-            s.stepReplay();QCOMPARE(animations.size(),1);
-            QCOMPARE(animations.last()[0].toMap()["duration"].toInt(),qMax(250,int(500/speed)));
-            s.stepReplay();QCOMPARE(animations.last()[0].toMap()["duration"].toInt(),qMax(500,int(500/speed)));
+            QVERIFY(s.loadReplay(replayCache({start(),hint,QByteArray::fromHex("290400"),draws,
+                QByteArray::fromHex("5b00b0040000"),QByteArray::fromHex("5e00401f0000")})));
+            s.playReplay(false);
+            while(s.replayPosition()<s.replayLength())s.stepReplay();
+            const QList<int> normal{500,500,500,120,120,383,167};
+            QCOMPARE(animations.size(),normal.size());
+            for(int i=0;i<normal.size();++i)
+                QCOMPARE(animations[i][0].toMap()["duration"].toInt(),qRound(normal[i]/speed));
+            QCOMPARE(animations[4][0].toMap()["delay"].toInt(),qRound(41/speed));
         }
     }
     void defaultAnimationsFollowLegacyQuickTiming() {

@@ -64,7 +64,7 @@ QVariantMap DuelState::present(const DuelCard& c, int location) const {
     v.insert("instance", c.id); v.insert("code", c.code);
     v.insert("empty", !c.id); v.insert("known", c.code != 0 || !c.id);
     v.insert("location", location);
-    v.insert("viewLocked",location==16 && cannotCheckGrave);
+    v.insert("viewLocked",location==16 && cannotCheckGrave_[perspectivePlayer]);
     // 确认过身份的手牌未必持续公开，手牌也不使用场上的盖放标记。
     if(location==2) v.insert("publicHand",bool(c.code && (c.position & 5)));
     v.insert("faceDown", location == 1 ? deckReversed == c.reversed : location != 2 && location != 128 && bool(c.position & 0xA));
@@ -139,11 +139,16 @@ QVariantMap DuelState::info() const {
         {8,QStringLiteral("战斗开始")},{16,QStringLiteral("战斗阶段")},{32,QStringLiteral("伤害步骤")},{64,QStringLiteral("伤害计算")},
         {128,QStringLiteral("战斗结束")},{256,QStringLiteral("主要阶段 2")},{512,QStringLiteral("结束阶段")}};
     // MSG_CHAINING 已公开发动卡，底栏与中央发动动画同时显示，确认时沿用同一环。
-    QVariantList links;for(const auto& link:chainLinks_) links.append(link);
+    // 内部按实际玩家记录，切换录像视角时再换算连锁归属。
+    QVariantList links;
+    for(auto link:chainLinks_) {
+        if(perspectivePlayer)link["player"]=link.value("player").toInt()^perspectivePlayer;
+        links.append(link);
+    }
     return {{"started",started},{"ownLP",lp[perspectivePlayer]},{"opponentLP",lp[perspectivePlayer^1]},
             {"turn",turn},{"turnPlayer",turnPlayer ^ perspectivePlayer},{"firstPlayer",perspectivePlayer},{"phase",phase},{"phaseName",phases.value(phase)},{"chains",chainCount},
             {"finished",winner>=0},{"winner",winner>=0 && winner<2?winner ^ perspectivePlayer:winner},{"winReason",winReason},
-            {"deckReversed",deckReversed},{"disabledField",disabledField},{"chainLinks",links},{"rule",rule},{"cannotCheckGrave",cannotCheckGrave}};
+            {"deckReversed",deckReversed},{"disabledField",disabledField},{"chainLinks",links},{"rule",rule},{"cannotCheckGrave",cannotCheckGrave_[perspectivePlayer]}};
 }
 QVariantMap DuelState::locationOf(int id) const {
     if(!id) return {};
@@ -399,7 +404,7 @@ void DuelState::parse(Reader& r) {
         if(activeEffect_ && code) at(p,l,s,sub).code=code & 0x7fffffff;
         chainCards_[link]=activeEffect_;chainCount=qMax(chainCount,link);
         chainLinks_[link]={{"number",link},{"instance",activeEffect_},{"code",code & 0x7fffffff},{"description",desc},
-            {"player",cp^perspectivePlayer},{"location",cl},{"sequence",cs},{"position",1},{"confirmed",false},{"solved",false}};
+            {"player",cp},{"location",cl},{"sequence",cs},{"position",1},{"confirmed",false},{"solved",false}};
         break;
     }
     case 71: {const int link=r.u8();if(chainLinks_.contains(link)) chainLinks_[link]["confirmed"]=true;break;}
@@ -434,7 +439,7 @@ void DuelState::parse(Reader& r) {
     }
     case 162: {
         zones_.clear(); started=true; rule=r.u8(); chainCount=0;chainCards_.clear();activeEffect_=0;resolvingEffect_=false;
-        chainLinks_.clear();chainTargets_.clear();cardTargets_.clear();equipTargets_.clear();deckReversed=false;disabledField=0;cannotCheckGrave=false;
+        chainLinks_.clear();chainTargets_.clear();cardTargets_.clear();equipTargets_.clear();deckReversed=false;disabledField=0;cannotCheckGrave_[0]=cannotCheckGrave_[1]=false;
         for(int p=0;p<2;++p) {
             lp[p]=r.i32();
             for(int l:{4,8}) for(int s=0;s<(l==4?7:8);++s) {
@@ -453,7 +458,7 @@ void DuelState::parse(Reader& r) {
             const auto code=r.u32();const int p=r.u8(),l=r.u8(),s=r.u8(),sub=r.u8();
             const int cp=r.u8(),cl=r.u8(),cs=r.u8();const auto desc=r.u32();
             chainCards_[i]=instanceAt(p,l,s,sub);
-            chainLinks_[i]={{"number",i},{"instance",chainCards_[i]},{"code",code},{"description",desc},{"player",cp^perspectivePlayer},
+            chainLinks_[i]={{"number",i},{"instance",chainCards_[i]},{"code",code},{"description",desc},{"player",cp},
                 {"location",cl},{"sequence",cs},{"position",1},{"confirmed",true},{"solved",false}};
         }
         break;
@@ -491,7 +496,7 @@ void DuelState::parse(Reader& r) {
     }
     case 165: {
         const int p=r.u8(),type=r.u8();const auto value=r.u32();key(p,1);
-        if(value==38723936 && p==perspectivePlayer && (type==6 || type==7))cannotCheckGrave=type==6;
+        if(value==38723936 && (type==6 || type==7))cannotCheckGrave_[p]=type==6;
         break;
     }
     case 81: { r.u8(); int n=r.u8(); r.skip(n*4); break; }

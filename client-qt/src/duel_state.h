@@ -37,8 +37,8 @@ public:
     int winner = -1, winReason = 0;
     bool deckReversed = false;
     quint32 disabledField = 0;
-    bool cannotCheckGrave = false;
 private:
+    bool cannotCheckGrave_[2] = {};
     void parse(wire::Reader& r);
     Zone& zone(int player, int location);
     const Zone& zone(int player, int location) const;

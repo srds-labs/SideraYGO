@@ -504,10 +504,33 @@ ApplicationWindow {
                             UiButton {objectName:"replayPrevious";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"上一步";enabled:window.session.replayPosition>1;onClicked:window.session.seekReplay(window.session.replayPosition-1)}
                             UiButton {objectName:"replayNext";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"下一步";enabled:window.session.replayPosition<window.session.replayLength;onClicked:{window.session.playReplay(false);window.session.stepReplay()}}
                         }
-                        Slider {Layout.fillWidth:true;Layout.preferredHeight:22;from:1;to:Math.max(1,window.session.replayLength);stepSize:1;value:window.session.replayPosition;onMoved:window.session.seekReplay(Math.round(value))}
+                        Slider {
+                            id: replaySlider
+                            objectName: "replaySlider"
+                            Layout.fillWidth: true; Layout.preferredHeight: 22
+                            from: 1; to: Math.max(1,window.session.replayLength); stepSize: 1
+                            value: window.session.replayPosition
+                            // 拖动时只更新滑块和步数，松开后再重建场面。
+                            function commitPosition() {
+                                const step = Math.round(value)
+                                if(step !== window.session.replayPosition) window.session.seekReplay(step)
+                            }
+                            onPressedChanged: {
+                                if(!pressed) commitPosition()
+                                else if(window.session.replayPlaying) window.session.playReplay(false)
+                            }
+                            onMoved: if(!pressed) commitPosition()
+                        }
                         RowLayout {
                             Layout.fillWidth:true;spacing:4
-                            ComboBox {Layout.preferredWidth:66;Layout.preferredHeight:32;font.pixelSize:12;model:["0.5×","1×","2×","4×"];currentIndex:1;onActivated:window.session.replaySpeed=[0.5,1,2,4][currentIndex]}
+                            ComboBox {
+                                objectName: "replaySpeed"
+                                Layout.preferredWidth: 66; Layout.preferredHeight: 32; font.pixelSize: 12
+                                readonly property var rates: [0.5,1,2,4]
+                                model: rates.map(rate => rate + "×")
+                                currentIndex: rates.indexOf(window.session.replaySpeed)
+                                onActivated: index => window.session.replaySpeed = rates[index]
+                            }
                             UiButton {objectName:"replaySwap";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"切换视角";onClicked:window.session.swapReplayView()}
                             UiButton {objectName:"replayExit";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"退出录像";onClicked:window.session.leave()}
                         }
@@ -518,7 +541,7 @@ ApplicationWindow {
                     Label {
                         Layout.fillWidth: true
                         visible: window.session.replayMode || !!window.session.error || (!client.liveMode && !client.homeMode)
-                        text: window.session.replayMode ? (window.session.error || "第 "+window.session.replayPosition+" / "+window.session.replayLength+" 步") : client.liveMode ? window.session.error : client.feedback
+                        text: window.session.replayMode ? (window.session.error || "第 "+Math.round(replaySlider.value)+" / "+window.session.replayLength+" 步") : client.liveMode ? window.session.error : client.feedback
                         maximumLineCount: 1; elide: Text.ElideRight
                         wrapMode: Text.Wrap
                         color: Theme.secondary

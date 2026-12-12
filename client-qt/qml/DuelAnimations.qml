@@ -114,16 +114,19 @@ Item {
         hintedZones=0;zoneHintTimer.stop()
     }
     function play(event) {
+        // 事件时长已经缩放。循环次数按原时长计算，局部动画也跟随录像倍速。
+        const rate = event.playbackRate || 1
         if(event.kind==="shuffle" && event.from && [1,64].indexOf(event.from.location)>=0){
             // 协议逐张通知洗牌，显示层合并成整叠运动；卡牌仍留在原区域维持厚度。
             if(pileShuffles.some(f=>f.player===event.from.player && f.location===event.from.location))return
-            const motion=pileShuffleComponent.createObject(animationSurface,{player:event.from.player,location:event.from.location,duration:event.duration || 500})
+            const motion=pileShuffleComponent.createObject(animationSurface,{player:event.from.player,location:event.from.location,duration:event.duration || 500,rate:rate})
             if(motion)flights=flights.concat([motion])
             return
         }
         if(event.kind === "banner") {
             if(event.resetOverlays)for(const flight of flights.slice())if(flight.motion==="overlayHold")finish(flight)
             banner.text = event.text
+            banner.rate = rate
             banner.duration = event.duration || 500
             bannerAnimation.restart()
             return
@@ -145,7 +148,7 @@ Item {
         const from = start ? Geometry.normalized(start) : null, to = end ? Geometry.normalized(end) : null
         if(!from || !to) return
         if(event.kind === "attack") {
-            const arrow = attackComponent.createObject(animationSurface, {from: from, to: to,duration:event.duration || 200})
+            const arrow = attackComponent.createObject(animationSurface, {from: from, to: to,duration:event.duration || 200,rate:rate})
             if(arrow) flights = flights.concat([arrow])
             return
         }
@@ -156,7 +159,7 @@ Item {
         // 取对象只传时间进度，直接点亮实体卡，避免飞行副本覆盖攻守或牌堆。
         if (event.kind==="target" || (event.kind==="highlight" && [4,8].includes(event.from.location) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
-                instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,delay:event.delay || 0})
+                instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,delay:event.delay || 0,rate:rate})
             flights=flights.concat([hint])
             return
         }
@@ -191,7 +194,8 @@ Item {
             required property int delay
             property bool departed:false
             property real progress:0
-            readonly property real pulse:0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration<200?1:3)))
+            required property real rate
+            readonly property real pulse:0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration*rate<200?1:3)))
             SequentialAnimation {
                 running:true
                 PauseAnimation {duration:hint.delay}
@@ -211,7 +215,8 @@ Item {
             property int location:1
             property int duration:500
             property real progress:0
-            readonly property int cycles:Math.max(1,Math.min(4,Math.floor(duration/125)))
+            required property real rate
+            readonly property int cycles:Math.max(1,Math.min(4,Math.floor(duration*rate/125)))
             readonly property real offset:Math.sin(progress*Math.PI*2*cycles)*7*Math.sin(progress*Math.PI)
             NumberAnimation on progress {
                 from:0;to:1;duration:shuffle.duration
@@ -473,7 +478,8 @@ Item {
             transformOrigin: Item.Left
             Rectangle { anchors.fill: parent; color: Theme.gold; radius: 3 }
             Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; text: "▶"; font.pixelSize: 24; color: Theme.available }
-            NumberAnimation on flow {from: 0;to: 1;duration: 300;loops: Animation.Infinite}
+            required property real rate
+            NumberAnimation on flow {from: 0;to: 1;duration: 300/arrow.rate;loops: Animation.Infinite}
             Repeater {
                 model: 3
                 Text {required property int index;x: ((arrow.flow+index/3)%1)*Math.max(0,arrow.width-18);anchors.verticalCenter: parent.verticalCenter;text: "›";font.pixelSize: 22;color: Theme.number}
@@ -490,6 +496,9 @@ Item {
         id: banner
         objectName: "duelBanner"
         property int duration: 500
+        property real rate: 1
+        readonly property int enterTime: Math.round(Math.min(100/rate,duration/4))
+        readonly property int exitTime: Math.round(Math.min(180/rate,duration/4))
         property real slide: 0
         x: animationSurface.presentationCenter.x - width / 2 + slide
         y: animationSurface.presentationCenter.y - height / 2
@@ -500,13 +509,13 @@ Item {
     SequentialAnimation {
         id: bannerAnimation
         ParallelAnimation {
-            NumberAnimation { target: banner; property: "opacity"; from: 0;to: 1; duration: Math.min(100,banner.duration/4) }
-            NumberAnimation { target: banner; property: "slide";from: 80;to: 0;duration: Math.min(100,banner.duration/4) }
+            NumberAnimation { target: banner; property: "opacity"; from: 0;to: 1; duration: banner.enterTime }
+            NumberAnimation { target: banner; property: "slide";from: 80;to: 0;duration: banner.enterTime }
         }
-        PauseAnimation { duration: banner.duration-Math.min(100,banner.duration/4)-Math.min(180,banner.duration/4) }
+        PauseAnimation { duration: banner.duration-banner.enterTime-banner.exitTime }
         ParallelAnimation {
-            NumberAnimation { target: banner; property: "opacity"; to: 0; duration: Math.min(180,banner.duration/4) }
-            NumberAnimation { target: banner; property: "slide";to: -80;duration: Math.min(180,banner.duration/4) }
+            NumberAnimation { target: banner; property: "opacity"; to: 0; duration: banner.exitTime }
+            NumberAnimation { target: banner; property: "slide";to: -80;duration: banner.exitTime }
         }
     }
 }
