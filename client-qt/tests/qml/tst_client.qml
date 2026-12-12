@@ -654,6 +654,8 @@ Item {
             remote.imageSource=""
             tryCompare(fallback,"visible",true)
         }
+        readonly property int defaultFacePercent: 33
+        readonly property int defaultBackPercent: 10
         function test_opponentHandFacesViewerWithoutExposingUnknownCards() {
             const hand=createTemporaryObject(handComponent,ui.contentItem,{opponentHand:true,cards:[
                 Object.assign({},client.cardInfo(89631139),{instance:901,known:true,location:2,faceDown:false}),
@@ -661,8 +663,8 @@ Item {
                 {instance:902,kind:"hidden",known:false,location:2}]})
             const known=findChild(hand,"card-901"),hidden=findChild(hand,"card-902")
             compare(known.rotation,0);compare(hidden.rotation,0)
-            compare(known.faceOpacity,0.26);compare(hidden.faceOpacity,1);verify(hidden.concealed)
-            compare(known.backOpacity,0.18);compare(hidden.backOpacity,0)
+            compare(known.faceOpacity,defaultFacePercent/100);compare(hidden.faceOpacity,1);verify(hidden.concealed)
+            compare(known.backOpacity,defaultBackPercent/100);compare(hidden.backOpacity,0)
             compare(findChild(hand,"card-903").faceOpacity,1)
             compare(findChild(hand,"card-903").backOpacity,0)
             compare(hand.pointFor(0,hand).rotation,0)
@@ -680,8 +682,8 @@ Item {
             tryVerify(()=>!!findChild(board.field,"card-904"),2000,"对方里侧守备怪兽")
             tryVerify(()=>[905,906,907].every(id=>!!findChild(panel,"card-"+id)),2000,"里侧与表侧除外卡")
             for(const tile of [findChild(board.field,"card-904"),findChild(panel,"card-905")]){
-                compare(tile.faceOpacity,0.26)
-                compare(findChild(tile,"setCardBack").opacity,0.18)
+                compare(tile.faceOpacity,defaultFacePercent/100)
+                compare(findChild(tile,"setCardBack").opacity,defaultBackPercent/100)
             }
             for(const id of [906,907]){
                 const tile=findChild(panel,"card-"+id)
@@ -700,16 +702,16 @@ Item {
                 findChild(flight,"cardFlightTravel").pause()
                 verify(flight.handLanding);verify(flight.flip)
                 flight.progress=0
-                compare(card.faceOpacity,0.26)
-                compare(card.backOpacity,0.18)
+                compare(card.faceOpacity,defaultFacePercent/100)
+                compare(card.backOpacity,defaultBackPercent/100)
                 flight.progress=0.175
                 compare(flight.pose.center.x,from.center.x);compare(flight.pose.center.y,from.center.y)
                 verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
                 flight.progress=0.35;compare(flight.pose.center.x,from.center.x)
                 flight.progress=0.7;verify(flight.pose.center.y>from.center.y && flight.pose.center.y<to.center.y)
                 flight.progress=1
-                compare(card.faceOpacity,knownSet?0.26:1)
-                compare(card.backOpacity,knownSet?0.18:0)
+                compare(card.faceOpacity,knownSet?defaultFacePercent/100:1)
+                compare(card.backOpacity,knownSet?defaultBackPercent/100:0)
                 for(let i=0;i<4;++i)verify(Math.hypot(flight.pose.corners[i].x-to.corners[i].x,flight.pose.corners[i].y-to.corners[i].y)<0.01)
                 verify(!card.concealed)
                 animation.clear()
@@ -725,8 +727,8 @@ Item {
             flight.progress=0.125;verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
             flight.progress=0.5;verify(!card.concealed);compare(card.faceOpacity,1);compare(flight.faceAngle,0)
             compare(card.backOpacity,0)
-            flight.progress=1;verify(!card.concealed);compare(card.faceOpacity,0.26);compare(flight.pose.rotation,0)
-            compare(card.backOpacity,0.18)
+            flight.progress=1;verify(!card.concealed);compare(card.faceOpacity,defaultFacePercent/100);compare(flight.pose.rotation,0)
+            compare(card.backOpacity,defaultBackPercent/100)
             animation.clear()
         }
         function test_knownFacedownFlipStartsDimmed() {
@@ -735,7 +737,7 @@ Item {
                 fromCard:{code:89631139,known:true,location:4,faceDown:true},card:{code:89631139,known:true,location:4,faceDown:false,instance:909}})
             const flight=animation.flights[0]
             findChild(flight,"cardFlightTravel").pause()
-            flight.progress=0;compare(flight.presentedCard.faceOpacity,0.26)
+            flight.progress=0;compare(flight.presentedCard.faceOpacity,defaultFacePercent/100)
             flight.progress=1;compare(flight.presentedCard.faceOpacity,1)
             animation.clear()
         }
@@ -749,8 +751,8 @@ Item {
             flight.progress=0;compare(flight.presentedCard.faceOpacity,1)
             flight.progress=0.49;compare(flight.presentedCard.faceOpacity,1);verify(flight.faceAngle<0,"右手持牌向左翻转")
             flight.progress=0.5;verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
-            compare(flight.presentedCard.faceOpacity,0.26);verify(!flight.presentedCard.concealed)
-            flight.progress=1;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,0.26)
+            compare(flight.presentedCard.faceOpacity,defaultFacePercent/100);verify(!flight.presentedCard.concealed)
+            flight.progress=1;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,defaultFacePercent/100)
             compare(flight.finalCard.code,89631139)
             animation.clear()
         }
@@ -762,17 +764,17 @@ Item {
                 cards:[{instance:998,code:89631139,known:true,location:2}]})
             const animation=createTemporaryObject(animationComponent,ui.contentItem,{locate:()=>({x:200,y:180,width:80,rotation:0})})
             try {
-                compare(value.text,"26%")
-                compare(item("setBackValue").text,"18%")
-                compare(layer.opacity,0.18)
-                mouseClick(item("setBackPlus"));compare(layer.opacity,0.19)
-                mouseClick(item("setBackMinus"));compare(layer.opacity,0.18)
+                compare(value.text,defaultFacePercent+"%")
+                compare(item("setBackValue").text,defaultBackPercent+"%")
+                compare(layer.opacity,defaultBackPercent/100)
+                mouseClick(item("setBackPlus"));compare(layer.opacity,(defaultBackPercent+1)/100)
+                mouseClick(item("setBackMinus"));compare(layer.opacity,defaultBackPercent/100)
                 mouseClick(back,back.width*0.4,back.height/2)
                 compare(layer.opacity,back.value/100)
-                compare(known.faceOpacity,0.26)
+                compare(known.faceOpacity,defaultFacePercent/100)
                 compare(unknown.backOpacity,0)
-                mouseClick(item("setOpacityPlus"));compare(known.faceOpacity,0.27)
-                mouseClick(item("setOpacityMinus"));compare(known.faceOpacity,0.26)
+                mouseClick(item("setOpacityPlus"));compare(known.faceOpacity,(defaultFacePercent+1)/100)
+                mouseClick(item("setOpacityMinus"));compare(known.faceOpacity,defaultFacePercent/100)
                 mouseClick(slider,slider.width*0.7,slider.height/2)
                 verify(slider.value>65 && slider.value<80)
                 compare(value.text,slider.value+"%")
@@ -793,12 +795,12 @@ Item {
                 back.value=0;compare(known.backOpacity,0)
                 compare(remembered.backOpacity,0)
                 back.value=100;compare(known.backOpacity,1)
-                mouseClick(item("setBackReset"));compare(known.backOpacity,0.18)
+                mouseClick(item("setBackReset"));compare(known.backOpacity,defaultBackPercent/100)
                 compare(known.faceOpacity,slider.value/100)
                 slider.value=0;compare(known.faceOpacity,0);compare(flight.presentedCard.faceOpacity,0)
                 slider.value=100;compare(known.faceOpacity,1)
-                mouseClick(item("setOpacityReset"));compare(value.text,"26%");compare(known.faceOpacity,0.26)
-            } finally {slider.value=26;back.value=18;animation.clear()}
+                mouseClick(item("setOpacityReset"));compare(value.text,defaultFacePercent+"%");compare(known.faceOpacity,defaultFacePercent/100)
+            } finally {slider.value=defaultFacePercent;back.value=defaultBackPercent;animation.clear()}
         }
         function test_knownSetFromEverySource_data() {
             const rows=[]
@@ -817,10 +819,10 @@ Item {
                 flight.progress=progress
                 compare(card.cardData.code,89631139)
                 verify(!card.concealed,"盖放飞行全程不能切到卡背")
-                compare(card.faceOpacity,progress<0.5?1:0.26,"翻过侧边后立即使用最终半透明牌面")
+                compare(card.faceOpacity,progress<0.5?1:defaultFacePercent/100,"翻过侧边后立即使用最终半透明牌面")
                 if(progress===0.5)verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01,"盖放过程必须有翻转")
             }
-            verify(Math.abs(card.faceOpacity-0.26)<0.001)
+            verify(Math.abs(card.faceOpacity-defaultFacePercent/100)<0.001)
             animation.clear()
         }
         function test_existingSetsMoveWithoutTurningAndUnknownStayHidden() {
@@ -831,7 +833,7 @@ Item {
                     card:{code:89631139,known:true,faceDown:true,location:8,instance:99}})
                 const flight=animation.flights[0];findChild(flight,"cardFlightTravel").pause()
                 verify(!flight.flip)
-                for(const progress of [0,0.5,1]){flight.progress=progress;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,0.26);verify(!flight.presentedCard.concealed)}
+                for(const progress of [0,0.5,1]){flight.progress=progress;compare(flight.faceAngle,0);compare(flight.presentedCard.faceOpacity,defaultFacePercent/100);verify(!flight.presentedCard.concealed)}
                 animation.clear()
             }
             animation.play({kind:"move",duration:1000,from:{player:1,location:2},to:{player:1,location:8},
@@ -1075,7 +1077,7 @@ Item {
             verify(hand.stepFor(16)<first.width)
         }
         function test_setCardAndReadOnlyDetails() {
-            compare(item("card-53").contentItem.opacity,0.26)
+            compare(item("card-53").contentItem.opacity,defaultFacePercent/100)
             const detail=item("cardEffectText")
             mouseClick(item("card-53"))
             mouseClick(detail,20,20)
