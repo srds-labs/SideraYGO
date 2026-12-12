@@ -59,7 +59,7 @@ A modern, open-source Yu-Gi-Oh! client developed by SRDS.
 | `ocgcore/`、`script/` | 固定版本的上游 Git 子模块 |
 | `gframe/` | 保留的上游实现；引擎仍使用服务器、卡组与录像代码，原版 GUI 不进入 Sidera 构建 |
 | `client-qt/tests/`、`tests/` | Qt/QML 与原有数据、录像回归测试 |
-| `tools/` | 依赖准备、录像分析及开发工具 |
+| `tools/` | 依赖准备、录像分析、[卡片效果正文分段与脚本核对](docs/effect-text.md)及开发工具 |
 | `docs/` | 维护说明、上游说明和历史开发记录 |
 | `cmake/` | Sidera 资源解包依赖配置及原版 CMake 辅助文件 |
 | `premake5.lua`、`resource/` | 原版构建及资源历史，非 Sidera 默认入口 |
