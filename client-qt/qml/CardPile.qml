@@ -11,6 +11,7 @@ Item {
     readonly property real cardRotation: (opponent ? 180 : 0) - (horizontal ? 90 : 0)
     property bool moving: false
     property bool activatable: false
+    property var targetHint: null
     readonly property color edgeColor: "#354254"
     property real fieldCenterX: 500
     property real fieldCenterY: 360
@@ -87,6 +88,7 @@ Item {
         rotation: pile.cardRotation
         compact: true
         activatable: pile.activatable
+        targetHint: pile.targetHint
         onClicked: pile.activated(cardData.instance || 0, this)
     }
 }

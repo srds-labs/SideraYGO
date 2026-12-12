@@ -975,7 +975,7 @@ Item {
             const observe=()=>{
                 for(const hint of animation.fieldHints) {
                     const card=findChild(item("duelField"),"card-"+hint.instance)
-                    verify(card && card.muted && card.targetFlash && card.visible)
+                    verify(card && card.muted && card.showingTarget && card.visible)
                     compare(findChild(item("duelField"),"fieldAttack-"+hint.instance).text,"2100")
                     ++hints
                 }
@@ -995,8 +995,9 @@ Item {
             board.field.scene={opponentGrave:cards}
             const animation=createTemporaryObject(animationComponent,ui.contentItem,{locate:location=>({x:200,y:180,width:80,rotation:0})})
             panel.movingInstances=Qt.binding(()=>animation.movingInstances)
-            panel.targetInstances=Qt.binding(()=>animation.targetInstances)
+            panel.targetHints=Qt.binding(()=>animation.targetHints)
             board.field.movingInstances=Qt.binding(()=>animation.movingInstances)
+            board.field.fieldHints=Qt.binding(()=>animation.fieldHints)
             const grid=findChild(panel,"zoneCardsView"),pile=findChild(board.field,"cardPile-1-16")
             tryCompare(grid,"count",3)
             tryVerify(()=>grid.itemAtIndex(2)!==null)
@@ -1004,8 +1005,11 @@ Item {
             animation.play({kind:data.kind,from:{player:1,location:16,sequence:data.index},to:{player:1,location:16,sequence:data.index},card:cards[data.index],fromCard:cards[data.index],duration:200})
             compare(animation.activeCount,1,"原地提示仍然播放")
             if(data.kind==="target") {
-                const hint=animation.flights[0].presentedCard
-                verify(hint.targetFlash && !hint.effectActive,"取对象提示独立于发动流光")
+                const hint=findChild(pile,"card-903")
+                verify(hint.showingTarget && !hint.effectActive,"取对象提示独立于发动流光")
+                compare(hint.cardData.instance,903)
+                verify(!findChild(animation,"card-"+cards[data.index].instance),"取对象不能复制或替换牌堆顶卡")
+                compare(findChild(panel,"card-"+cards[data.index].instance).targetHint,animation.flights[0])
             }
             compare(panel.restingCards.length,3,"取对象提示不能把墓地卡片当作移动中的卡移出列表")
             waitForRendering(panel)
@@ -1030,6 +1034,75 @@ Item {
                         if(frame.red(x,y)>200 && frame.green(x,y)>120) ++lit
                 verify(lit>20,"收放过程中角光仍应在卡面之上")
             } finally {client.hoveredInstance=0}
+        }
+        function test_relationKeepsCardEdge() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const card=Object.assign({},client.cardInfo(89631139),{instance:990,known:true,location:4,
+                type:1,defensePosition:true,chainRelated:[991]})
+            board.field.scene={ownMonsters:[card]}
+            const tile=findChild(board.field,"card-990"),mark=findChild(tile,"cardRelationOutline")
+            const inset=mark.item.inset
+            compare(tile.rotation,-90)
+            for (const state of ["effectActive","chosen","activatable"]) {
+                tile[state]=true
+                compare(mark.item.inset,inset,state+" 不能让取对象框突然内收")
+                tile[state]=false
+                compare(mark.item.inset,inset)
+            }
+            board.field.scene={ownMonsters:[Object.assign({},card,{status:1})]}
+            verify(tile.muted && mark.visible)
+            compare(mark.item.inset,inset)
+        }
+        function test_onlyTargetOutlineFlashes_data() {
+            return [{tag:"field",location:4,duration:500},{tag:"fast",location:4,duration:160},
+                    {tag:"grave",location:16,duration:500},{tag:"hand",location:2,duration:500}]
+        }
+        function test_onlyTargetOutlineFlashes(data) {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const animation=createTemporaryObject(animationComponent,board,{locate:()=>Geometry.rectangle(200,80,90,130,0)})
+            board.field.fieldHints=Qt.binding(()=>animation.fieldHints)
+            const card={instance:990,code:89631139,known:true,location:data.location,chainRelated:[991]}
+            const pos={player:0,location:data.location,sequence:0,position:1}
+            board.field.scene=data.location===4?{ownMonsters:[card]}:{ownGrave:[card]}
+            const hand=createTemporaryObject(handComponent,board,{cards:[card]})
+            hand.targetHints=Qt.binding(()=>animation.targetHints)
+            animation.play({kind:"target",from:pos,to:pos,card:card,fromCard:card,duration:data.duration})
+            const hint=animation.flights[0]
+            const tile=findChild(data.location===2?hand:board.field,"card-990")
+            const mark=findChild(tile,"cardRelationOutline")
+            tryVerify(()=>hint.departed && mark.item)
+            const cycles=data.duration<200?1:3
+            const inset=mark.item.inset
+            for(let step=0;step<=cycles*2;step++) {
+                hint.progress=step/(cycles*2)
+                fuzzyCompare(mark.opacity,step%2?0.15:1,0.001)
+                compare(mark.scale,1)
+                compare(mark.item.inset,inset)
+                compare(tile.opacity,1)
+                compare(tile.contentItem.opacity,1)
+            }
+            animation.clear()
+            verify(mark.visible)
+            compare(mark.opacity,0.8)
+        }
+        function test_delayedTargetsFlashInOrder() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const animation=createTemporaryObject(animationComponent,board,{locate:()=>Geometry.rectangle(200,80,90,130,0)})
+            board.field.fieldHints=Qt.binding(()=>animation.fieldHints)
+            const cards=[990,991].map(id=>({instance:id,known:true,code:89631139,location:4,chainRelated:[992]}))
+            board.field.scene={ownMonsters:cards}
+            cards.forEach((card,i)=>{
+                const pos={player:0,location:4,sequence:i,position:1}
+                animation.play({kind:"target",from:pos,to:pos,card,fromCard:card,duration:200,delay:i*200})
+            })
+            const first=findChild(findChild(board.field,"card-990"),"cardRelationOutline")
+            const second=findChild(findChild(board.field,"card-991"),"cardRelationOutline")
+            compare(second.opacity,0)
+            verify(first.opacity>0)
+            tryVerify(()=>second.opacity>0)
+            tryCompare(first,"opacity",0.8)
+            tryCompare(animation,"activeCount",0)
+            compare(second.opacity,0.8)
         }
         function test_stationaryFieldHint_data() {
             return [{tag:"target",kind:"target",opponent:false},{tag:"highlight",kind:"highlight",opponent:true}]
@@ -1062,9 +1135,9 @@ Item {
                 for(let y=cy-5;y<cy+5;y++) for(let x=cx-9;x<cx+9;x++)
                     if(before.pixel(x,y)!==during.pixel(x,y)) compare(during.pixel(x,y),before.pixel(x,y),id+" 不应被提示覆盖")
             }
-            verify(data.kind==="target"?tile.targetFlash:tile.effectActive)
+            verify(data.kind==="target"?tile.showingTarget:tile.effectActive)
             animation.clear()
-            verify(!tile.targetFlash && !tile.effectActive)
+            verify(!tile.showingTarget && !tile.effectActive)
         }
         function test_fieldRefreshKeepsArtwork() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
@@ -1605,9 +1678,9 @@ Item {
                 compare(mark.width,target.width);compare(mark.height,target.height)
                 client.hoveredInstance=0;compare(target.z,restingZ)
                 const rightMark=findChild(right,"cardRelationOutline"),rightZ=right.z
-                panel.targetInstances=[right.cardData.instance]
+                panel.targetHints=[{instance:right.cardData.instance,departed:true,pulse:1}]
                 verify(right.z>target.z && rightMark.visible)
-                panel.targetInstances=[];compare(right.z,rightZ);verify(!rightMark.visible)
+                panel.targetHints=[];compare(right.z,rightZ);verify(!rightMark.visible)
             } finally {client.hoveredInstance=0}
         }
         function test_graveArrivalDoesNotReserveEmptySlot() {

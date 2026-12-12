@@ -13,6 +13,7 @@ Item {
     property real rightInset: 0
     property var interaction: null
     property var movingInstances: []
+    property var targetHints: []
     // 多张手牌通过重叠排列容纳，不再因张数增加而缩小卡面。
     function heightFor(count) { return Math.min(maximumCardHeight,height,width*254/177) }
     function stepFor(count) {
@@ -44,12 +45,13 @@ Item {
                 rotation: 0
                 knownBackAmount: Theme.showsKnownBack(cardData, row.opponentHand) ? 1 : 0
                 compact: true; cardData: modelData
+                targetHint: row.targetHints.find(hint=>hint.instance===modelData.instance) || null
                 opacity: row.movingInstances.indexOf(modelData.instance)>=0 ? 0 : 1
                 chosen: row.selectedInstances.indexOf(modelData.instance)>=0 || (!!row.interaction && row.interaction.chosen(modelData.instance))
                 selectable: row.selectionActive || (!!row.interaction && row.interaction.selectable(modelData.instance))
                 activatable: !!row.interaction && row.interaction.activatable(modelData.instance)
                 transform: Translate { y: handCard.hovered ? -7 : 0; Behavior on y { NumberAnimation { duration: 90 } } }
-                z: hovered ? row.cards.length+1 : index
+                z: hovered ? row.cards.length+1 : showingTarget ? row.cards.length : index
                 onClicked: row.cardActivated(modelData.instance,this)
             }
         }

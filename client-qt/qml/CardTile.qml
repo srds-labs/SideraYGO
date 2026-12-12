@@ -24,7 +24,8 @@ AbstractButton {
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
     // 关系存在时常显。只有悬停卡和它的直接关联卡同步收放。
     property var fieldHint: null
-    property bool targetFlash: fieldHint?.motion === "target"
+    property var targetHint: fieldHint?.motion === "target" ? fieldHint : null
+    readonly property bool showingTarget: targetHint?.departed === true
     readonly property var relationIds: [cardData.equipRelated, cardData.targetRelated, cardData.chainRelated]
     readonly property bool related: enabled && !!cardData.instance && relationIds.some(ids => ids?.length)
     readonly property bool relationFocused: related && client.hoveredInstance > 0
@@ -194,20 +195,22 @@ AbstractButton {
         active: tile.visible && (tile.effectActive || (tile.activatable && !tile.chosen))
         sourceComponent: CardActivity { effectActive: tile.effectActive }
     }
-    // 整张卡共用一层暖色角光，发动时内收，留出蓝色流光的位置。
+    // 蓝色流光和选择框都在卡外。暖色角光始终贴着同一条内缘，只有主动悬停才收放。
     Loader {
         objectName: "cardRelationOutline"
         anchors.fill: parent
         z: 2
-        active: tile.related || tile.targetFlash
+        active: tile.related || tile.showingTarget
         visible: active
         readonly property real pulse: tile.relationFocused ? (Window.window?.relationPulse ?? 0) : 0
         // 只动边框，不改变卡图、蓝色发动流光或点击区域。
         scale: 1 - 0.10 * pulse
-        opacity: tile.targetFlash ? (tile.fieldHint?.pulse ?? 1) : tile.relationFocused ? 1 : 0.8
+        // 等待分批取对象时不提前亮框，只在自己的提示时段闪烁。
+        opacity: tile.targetHint ? (tile.showingTarget ? tile.targetHint.pulse : 0)
+            : tile.relationFocused ? 1 : 0.8
         sourceComponent: Canvas {
             antialiasing: true
-            readonly property real inset: (tile.effectActive || tile.chosen || tile.activatable ? 6 : 2.5) * tile.markerScale
+            readonly property real inset: 2.5 * tile.markerScale
             readonly property bool focused: tile.relationFocused
             onFocusedChanged: requestPaint()
             onInsetChanged: requestPaint()

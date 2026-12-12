@@ -83,7 +83,7 @@ ApplicationWindow {
         compact: true
         cardHeight: window.sideCardHeight
         movingInstances: duelAnimations.movingInstances
-        targetInstances: duelAnimations.targetInstances
+        targetHints: duelAnimations.targetHints
         interaction: duelInteraction
         onCardActivated: (instance, anchor) => { client.activateCard(instance); duelInteraction.activateCard(instance, anchor) }
     }
@@ -286,6 +286,7 @@ ApplicationWindow {
                             leftInset: fieldStatus.playerWidth + 18
                             rightInset: fieldStatus.playerWidth + 18
                             movingInstances: duelAnimations.movingInstances
+                            targetHints: duelAnimations.targetHints
                             interaction: duelInteraction
                             onCardActivated: (instance, anchor) => { client.activateCard(instance); duelInteraction.activateCard(instance, anchor) }
                         }
@@ -345,6 +346,7 @@ ApplicationWindow {
                             selectionActive: client.selecting
                             interaction: duelInteraction
                             movingInstances: duelAnimations.movingInstances
+                            targetHints: duelAnimations.targetHints
                             onCardActivated: (instance, anchor) => { client.activateCard(instance); duelInteraction.activateCard(instance, anchor) }
                         }
                         FieldPrompt {

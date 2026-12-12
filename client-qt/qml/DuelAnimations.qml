@@ -31,8 +31,9 @@ Item {
     readonly property var movingInstances: heldInstances.concat(flights
         .filter(f => f.motion!=="target" && f.motion!=="highlight")
         .map(f => f.instance).filter(id => id > 0))
-    readonly property var targetInstances: flights.filter(f => f.motion==="target" && f.departed).map(f => f.instance)
-    readonly property var fieldHints: flights.filter(f => f.fieldHint && f.departed)
+    // 关系数据可能先于分批提示到达，等待中的对象也要收到进度，避免先露出完整边框。
+    readonly property var fieldHints: flights.filter(f => f.fieldHint && (f.motion==="target" || f.departed))
+    readonly property var targetHints: fieldHints.filter(f => f.motion==="target")
     readonly property var pileShuffles:flights.filter(f=>f.motion==="shufflePile")
     readonly property var pileDepartures:flights.filter(f=>f.sourceLocation && [1,64].indexOf(f.sourceLocation.location)>=0 && f.motion==="move")
     function pendingCount(player,location){return pileDepartures.filter(f=>f.sourceLocation.player===player && f.sourceLocation.location===location && !f.departed).length}
@@ -159,10 +160,10 @@ Item {
         for(const flight of flights.slice()) if(instance && flight.instance === instance) finish(flight)
         // 批量刷新只保留有限的短动画，避免观战快进产生积压。
         while(flights.length >= 256) finish(flights[0])
-        // 场上原地提示只传时间进度，直接点亮实体卡，避免飞行副本遮住攻守或露出原色。
-        if ((event.kind==="target" || event.kind==="highlight") && [4,8].includes(event.from.location) && instance) {
+        // 取对象只传时间进度，直接点亮实体卡，避免飞行副本覆盖攻守或牌堆。
+        if (event.kind==="target" || (event.kind==="highlight" && [4,8].includes(event.from.location) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
-                instance:instance,motion:event.kind,duration:event.duration || 167,delay:event.delay || 0})
+                instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,delay:event.delay || 0})
             flights=flights.concat([hint])
             return
         }
@@ -191,6 +192,7 @@ Item {
             id:hint
             readonly property bool fieldHint:true
             required property int instance
+            required property var sourceLocation
             required property string motion
             required property int duration
             required property int delay
@@ -322,7 +324,7 @@ Item {
             // 延迟抽出的卡留在实体牌堆中，不用飞行副本盖住数量标签。
             visible:departed || !sourceLocation || [1,64].indexOf(sourceLocation.location)<0 || motion!=="move"
             z: finalCard.location===128 ? -1 : 0
-            opacity: motion==="appear" ? progress : motion==="disappear" ? 1-progress : motion==="target" ? 0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration<200?1:3))) : 1
+            opacity: motion==="appear" ? progress : motion==="disappear" ? 1-progress : 1
             transform: Matrix4x4 { matrix: Geometry.matrix(flight.pose.corners) }
             CardTile {
                 id: flyingCard
@@ -331,7 +333,6 @@ Item {
                 cardData: flight.knownSet ? flight.finalCard
                     : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
                     : flight.showingFinal || flight.motion==="reveal" && flight.opponentSource && flight.progress>0.75 ? flight.finalCard : flight.initialCard
-                targetFlash: flight.motion==="target"
                 effectActive: flight.motion==="highlight" || flight.motion==="reveal"
                 transform: Rotation { id: faceRotation; origin.x: flyingCard.width / 2; origin.y: flyingCard.height / 2; axis.y: 1; axis.x: 0; axis.z: 0; angle: flight.faceAngle }
             }

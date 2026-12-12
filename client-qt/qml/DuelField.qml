@@ -192,6 +192,7 @@ Item {
                                         x: (128-width)/2-(index+1)*3;y: (128-height)/2+(index+1)*3
                                         rotation: materialStack.opponent?180:0;compact: true
                                         cardData: Object.assign({},client.cardInfo(modelData.code),modelData)
+                                        fieldHint: field.hintFor(modelData.instance)
                                         visible: field.movingInstances.indexOf(modelData.instance)<0
                                         onClicked: field.cardActivated(modelData.instance,this)
                                     }
@@ -328,6 +329,9 @@ Item {
                             fieldCenterX: modelData.x + 64; fieldCenterY: modelData.y + 64
                             count:parent.collection?parent.displayedCount:parent.restingCards.length+parent.pending
                             topCard: parent.topCard; back: (modelData.location===1 || modelData.location===64) && topCard.faceDown !== false; opponent: modelData.player === 1
+                            // 牌堆只沿顶牌画框，具体对象仍在侧栏原位标出。
+                            targetHint: field.fieldHints.find(h=>h.motion==="target" && h.sourceLocation.player===modelData.player
+                                && h.sourceLocation.location===modelData.location) || null
                             moving: field.movingInstances.indexOf(topCard.instance) >= 0
                             activatable: !!field.interaction && field.interaction.zoneActivatable(modelData.player, modelData.location)
                             onActivated: (instance, anchor) => {
