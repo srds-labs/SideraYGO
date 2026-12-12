@@ -52,9 +52,13 @@ var fieldOpponentCorner = "#b69797"
 var available = "#fff096"
 var active = "#a5f5ff"
 var relation = "#ffb38a"
-var knownHandOpacity = 0.26
 var defaultSetOpacityPercent = 26
 var defaultSetBackPercent = 18
+// 手牌没有场上的 faceDown 标记。知道对方手牌的身份不等于它正在公开。
+function showsKnownBack(card, opponentHand) {
+    if (card.empty || card.known === false || card.kind === "hidden") return false
+    return opponentHand ? !card.publicHand : card.faceDown === true
+}
 var selected = "#adffe2"
 var operable = "#dbd39a"
 var outlineShadow = "#c01b2930"

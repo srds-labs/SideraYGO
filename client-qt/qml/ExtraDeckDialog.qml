@@ -113,8 +113,7 @@ AnimatedDialog {
                                     width: dialog.tileWidth
                                     height: dialog.tileHeight
                                     enabled: entry.playable
-                                    faceOpacity: 1
-                                    backOpacity: 0
+                                    knownBackAmount: 0
                                     effectActive: false
                                     activatable: entry.playable
                                     compact: true

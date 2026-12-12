@@ -42,7 +42,7 @@ Item {
                 x: row.firstX(row.cards.length)+index*row.stepFor(row.cards.length)
                 y: (row.height-height)/2
                 rotation: 0
-                faceOpacity: row.opponentHand && !concealed && !cardData.publicHand ? Theme.knownHandOpacity : 1
+                knownBackAmount: Theme.showsKnownBack(cardData, row.opponentHand) ? 1 : 0
                 compact: true; cardData: modelData
                 opacity: row.movingInstances.indexOf(modelData.instance)>=0 ? 0 : 1
                 chosen: row.selectedInstances.indexOf(modelData.instance)>=0 || (!!row.interaction && row.interaction.chosen(modelData.instance))

@@ -66,7 +66,13 @@ Item {
             const card=entry.card,from=entry.from
             if(from.player===1 || (Number(card.type)&0x4000)){
                 const pose=locate(from)
-                if(pose){const piece=dissolveComponent.createObject(animationSurface,{from:Geometry.normalized(pose),card:displayCard(card),instance:card.instance,delay:(entries.indexOf(entry)%7)*18});if(piece)flights=flights.concat([piece])}
+                if(pose){
+                    const piece=dissolveComponent.createObject(animationSurface,{
+                        from:Geometry.normalized(pose),card:displayCard(card),instance:card.instance,
+                        opponentHand:from.player===1 && from.location===2,delay:(entries.indexOf(entry)%7)*18
+                    })
+                    if(piece)flights=flights.concat([piece])
+                }
             }else{
                 play({kind:"move",from:from,to:{player:0,location:returningLocation(card),sequence:0,position:8},fromCard:card,
                     card:Object.assign({},card,{code:0,known:false,kind:"hidden",faceDown:true,location:returningLocation(card)}),
@@ -193,7 +199,8 @@ Item {
         id:dissolveComponent
         Item {
             id:dissolve
-            readonly property bool knownSet: card.kind!=="hidden" && !!card.faceDown && [4,8].includes(card.location)
+            property bool opponentHand: false
+            readonly property bool knownSet: Theme.showsKnownBack(card, opponentHand)
             property string motion:"dissolve"
             property int instance:0
             property var from
@@ -223,8 +230,7 @@ Item {
                         width:177;height:254
                         source:dissolve.card.kind==="hidden"?client.assets.cover:(dissolve.card.image || "")
                         sourceSize:Qt.size(354,508);asynchronous:true;cache:true;mipmap:true
-                        opacity: dissolve.knownSet ? animationSurface.setOpacity
-                            : dissolve.card.kind!=="hidden" && dissolve.card.location===2 && !dissolve.card.publicHand ? Theme.knownHandOpacity : 1
+                        opacity: dissolve.knownSet ? animationSurface.setOpacity : 1
                     }
                 }
             }
@@ -261,18 +267,15 @@ Item {
             readonly property real faceTurn: motion==="reveal" ? revealProgress : flip ? flipProgress : 1
             readonly property bool showingFinal: motion==="reveal" || flip ? faceTurn>=0.5 : true
             readonly property real faceAngle: motion==="reveal" || flip ? (faceTurn<0.5 ? -180*faceTurn : 180-180*faceTurn) : 0
-            readonly property bool sourceSet: initialCard.kind!=="hidden" && !!initialCard.faceDown && [4,8].includes(initialCard.location)
-            readonly property real sourceOpacity: sourceSet ? animationSurface.setOpacity
-                : initialCard.kind!=="hidden" && opponentSource && !initialCard.publicHand ? Theme.knownHandOpacity : 1
-            readonly property real targetOpacity: knownSet ? animationSurface.setOpacity
-                : finalCard.kind!=="hidden" && opponentTarget && !finalCard.publicHand ? Theme.knownHandOpacity : 1
-            readonly property real shownOpacity: {
-                if(motion==="reveal")return showingFinal ? 1 : opponentSource && progress>0.75 ? targetOpacity : sourceOpacity
-                // 在牌面侧向观众的瞬间切到落场样式，已知盖牌不经过普通卡背。
-                if(knownSet)return !flip || showingFinal ? targetOpacity : sourceOpacity
-                if(flip)return showingFinal ? targetOpacity : sourceOpacity
-                if(motion==="shuffleHand" && progress<0.8)return initialCard.kind==="hidden" ? 1 : sourceOpacity
-                return sourceOpacity+(targetOpacity-sourceOpacity)*travelProgress
+            readonly property real sourceBack: Theme.showsKnownBack(initialCard, opponentSource) ? 1 : 0
+            readonly property real targetBack: Theme.showsKnownBack(finalCard, opponentTarget) ? 1 : 0
+            readonly property real shownBack: {
+                if(motion==="reveal")return showingFinal ? 0 : opponentSource && progress>0.75 ? targetBack : sourceBack
+                // 翻到侧边时同步切换两层。洗牌时跟随当前实际绘制的牌面。
+                if(flip)return showingFinal ? targetBack : sourceBack
+                if(knownSet)return targetBack
+                if(motion==="shuffleHand" || motion==="shuffleSet")return progress<0.8 ? sourceBack : targetBack
+                return sourceBack+(targetBack-sourceBack)*travelProgress
             }
             property string motion: "move"
             property int duration: 167
@@ -295,9 +298,7 @@ Item {
             CardTile {
                 id: flyingCard
                 anchors.fill: parent; compact: true
-                faceOpacity: flight.shownOpacity
-                backOpacity: (flight.flip && !flight.showingFinal ? flight.sourceSet : flight.knownSet)
-                    ? animationSurface.setBackOpacity : 0
+                knownBackAmount: flight.shownBack
                 cardData: flight.knownSet ? flight.finalCard
                     : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
                     : flight.showingFinal || flight.motion==="reveal" && flight.opponentSource && flight.progress>0.75 ? flight.finalCard : flight.initialCard

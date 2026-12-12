@@ -13,10 +13,12 @@ AbstractButton {
     property bool activatable: false
     property bool grayscale: false
     property real grayscaleOpacity: 1
-    property bool dimFaceDown: false
-    readonly property real setOpacity: Window.window?.setCardOpacity ?? (Theme.defaultSetOpacityPercent / 100)
-    property real faceOpacity: !concealed && (setOnField || (cardData.faceDown && dimFaceDown)) ? setOpacity : 1
-    property real backOpacity: !concealed && setOnField ? (Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100) : 0
+    // 两层共用同一进度，移动时可以在正常卡图和已知里侧之间过渡。
+    property real knownBackAmount: Theme.showsKnownBack(cardData, false) ? 1 : 0
+    readonly property real faceOpacity: concealed || !knownBackAmount ? 1
+        : 1 - knownBackAmount * (1 - (Window.window?.setCardOpacity ?? Theme.defaultSetOpacityPercent / 100))
+    readonly property real backOpacity: concealed || !knownBackAmount ? 0
+        : knownBackAmount * (Window.window?.setBackOpacity ?? Theme.defaultSetBackPercent / 100)
     function menuPoint(target) { return tile.mapToItem(target, width/2, 0) }
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
     // 关系存在时常显。只有悬停卡和它的直接关联卡同步收放。
@@ -33,8 +35,6 @@ AbstractButton {
     readonly property bool artworkReady: artwork.status === Image.Ready
     readonly property bool emptySlot: cardData.empty === true
     readonly property bool concealed: cardData.kind === "hidden"
-    readonly property bool setOnField: cardData.faceDown === true
-        && (cardData.location === undefined || cardData.location === 4 || cardData.location === 8)
     readonly property color cardColor: {
         switch (cardData.kind) {
         case "spell": return "#4da99b"
@@ -57,7 +57,7 @@ AbstractButton {
     }
     focusPolicy: Qt.NoFocus
     Accessible.name: cardData.name || "空卡位"
-    Accessible.description: concealed ? "身份未公开" : (setOnField ? "盖放，身份已知" : "")
+    Accessible.description: concealed ? "身份未公开" : (knownBackAmount ? "里侧，身份已知" : "")
     readonly property alias hoverTip: cardTip
     ToolTip.text: (cardData.name || "")
         + (!concealed && cardData.stats ? "\n" + cardData.stats : "")

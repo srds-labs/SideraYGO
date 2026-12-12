@@ -24,8 +24,7 @@ Rectangle {
             Layout.preferredHeight: Math.round(Layout.preferredWidth * 254 / 177)
             Layout.minimumWidth: 0; Layout.minimumHeight: 0
             enabled: false
-            faceOpacity: 1
-            backOpacity: 0
+            knownBackAmount: 0
             cardData: panel.card.name ? panel.card : ({kind: "hidden"})
         }
         Label {

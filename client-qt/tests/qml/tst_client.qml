@@ -662,9 +662,32 @@ Item {
             const known=findChild(hand,"card-901"),hidden=findChild(hand,"card-902")
             compare(known.rotation,0);compare(hidden.rotation,0)
             compare(known.faceOpacity,0.26);compare(hidden.faceOpacity,1);verify(hidden.concealed)
+            compare(known.backOpacity,0.18);compare(hidden.backOpacity,0)
             compare(findChild(hand,"card-903").faceOpacity,1)
+            compare(findChild(hand,"card-903").backOpacity,0)
             compare(hand.pointFor(0,hand).rotation,0)
-            hand.opponentHand=false;compare(known.faceOpacity,1)
+            hand.opponentHand=false;compare(known.faceOpacity,1);compare(known.backOpacity,0)
+        }
+        function test_knownBackOnOpponentMonsterAndBanished() {
+            const monster=Object.assign({},client.cardInfo(89631139),{instance:904,known:true,location:4,faceDown:true,defensePosition:true})
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            board.field.scene={opponentMonsters:[monster]}
+            const panel=createTemporaryObject(zoneComponent,ui.contentItem,{cards:[
+                Object.assign({},monster,{instance:905,location:32}),
+                Object.assign({},monster,{instance:906,location:32,faceDown:false}),
+                {instance:907,location:32,kind:"hidden",faceDown:true,known:false}
+            ]})
+            tryVerify(()=>!!findChild(board.field,"card-904"),2000,"对方里侧守备怪兽")
+            tryVerify(()=>[905,906,907].every(id=>!!findChild(panel,"card-"+id)),2000,"里侧与表侧除外卡")
+            for(const tile of [findChild(board.field,"card-904"),findChild(panel,"card-905")]){
+                compare(tile.faceOpacity,0.26)
+                compare(findChild(tile,"setCardBack").opacity,0.18)
+            }
+            for(const id of [906,907]){
+                const tile=findChild(panel,"card-"+id)
+                compare(tile.faceOpacity,1);compare(tile.backOpacity,0)
+            }
+            verify(findChild(panel,"card-907").concealed)
         }
         function test_opponentTurnsBeforeLandingAndKeepsKnownSets() {
             const from=Geometry.rectangle(350,30,90,130,0),to=Geometry.rectangle(480,300,90,130,180)
@@ -678,6 +701,7 @@ Item {
                 verify(flight.handLanding);verify(flight.flip)
                 flight.progress=0
                 compare(card.faceOpacity,0.26)
+                compare(card.backOpacity,0.18)
                 flight.progress=0.175
                 compare(flight.pose.center.x,from.center.x);compare(flight.pose.center.y,from.center.y)
                 verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
@@ -685,6 +709,7 @@ Item {
                 flight.progress=0.7;verify(flight.pose.center.y>from.center.y && flight.pose.center.y<to.center.y)
                 flight.progress=1
                 compare(card.faceOpacity,knownSet?0.26:1)
+                compare(card.backOpacity,knownSet?0.18:0)
                 for(let i=0;i<4;++i)verify(Math.hypot(flight.pose.corners[i].x-to.corners[i].x,flight.pose.corners[i].y-to.corners[i].y)<0.01)
                 verify(!card.concealed)
                 animation.clear()
@@ -699,7 +724,9 @@ Item {
             flight.progress=0;verify(card.concealed)
             flight.progress=0.125;verify(Math.abs(Math.abs(flight.faceAngle)-90)<0.01)
             flight.progress=0.5;verify(!card.concealed);compare(card.faceOpacity,1);compare(flight.faceAngle,0)
+            compare(card.backOpacity,0)
             flight.progress=1;verify(!card.concealed);compare(card.faceOpacity,0.26);compare(flight.pose.rotation,0)
+            compare(card.backOpacity,0.18)
             animation.clear()
         }
         function test_knownFacedownFlipStartsDimmed() {
@@ -751,7 +778,9 @@ Item {
                 compare(value.text,slider.value+"%")
                 compare(known.faceOpacity,slider.value/100)
                 verify(unknown.concealed);compare(unknown.faceOpacity,1)
-                compare(findChild(hand,"card-998").faceOpacity,0.26)
+                const remembered=findChild(hand,"card-998")
+                compare(remembered.faceOpacity,slider.value/100)
+                compare(remembered.backOpacity,back.value/100)
                 animation.play({kind:"move",duration:1000,from:{location:2},to:{location:4},
                     fromCard:{code:89631139,known:true,location:2},
                     card:{code:89631139,known:true,faceDown:true,location:4,instance:99}})
@@ -762,6 +791,7 @@ Item {
                 compare(flight.presentedCard.faceOpacity,known.faceOpacity)
                 compare(flight.presentedCard.backOpacity,known.backOpacity)
                 back.value=0;compare(known.backOpacity,0)
+                compare(remembered.backOpacity,0)
                 back.value=100;compare(known.backOpacity,1)
                 mouseClick(item("setBackReset"));compare(known.backOpacity,0.18)
                 compare(known.faceOpacity,slider.value/100)
@@ -1362,6 +1392,8 @@ Item {
             verify(animation.exitingPractice);compare(animation.activeCount,4)
             compare(animation.returningLocation(monster),1);compare(animation.returningLocation(fusion),64)
             compare(animation.flights.filter(f=>f.motion==="dissolve").length,2)
+            verify(animation.flights.find(f=>f.instance===601).knownSet)
+            verify(!animation.flights.find(f=>f.instance===602).knownSet)
             verify(animation.movingInstances.indexOf(501)>=0)
             wait(570);verify(animation.exitingPractice);verify(animation.movingInstances.indexOf(501)>=0,"已经飞回的牌不能又在原处出现")
             tryCompare(animation,"exitingPractice",false);compare(animation.activeCount,0);compare(animation.movingInstances.length,0)
@@ -2164,6 +2196,7 @@ Item {
             verify(place(14).y+tile(14).height<=popup.availableHeight,"十五张卡在最小窗口也要全部显示")
             verify(tile(2).enabled && tile(7).enabled && tile(2).activatable && tile(7).activatable)
             compare(tile(7).faceOpacity,1,"可操作的里侧卡也显示完整亮度")
+            compare(tile(7).backOpacity,0)
             const wave=findChild(tile(2),"cardActivityLoader")
             tryVerify(()=>wave.item!==null && wave.item.waveProgress>0)
             verify(!wave.item.effectActive)

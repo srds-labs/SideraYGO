@@ -20,7 +20,6 @@ Rectangle {
     // 从第二排起就按固定比例叠放，增减卡片时已显示的行距不变。
     readonly property real rowStep: compact ? cardHeight * Geometry.sideStep : cardHeight + cardGap
     readonly property real headerHeight: compact ? 30 : 41
-    property bool dimFaceDown: false
     readonly property real cardGap: 2
     readonly property real horizontalPadding: Geometry.sidePadding
     readonly property real verticalPadding: 5
@@ -95,7 +94,6 @@ Rectangle {
                     selectable: !!panel.interaction && panel.interaction.selectable(modelData.instance)
                     activatable: !!panel.interaction && panel.interaction.activatable(modelData.instance)
                     cardData: modelData
-                    dimFaceDown: panel.dimFaceDown
                     onClicked: panel.cardActivated(modelData.instance, this)
                 }
             }
