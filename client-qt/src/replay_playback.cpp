@@ -50,15 +50,20 @@ bool DuelSession::loadReplay(const QByteArray& cache) {
         wire::Reader r(cache);if(r.take(6)!="YGEC1\n")throw wire::Error("录像缓存格式错误");
         const auto metadata=QJsonDocument::fromJson(r.take(int(r.u32()))).object();const auto names=metadata["players"].toArray();
         if(names.size()!=2)throw wire::Error("录像玩家信息无效");
-        QVector<QList<QByteArray>> steps;DuelState validation;validation.cardType=cardType;int frames=0;
+        QVector<QList<QByteArray>> steps;QVector<int> turnStarts;
+        DuelState validation;validation.cardType=cardType;int frames=0;
         while(r.left()) {
             const auto bytes=r.take(int(r.u32()));if(bytes.isEmpty() || ++frames>200000)throw wire::Error("录像事件数量无效");
             validation.apply(bytes);
-            if(quint8(bytes[0])!=6 || steps.isEmpty())steps.append(QList<QByteArray>{});
+            const int kind=quint8(bytes[0]);
+            if(kind!=6 || steps.isEmpty())steps.append(QList<QByteArray>{});
+            // MSG_NEW_TURN 对应的播放步，从 1 开始计数。区域刷新合并在同一步内。
+            if(kind==40)turnStarts.append(int(steps.size()));
             steps.last().append(bytes);
         }
         if(steps.isEmpty() || quint8(steps[0][0][0])!=4)throw wire::Error("录像缺少初始场面");
-        replaySteps_=std::move(steps);names_[0]=names[0].toString();names_[1]=names[1].toString();
+        replaySteps_=std::move(steps);replayTurnStarts_=std::move(turnStarts);
+        names_[0]=names[0].toString();names_[1]=names[1].toString();
         active_=true;joined_=inDuel_=host_=ready_=siding_=false;seat_=7;roomMode_=0;gameNumber_=1;
         matchWins_[0]=matchWins_[1]=matchDraws_=0;timeLimit_=0;timePlayer_=-1;timeLeft_[0]=timeLeft_[1]=0;clockTimer_.stop();
         replayMode_=true;replayPlaying_=replayLength()>1;replayPerspective_=0;replayPosition_=0;state_={};state_.cardType=cardType;
@@ -111,13 +116,25 @@ void DuelSession::stepReplay() {
         if(replayPlaying_)replayTimer_.start(duration);
     } catch(const std::exception& e){replayPlaying_=false;error_=QString::fromUtf8(e.what());emit changed();}
 }
-void DuelSession::seekReplay(int position) {
-    if(!replayMode_)return;
-    replayTimer_.stop();replayPlaying_=false;position=qBound(1,position,replayLength());
+void DuelSession::restoreReplayPosition(int position) {
+    replayTimer_.stop();
     state_={};state_.cardType=cardType;pendingOverlayMoves_.clear();eventText_.clear();emit replayReset();
     for(int i=0;i<position;++i)for(const auto& message:replaySteps_[i])state_.apply(message);
     state_.perspectivePlayer=replayPerspective_;replayPosition_=position;
+}
+void DuelSession::seekReplay(int position) {
+    if(!replayMode_)return;
+    replayPlaying_=false;
+    restoreReplayPosition(qBound(1,position,replayLength()));
     emit stateChanged();emit changed();
+}
+void DuelSession::seekReplayTurn(int turn) {
+    if(!replayMode_ || turn<1 || turn>replayTurnCount())return;
+    const int position=replayTurnStarts_[turn-1];
+    if(!replayPlaying_) {seekReplay(position);return;}
+    // 播放中让目标回合的提示和音效正常出现，跳过的步骤不触发演出。
+    restoreReplayPosition(position-1);
+    stepReplay();
 }
 void DuelSession::swapReplayView() {
     if(!replayMode_)return;

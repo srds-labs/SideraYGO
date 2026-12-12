@@ -5,6 +5,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QFile>
+#include <tuple>
 
 using namespace sidera;
 namespace {
@@ -15,6 +16,13 @@ QByteArray start(int player=0) {
     return b;
 }
 QByteArray draw(int p,quint32 code) {QByteArray b;wire::u8(b,90);wire::u8(b,p);wire::u8(b,1);wire::u32(b,code);return b;}
+QByteArray shuffleHand(int player,int count) {
+    QByteArray b;wire::u8(b,33);wire::u8(b,player);wire::u8(b,count);b.append(count*4,'\0');return b;
+}
+QByteArray confirmHand(int player,int slot,quint32 code) {
+    QByteArray b=QByteArray::fromHex("1f000101");wire::u32(b,code);
+    wire::u8(b,player);wire::u8(b,2);wire::u8(b,slot);return b;
+}
 QByteArray move(int p,int l,int s,int np,int nl,int ns,int pos,quint32 code) {
     QByteArray b;wire::u8(b,50);wire::u32(b,code);
     for(int v:{p,l,s,0,np,nl,ns,pos})wire::u8(b,v);wire::u32(b,0);return b;
@@ -29,6 +37,29 @@ QByteArray replayCache(const QList<QByteArray>& frames) {
 class NetworkTest:public QObject {
     Q_OBJECT
 private slots:
+    void replayTurnNavigation() {
+        const auto first=QByteArray::fromHex("2800"),second=QByteArray::fromHex("2801");
+        const auto refresh=QByteArray::fromHex("060004"),endPhase=QByteArray::fromHex("290002");
+        DuelSession s;
+        QVERIFY(s.loadReplay(replayCache({start(),refresh,first,draw(0,89631139),endPhase,second,refresh,draw(1,89631139),first})));
+        QCOMPARE(s.replayTurnCount(),3);
+        s.setReplaySpeed(4);s.swapReplayView();
+        QSignalSpy sounds(&s,&DuelSession::soundRequested);
+        s.seekReplayTurn(2);
+        QCOMPARE(s.replayPosition(),5);QCOMPARE(s.state().turn,2);QCOMPARE(s.state().phase,0);
+        QCOMPARE(s.state().scene()["opponentHand"].toList().size(),1);
+        QVERIFY(s.replayPlaying());QCOMPARE(s.replaySpeed(),4.0);
+        QCOMPARE(sounds.size(),1);QCOMPARE(sounds.takeFirst()[0].toString(),QStringLiteral("nextturn"));
+        s.seekReplay(6);
+        s.seekReplayTurn(1);
+        QVERIFY(!s.replayPlaying());QCOMPARE(s.replayPosition(),2);QCOMPARE(s.state().turn,1);
+        QVERIFY(s.state().scene()["opponentHand"].toList().isEmpty());
+        s.seekReplayTurn(0);QCOMPARE(s.replayPosition(),2);
+        s.seekReplayTurn(3);QCOMPARE(s.replayPosition(),7);
+        s.seekReplayTurn(4);QCOMPARE(s.replayPosition(),7);QVERIFY(sounds.isEmpty());
+        s.leave();QCOMPARE(s.replayTurnCount(),0);
+        QVERIFY(s.loadReplay(replayCache({start()})));s.seekReplayTurn(1);QCOMPARE(s.replayPosition(),1);
+    }
     void replayPerspectiveFollowsCurrentPlayer() {
         QByteArray hint=QByteArray::fromHex("a50006");wire::u32(hint,38723936);
         QByteArray chain(1,char(70));wire::u32(chain,100);chain+=QByteArray::fromHex("00080000000800");wire::u32(chain,0);wire::u8(chain,1);
@@ -1044,6 +1075,104 @@ private slots:
         QCOMPARE(s.scene(),before);
         auto damaged=wire::integer(1000);damaged.prepend(char(1));damaged.prepend(char(91));s.apply(damaged);
         QCOMPARE(s.info()["ownLP"].toInt(),7000);
+    }
+    void liveHandKeepsRevealsAcrossMaskedRefreshAndShuffle() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession session;
+        QVERIFY(session.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        const auto& state=session.state();
+        const auto hand=[&](int i){return state.card(state.instanceAt(0,2,i));};
+        peer->write(room(1)+wire::packet(1,start(1))+wire::packet(1,draw(0,0))+wire::packet(1,draw(0,0))
+            +wire::packet(1,confirmHand(0,0,123))+wire::packet(1,QByteArray::fromHex("0700020010000000010000000000000000000000"))
+            +wire::packet(1,QByteArray::fromHex("2800")));
+        QTRY_COMPARE(state.turn,1);
+        QCOMPARE(hand(0)["code"].toUInt(),123u);QVERIFY(!hand(0)["publicHand"].toBool());
+        const int id=state.instanceAt(0,2,0);
+        peer->write(wire::packet(1,shuffleHand(0,2))+wire::packet(1,QByteArray::fromHex("06000208000000000000000800000000000000"))
+            +wire::packet(1,QByteArray::fromHex("2801")));
+        QTRY_COMPARE(state.turn,2);
+        QVERIFY(state.card(id).isEmpty());QCOMPARE(hand(0)["code"].toUInt(),123u);
+        QVERIFY(hand(0)["inferred"].toBool());QVERIFY(!hand(0)["publicHand"].toBool());
+        // 卡号为零的候选不能把某个推测位置当成已确认的选卡信息。
+        peer->write(wire::packet(1,QByteArray::fromHex("0f01000101010000000000020000")));
+        QTRY_COMPARE(session.request()["message"].toInt(),15);
+        QCOMPARE(session.request()["options"].toList().first().toMap()["code"].toUInt(),0u);
+        peer->write(wire::packet(1,QByteArray::fromHex("0700020110000000030000007b00000000020105")));
+        QTRY_VERIFY(hand(1)["publicHand"].toBool());
+        QCOMPARE(hand(1)["code"].toUInt(),123u);QCOMPARE(hand(0)["code"].toUInt(),0u);
+        peer->write(wire::packet(1,QByteArray::fromHex("070002010800000000000000")));
+        QTRY_VERIFY(!hand(1)["publicHand"].toBool());QCOMPARE(hand(1)["code"].toUInt(),123u);
+    }
+    void mixedHandMatchesSetKindsAndReconcilesReveals() {
+        DuelState state;state.apply(start());state.rememberOpponentHand=true;
+        state.cardType=[](quint32 code){return code==101 ? 1u : code==102 ? 0x80002u : 4u;};
+        for(int code:{101,102,103,0,0}) state.apply(draw(1,code));
+        state.apply(shuffleHand(1,5));
+        const auto card=[&](int l,int s){return state.card(state.instanceAt(1,l,s));};
+        for(auto [l,s,code]:{std::tuple{8,5,102},std::tuple{8,1,103},std::tuple{4,0,101}}) {
+            state.apply(move(1,2,0,1,l,s,8,0));
+            QCOMPARE(card(l,s)["code"].toInt(),code);QVERIFY(card(l,s)["inferred"].toBool());
+        }
+        state.apply(QByteArray::fromHex("0701040010000000010000000000000000000000"));
+        QCOMPARE(card(4,0)["code"].toUInt(),101u);
+        // 先收到公开查询，后收到翻转召唤。冲突的怪兽只放回手牌一次。
+        state.apply(QByteArray::fromHex("070104000c00000001000000c9000000"));
+        state.apply(QByteArray::fromHex("40c900000001040001"));
+        QCOMPARE(card(4,0)["code"].toUInt(),201u);QVERIFY(!card(4,0)["inferred"].toBool());
+        QCOMPARE(card(2,0)["code"].toUInt(),101u);QCOMPARE(card(2,1)["code"].toUInt(),0u);
+        state.apply(confirmHand(1,1,103));
+        QCOMPARE(card(8,1)["code"].toUInt(),0u);
+        state.apply(QByteArray::fromHex("4667000000010201000102010000000001"));
+        QVERIFY(card(2,1)["effectActive"].toBool());QCOMPARE(card(8,5)["code"].toUInt(),102u);
+        state.apply(QByteArray::fromHex("2408010108050800000000"));
+        QCOMPARE(card(8,5)["code"].toUInt(),0u);
+    }
+    void mixedHandPreservesCopiesAndNewArrivals() {
+        DuelState state;state.apply(start());state.rememberOpponentHand=true;
+        for(int code:{123,123,456,0}) state.apply(draw(1,code));
+        state.apply(shuffleHand(1,4));state.apply(shuffleHand(1,4));
+        const auto copies=[&](int code){
+            int count=0;
+            for(const auto& card:state.scene()["opponentHand"].toList()) if(card.toMap()["code"].toInt()==code) ++count;
+            return count;
+        };
+        state.apply(draw(1,0));state.apply(confirmHand(1,4,123));
+        QCOMPARE(copies(123),3);
+        state.apply(confirmHand(1,2,123));state.apply(confirmHand(1,2,123));
+        QCOMPARE(copies(123),3);QCOMPARE(copies(456),1);
+        state.apply(move(1,2,3,1,16,0,1,456));
+        QCOMPARE(copies(456),0);QCOMPARE(copies(123),3);
+        state.apply(move(1,16,0,1,2,3,10,0));
+        QCOMPARE(copies(456),1);
+        state.apply(move(1,2,3,1,32,0,8,0));
+        state.apply(QByteArray::fromHex("070120000800000000000000"));
+        QCOMPARE(state.card(state.instanceAt(1,32,0))["code"].toUInt(),456u);
+        state.apply(start());state.apply(draw(1,0));QCOMPARE(copies(123),0);
+    }
+    void unknownDeckReturnForgetsOnlyUncertainHandAndSets() {
+        DuelState state;state.apply(start());state.rememberOpponentHand=true;
+        state.cardType=[](quint32){return 1u;};
+        state.apply(draw(1,111));state.apply(move(1,2,0,1,4,0,8,0));
+        for(int code:{222,333,0,0})state.apply(draw(1,code));
+        state.apply(shuffleHand(1,4));state.apply(move(1,2,2,1,4,1,8,0));
+        state.apply(draw(1,444));state.apply(move(1,2,3,1,1,0,8,0));
+        const auto card=[&](int l,int s){return state.card(state.instanceAt(1,l,s));};
+        QCOMPARE(card(4,1)["code"].toUInt(),222u);QCOMPARE(card(2,1)["code"].toUInt(),333u);
+        state.apply(draw(1,555u|0x80000000u));
+        auto back=move(1,2,0,1,1,0,8,0);
+        const auto snapshot=state.scene();
+        QVERIFY_EXCEPTION_THROWN(state.apply(back.chopped(1)),wire::Error);QCOMPARE(state.scene(),snapshot);
+        state.apply(back);
+        QCOMPARE(card(4,0)["code"].toUInt(),111u);QCOMPARE(card(4,1)["code"].toUInt(),0u);
+        QCOMPARE(card(2,0)["code"].toUInt(),0u);QCOMPARE(card(2,2)["code"].toUInt(),555u);
+        state.apply(confirmHand(1,1,666));QCOMPARE(card(2,0)["code"].toUInt(),0u);
+    }
+    void replayNeverInfersLiveHandPositions() {
+        DuelSession session;
+        QVERIFY(session.loadReplay(replayCache({start(),draw(1,123),draw(1,456),shuffleHand(1,2)})));
+        session.seekReplay(4);session.swapReplayView();
+        for(const auto& c:session.state().scene()["ownHand"].toList()) QCOMPARE(c.toMap()["code"].toUInt(),0u);
+        session.seekReplay(3);QCOMPARE(session.state().scene()["ownHand"].toList()[1].toMap()["code"].toUInt(),456u);
     }
     void shuffleClearsKnownHandAndTruncatedUpdatesAreAtomic() {
         DuelState s;s.apply(start());s.apply(draw(1,14558127));

@@ -36,6 +36,7 @@ class DuelSession : public QObject {
     Q_PROPERTY(bool replayPlaying READ replayPlaying NOTIFY changed)
     Q_PROPERTY(int replayPosition READ replayPosition NOTIFY changed)
     Q_PROPERTY(int replayLength READ replayLength NOTIFY changed)
+    Q_PROPERTY(int replayTurnCount READ replayTurnCount NOTIFY changed)
     Q_PROPERTY(double replaySpeed READ replaySpeed WRITE setReplaySpeed NOTIFY changed)
 public:
     explicit DuelSession(QObject* parent=nullptr);
@@ -65,12 +66,14 @@ public:
     bool replayPlaying() const {return replayPlaying_;}
     int replayPosition() const {return replayPosition_;}
     int replayLength() const {return int(replaySteps_.size());}
+    int replayTurnCount() const {return int(replayTurnStarts_.size());}
     double replaySpeed() const {return replaySpeed_;}
     void setReplaySpeed(double speed);
     bool loadReplay(const QByteArray& cache);
     Q_INVOKABLE void playReplay(bool playing);
     Q_INVOKABLE void stepReplay();
     Q_INVOKABLE void seekReplay(int position);
+    Q_INVOKABLE void seekReplayTurn(int turn);
     Q_INVOKABLE void swapReplayView();
     const DeckList& deck() const {return deck_;}
     Q_INVOKABLE bool sendChat(const QString& message);
@@ -123,6 +126,8 @@ private:
     bool practiceMode_=false;
     int practiceFrames_=0;
     QVector<QList<QByteArray>> replaySteps_;
+    QVector<int> replayTurnStarts_;
+    void restoreReplayPosition(int position);
     QTimer replayTimer_;
     bool replayMode_=false,replayPlaying_=false;
     bool animationBusy_=false;

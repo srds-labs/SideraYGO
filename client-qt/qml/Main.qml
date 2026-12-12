@@ -88,6 +88,11 @@ ApplicationWindow {
     }
 
     component OperationButton: ActionButton { leftPadding: 8; rightPadding: 8 }
+    component ReplayButton: UiButton {
+        Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+        Layout.preferredHeight: 32; font.pixelSize: 12
+        leftPadding: 4; rightPadding: 4
+    }
 
     Item {
     id: workspace
@@ -497,12 +502,33 @@ ApplicationWindow {
                     spacing: 3
                     ColumnLayout {
                         visible:window.session.replayMode;Layout.fillWidth:true;spacing:4
-                        Label {text:"录像回放";color:Theme.own;font.bold:true}
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Label {text:"录像回放";color:Theme.own;font.bold:true}
+                            Label {
+                                Layout.fillWidth: true; horizontalAlignment: Text.AlignRight
+                                color: Theme.secondary; font.pixelSize: 12
+                                text: window.session.info.turn > 0 ? "第 " + window.session.info.turn + " 回合" : ""
+                            }
+                        }
                         RowLayout {
                             Layout.fillWidth:true;spacing:4
-                            UiButton {objectName:"replayPlay";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:window.session.replayPlaying?"暂停":"播放";onClicked:window.session.playReplay(!window.session.replayPlaying)}
-                            UiButton {objectName:"replayPrevious";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"上一步";enabled:window.session.replayPosition>1;onClicked:window.session.seekReplay(window.session.replayPosition-1)}
-                            UiButton {objectName:"replayNext";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"下一步";enabled:window.session.replayPosition<window.session.replayLength;onClicked:{window.session.playReplay(false);window.session.stepReplay()}}
+                            ReplayButton {objectName:"replayPlay";text:window.session.replayPlaying?"暂停":"播放";onClicked:window.session.playReplay(!window.session.replayPlaying)}
+                            ReplayButton {objectName:"replayPrevious";text:"上一步";enabled:window.session.replayPosition>1;onClicked:window.session.seekReplay(window.session.replayPosition-1)}
+                            ReplayButton {objectName:"replayNext";text:"下一步";enabled:window.session.replayPosition<window.session.replayLength;onClicked:{window.session.playReplay(false);window.session.stepReplay()}}
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true; spacing: 4
+                            ReplayButton {
+                                objectName: "replayPreviousTurn"; text: "上一回合"
+                                enabled: window.session.info.turn > 1
+                                onClicked: window.session.seekReplayTurn(window.session.info.turn - 1)
+                            }
+                            ReplayButton {
+                                objectName: "replayNextTurn"; text: "下一回合"
+                                enabled: window.session.info.turn < window.session.replayTurnCount
+                                onClicked: window.session.seekReplayTurn(window.session.info.turn + 1)
+                            }
                         }
                         Slider {
                             id: replaySlider
@@ -531,8 +557,8 @@ ApplicationWindow {
                                 currentIndex: rates.indexOf(window.session.replaySpeed)
                                 onActivated: index => window.session.replaySpeed = rates[index]
                             }
-                            UiButton {objectName:"replaySwap";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"切换视角";onClicked:window.session.swapReplayView()}
-                            UiButton {objectName:"replayExit";Layout.fillWidth:true;Layout.preferredWidth:1;Layout.minimumWidth:0;Layout.preferredHeight:32;font.pixelSize:12;text:"退出录像";onClicked:window.session.leave()}
+                            ReplayButton {objectName:"replaySwap";text:"切换视角";onClicked:window.session.swapReplayView()}
+                            ReplayButton {objectName:"replayExit";text:"退出录像";onClicked:window.session.leave()}
                         }
                     }
                     Label {visible:client.engine.busy || !!client.engine.error;Layout.fillWidth:true;wrapMode:Text.Wrap;text:client.engine.error || client.engine.status;color:client.engine.error?Theme.error:Theme.own}

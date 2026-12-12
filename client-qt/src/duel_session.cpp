@@ -130,7 +130,7 @@ bool DuelSession::declareCard(int serial,quint32 code) {
 }
 void DuelSession::leave() {
     practiceMode_=false;practiceFrames_=0;
-    replayTimer_.stop();replayMode_=replayPlaying_=false;replaySteps_.clear();replayPosition_=0;emit replayReset();
+    replayTimer_.stop();replayMode_=replayPlaying_=false;replaySteps_.clear();replayTurnStarts_.clear();replayPosition_=0;emit replayReset();
     presentationTimer_.stop();pendingPresentation_.clear();
     active_=false; send(0x13); socket_.flush(); socket_.disconnectFromHost(); timeout_.stop();
     joined_=inDuel_=ready_=siding_=sideSubmitted_=false; password_.clear();createPacket_.clear(); clearRequest(); status_=QStringLiteral("已离开房间"); emit changed();
@@ -340,7 +340,10 @@ void DuelSession::handle(quint8 op,const QByteArray& body) {
             const auto before=state_;
             state_.cardType=cardType;
             try {state_.apply(body);} catch(const Error& e) {throw Error(QString("决斗消息 %1：%2").arg(msg).arg(QString::fromUtf8(e.what())).toUtf8().constData());}
-            if(msg==4)++gameNumber_;
+            if(msg==4) {
+                ++gameNumber_;
+                state_.rememberOpponentHand=!observer() && !practiceMode_;
+            }
             if(msg==3)waiting_=true;else if(msg==4 || msg==5)waiting_=false;
             if(msg==5 && before.winner<0) {timePlayer_=-1;const int winner=state_.info().value("winner").toInt();if(winner<2 && winner>=0)++matchWins_[winner];else ++matchDraws_;}
             updateEvent(body);
@@ -690,7 +693,7 @@ QVariantMap DuelSession::located(QVariantMap item,int p,int l,int s,int sub) {
     if(!item.value("code").toUInt()) {
         const auto known=state_.card(item.value("instance").toInt());
         const auto code=known.value("code").toUInt();
-        if(code && !known.value("viewLocked").toBool()) {
+        if(code && !known.value("inferred").toBool() && !known.value("viewLocked").toBool()) {
             item.insert("code",code);
             auto label=item.value("label").toString();const auto unknown=name(0);
             if(label==QStringLiteral("未公开卡片") || label==unknown)label=name(code);
@@ -884,6 +887,11 @@ bool DuelSession::prompt(const QByteArray& body) {
         publishRequest(QStringLiteral("选择猜拳"),options,1,1,false,"rps");
     } else throw Error(QString("尚未支持的对战选择（消息 %1），连接已停止。请先在测试房间使用").arg(msg).toUtf8().constData());
     r.end();
+    // 选卡列表也可能首次公开对方手牌或纠正先前的盖卡推测。
+    if(state_.rememberOpponentHand && std::any_of(options.cbegin(),options.cend(),[](const QVariant& value) {
+        const auto item=value.toMap();
+        return item.value("relativePlayer").toInt()==1 && item.value("code").toUInt();
+    })) emit stateChanged();
     if(practiceMode_ && selectingPlayer==1 && !request_.isEmpty()) {
         request_["title"]=QStringLiteral("对方选择 · ")+request_["title"].toString();emit requestChanged();
     }

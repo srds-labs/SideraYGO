@@ -10,7 +10,7 @@ public:
     explicit DuelAudio(QObject* parent=nullptr);
     ~DuelAudio() override;
     void setRoot(const QString& root);
-    void play(const QString& name, float rate=1);
+    void play(const QString& name);
     void setScene(const QString& scene);
 private:
     struct Impl;
