@@ -649,18 +649,24 @@ Item {
             const original=ladder.feed, list=item("ladderWatchList")
             const players=Array.from({length:20},(_,i)=>({player:"对战玩家"+i,rank:i+1,score:1650-i,art:[89631139],
                 filename:"白龙 - 玩家"+i,deck:"白龙",link:"https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127"}))
-            const games=Array.from({length:4},(_,i)=>({id:"r"+i,priority:i,sides:[{name:"北极星"+i},{name:"银河"+i}]}))
+            const games=Array.from({length:4},(_,i)=>({id:"r"+i,priority:i,sides:[{name:"北极星"+i,score:1650-i},{name:"银河"+i}]}))
             const fixture={players:players,games:games,rankStatus:"",roomStatus:"",setActive:()=>{},retry:()=>{}}
             testDriver.useTemporaryReplayLibrary(true)
             try{
                 ladder.feed=fixture
                 list.feed=fixture
-                for(let size of [[1100,760],[1440,940],[2560,1370]]){
+                for(let size of [[1100,760],[1440,940],[2560,1440],[2560,1370]]){
                     ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
                     const left=item("rankingPanel"),right=item("watchPanel")
                     verify(left.y+left.height<ladder.height-95)
                     verify(left.x+left.width+1000*item("duelStage").sceneScale<=right.x)
+                    verify(item("rankingTrophy").visible)
                     verify(item("rankEntry9").visible)
+                    verify(item("rankArt9").visible)
+                    compare(item("rankArt9").record.code,89631139)
+                    verify(item("rankUnit9").visible)
+                    verify(item("watchUnit2-0").visible)
+                    verify(!item("watchUnit2-1").visible)
                     verify(item("watchGame2").visible)
                     verify(!findChild(ladder,"watchGame3"))
                 }

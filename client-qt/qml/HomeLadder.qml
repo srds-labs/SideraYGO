@@ -16,7 +16,8 @@ Item {
         else if (client.mycard.busy) { dismiss.stop(); problem=notice }
         else warn(notice)
     }
-    function railFor(w) { return Math.max(196, Math.min(252, (w-872)/2-32)) }
+    // 16:9 全屏比同屏最大化时的设计宽度更小。两栏随可用宽度缩放，保留完整信息。
+    function railFor(w) { return Math.max(212, Math.min(252, w * 0.175)) }
     function insetFor(w) { return w<1320 ? 10 : 24 }
     readonly property real rail: railFor(width)
     readonly property real inset: insetFor(width)
@@ -89,8 +90,8 @@ Item {
         height:59+10*root.rowHeight
         readonly property bool narrow: width<225
         readonly property var rows: root.feed.players.slice(root.page*10,root.page*10+10)
-        HomeIcon { glyph:3; ink:"#ffda91";width:22;x:12;y:15;visible:!board.narrow }
-        Caption { x:board.narrow?10:40; height:51;text:"天梯排行";font.bold:true;font.pixelSize:board.narrow?15:17 }
+        HomeIcon { objectName:"rankingTrophy";glyph:3;ink:"#ffda91";width:board.narrow?19:22;x:board.narrow?9:12;y:(51-height)/2 }
+        Caption { x:board.narrow?34:40; height:51;text:"天梯排行";font.bold:true;font.pixelSize:board.narrow?15:17 }
         Row {
             anchors.right:parent.right; anchors.rightMargin:7; spacing:1
             Repeater {
@@ -123,7 +124,7 @@ Item {
                 required property var modelData
                 readonly property int place:modelData.rank
                 readonly property color hue:place===1?"#ffd891":place===2?"#d6e9ff":place===3?"#ffb685":"#a6bcd7"
-                readonly property int leftInset: board.narrow?31:78
+                readonly property real leftInset: thumbnail.x+thumbnail.width+(board.narrow?6:9)
                 y:54+index*height;width:board.width;height:root.rowHeight
                 Rectangle {
                     visible:row.place<=3;x:1;width:parent.width-2;height:parent.height-1
@@ -134,39 +135,48 @@ Item {
                         GradientStop { position:1;color:"transparent" }
                     }
                 }
-                NumberLabel { x:4;y:1;width:26;height:parent.height;text:row.place;color:row.hue }
+                NumberLabel { x:board.narrow?1:4;y:1;width:26;height:parent.height;text:row.place;color:row.hue }
                 Item {
-                    visible:!board.narrow; x:33;y:(parent.height-35)/2;width:35;height:35;clip:true
-                    Image {
+                    id:thumbnail
+                    x:board.narrow?28:32;y:(parent.height-height)/2
+                    width:board.narrow?29:35;height:width;clip:true
+                    CardImage {
                         id:art
-                        source: {
+                        objectName:"rankArt"+row.index
+                        thumbnail:true
+                        record: {
                             const count=client.cardCount
-                            if(count && !board.narrow)for(const code of row.modelData.art){
-                                const picture=client.cardInfo(code).image
-                                if(picture)return picture
+                            let first=null
+                            if(count)for(const code of row.modelData.art){
+                                const card=client.cardInfo(code)
+                                if(card.image)return card
+                                if(!first)first=card
                             }
-                            return ""
+                            return first
                         }
-                        asynchronous:true;mipmap:true;smooth:true;width:45;height:65.25;x:-5;y:-11.2
+                        asynchronous:true;mipmap:true;smooth:true
+                        width:parent.width*45/35;height:width*1.45
+                        anchors.horizontalCenter:parent.horizontalCenter;y:-parent.height*0.32
                     }
-                    Caption {visible:art.status!==Image.Ready;anchors.fill:parent;color:Theme.secondary;font.pixelSize:13;text:row.modelData.deck.replace(/^60/,"").substring(0,2)}
+                    Caption {visible:!art.imageAvailable;anchors.fill:parent;color:Theme.secondary;font.pixelSize:13;text:row.modelData.deck.replace(/^60/,"").substring(0,2)}
                     Rectangle {anchors.fill:parent;color:"transparent";border.color:"#58c2dafa";radius:2}
                 }
                 Caption {
                     x:row.leftInset;y:2;width:points.x-x-6;height:parent.height/2;text:row.modelData.player
-                    font.pixelSize:board.narrow?14:15;font.weight:row.place<=3?Font.DemiBold:Font.Medium
+                    font.pixelSize:board.narrow?14:15;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12
+                    font.weight:row.place<=3?Font.DemiBold:Font.Medium
                     horizontalAlignment:Text.AlignLeft;color:row.place===1?row.hue:Theme.text
                 }
                 Caption {
                     x:row.leftInset;y:parent.height/2;width:row.width-x-8;height:parent.height/2-2
-                    text:row.modelData.deck;font.pixelSize:13;horizontalAlignment:Text.AlignLeft;color:"#abc8e6"
+                    text:row.modelData.deck;font.pixelSize:13;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12;horizontalAlignment:Text.AlignLeft;color:"#abc8e6"
                 }
                 NumberLabel {
                     id: points
-                    anchors.right:parent.right;anchors.rightMargin:board.narrow?12:37;y:3;height:parent.height/2
+                    anchors.right:rankUnit.left;anchors.rightMargin:5;y:3;height:parent.height/2
                     text:row.modelData.score;color:row.place<=3?row.hue:"#b6dfff"
                 }
-                NumberLabel {visible:!board.narrow;anchors.right:parent.right;anchors.rightMargin:11;y:4;height:parent.height/2;text:"D.P";font.pixelSize:11;font.bold:false;color:"#a4bdd8"}
+                NumberLabel {id:rankUnit;objectName:"rankUnit"+row.index;anchors.right:parent.right;anchors.rightMargin:board.narrow?8:11;y:4;height:parent.height/2;text:"D.P";font.pixelSize:11;font.bold:false;color:"#a4bdd8"}
                 Hair {visible:row.index<9;y:parent.height-0.5;opacity:0.57}
                 Hit {
                     objectName:"rankEntry"+row.index
@@ -213,13 +223,13 @@ Item {
                         required property var modelData
                         x:13;y:duo.height/2-14+(index-0.5)*36;width:duo.width-26;height:28
                         Rectangle {x:1;y:8;width:3;height:12;radius:1.5;color:side.index?"#d7aeff":"#8addff"}
-                        Caption {x:12;height:28;width:parent.width-42-(rating.visible?rating.width+6:0);text:side.modelData.name;font.weight:Font.Medium;horizontalAlignment:Text.AlignLeft}
+                        Caption {x:12;height:28;width:parent.width-42-(rating.visible?rating.width+6:0);text:side.modelData.name;fontSizeMode:Text.HorizontalFit;minimumPixelSize:12;font.weight:Font.Medium;horizontalAlignment:Text.AlignLeft}
                         Row {
                             id:rating
                             anchors.right:parent.right;anchors.rightMargin:31;height:28;spacing:4
                             visible:side.modelData.score!==undefined
                             NumberLabel {height:30;text:side.modelData.score??"";color:"#ffdb96"}
-                            NumberLabel {visible:!board.narrow;height:30;text:"D.P";color:"#ccbd9e";font.pixelSize:11;font.bold:false}
+                            NumberLabel {objectName:"watchUnit"+duo.index+"-"+side.index;height:30;text:"D.P";color:"#ccbd9e";font.pixelSize:11;font.bold:false}
                         }
                     }
                 }
