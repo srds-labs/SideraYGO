@@ -390,6 +390,7 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
         const auto desc=r.u32();
         const int n=r.u8();
         declaring_=n;
+        pendingTargets_.clear();
         if(n==2) {
             if(auto* first=find(links_.value(1)))(*first)["chainStart"]=true;
         }
@@ -399,20 +400,32 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
         break;
     }
     case 83: {
-        auto* row=find(links_.value(declaring_));
-        if(!row)break;
+        if(!declaring_)break;
+        // 先保存当时可见的身份和选择顺序，等发动确认后再按实例写入，避免费用短暂闪成对象。
         const int count=r.u8();
         for(int i=0;i<count;++i) {
             const int p=r.u8(),l=r.u8(),s=r.u8(),sub=r.u8();
             const auto code=state.historyCode(p,l,s,sub);
             const int id=state.instanceAt(p,l,s,sub);
-            addHistoryCard(*row,code,side(p),id);
-            if(code)addCard(*row,"targets",id);
+            pendingTargets_.append({code,side(p),id});
         }
-        if(count)(*row)["label"]=QStringLiteral("对象");
         break;
     }
-    case 71: declaring_=0;break;
+    case 71: {
+        const int link=r.u8();
+        if(link!=declaring_)break;
+        declaring_=0;
+        if(pendingTargets_.isEmpty())break;
+        if(auto* row=find(links_.value(link))) {
+            for(const auto& target:std::as_const(pendingTargets_)) {
+                addHistoryCard(*row,target.code,target.side,target.instance);
+                if(target.code)addCard(*row,"targets",target.instance);
+            }
+            (*row)["label"]=QStringLiteral("对象");
+        }
+        pendingTargets_.clear();
+        break;
+    }
     case 72: case 73: case 75: case 76: {
         const int n=r.u8();
         if(msg==72)resolving_=n;
@@ -464,6 +477,9 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
         const int p=r.u8(),l=r.u8();r.skip(2);
         const int np=r.u8(),nl=r.u8(),ns=r.u8(),pos=r.u8();
         const auto reason=r.u32();
+        // 费用移动后立即排除旧提示。同一实例在新区域仍可被重新选为真正的对象。
+        if(declaring_ && !pendingTargets_.isEmpty())
+            pendingTargets_.removeIf([&](const PendingTarget& target){return !state.isPendingTarget(target.instance);});
         if(!pendingSets_.isEmpty() && (l==4 || l==8) && nl)
             pendingSets_.remove(state.instanceAt(np,nl,ns,pos));
         const auto label=destination(nl);

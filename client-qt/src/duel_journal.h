@@ -43,6 +43,8 @@ private:
     void markChanged() { changed_=true; grouped_.reset(); }
     int next_=1, declaring_=0, resolving_=0, attack_=0;
     QMap<int,int> links_;
+    struct PendingTarget {quint32 code; int side,instance;};
+    QList<PendingTarget> pendingTargets_;
     QMap<int,int> summons_;
     struct Arrival {int zone=0,player=-1;};
     QMap<int,Arrival> arrivals_;

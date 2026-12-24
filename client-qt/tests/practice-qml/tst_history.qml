@@ -138,6 +138,51 @@ Item {
                 tryVerify(()=>saved)
             }
         }
+        function test_costSelectionIsNotTarget() {
+            if(testDriver.practiceDataRoot())
+                verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            testDriver.startSideLobby()
+            tryCompare(client.session,"inLobby",true)
+            testDriver.sideTransition(true)
+            const send=hex=>testDriver.roomPacket(1,hex)
+            const u32=n=>[0,8,16,24].map(b=>((n>>b)&255).toString(16).padStart(2,"0")).join("")
+            const trap=24749710, cost=70405001, summoned=44001993
+            send("040005401f0000401f000028000f0028000f00")
+            tryCompare(client.session,"inDuel",true)
+            tryVerify(()=>!item("homeTransition").moving)
+            send("5a010100000000")
+            send("32"+u32(trap)+"000000000108000100000000")
+            send("32"+u32(cost)+"000000000104000100000000")
+            send("2800");send("290400")
+            // 两颗心灵②：对方选中场上的怪兽支付费用，回手帧不再公开卡号。
+            send("46"+u32(trap)+"01080000010800"+u32(trap*16+1)+"03")
+            send("530101040001")
+            send("3200000000010400010102010880000000")
+            send("4703");send("4803")
+            send("32"+u32(summoned)+"010200080104000100080000")
+            send("3e"+u32(summoned)+"01040001");send("3f");send("4903")
+            const panel=item("duelHistory"),view=item("historyEntries")
+            tryVerify(()=>panel.messages.some(r=>r.source===trap && r.done),10000)
+            tryVerify(()=>view.atYEnd && !!view.itemAtIndex(view.count-1))
+            const row=view.itemAtIndex(view.count-1)
+            compare(row.event.source,trap)
+            if(captureDirectory) {
+                wait(250)
+                let saved=false
+                verify(row.grabToImage(image=>{saved=image.saveToFile(captureDirectory+"/cost-selection.png")},
+                                       Qt.size(Math.round(row.width*2),Math.round(row.height*2))))
+                tryVerify(()=>saved)
+            }
+            compare(row.branches.length,2)
+            compare(row.branches[0].why,"费用")
+            compare(row.branches[0].cards[0],cost)
+            compare(row.branches[1].label,"手卡特召")
+            compare(row.branches[1].cards[0],summoned)
+            const expanded=client.session.duelHistory.find(r=>r.source===trap)
+            compare(expanded.label,"发动")
+            verify(!expanded.cards)
+        }
         function test_returnHandBeforeRedraw() {
             if(testDriver.practiceDataRoot())
                 verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))

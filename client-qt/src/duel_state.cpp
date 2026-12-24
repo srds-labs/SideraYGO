@@ -664,6 +664,7 @@ void DuelState::parse(Reader& r) {
     // 保留中间的提示和区域查询。其他动作不能沿用前一次翻开的信息。
     if(msg!=2 && msg!=6 && msg!=7 && msg!=70) openingSpell_=0;
     if(msg==40 || msg==41 || msg==74) activationInstance_=0;
+    if(msg==70 || msg==74 || msg==5 || msg==162)pendingTargets_.clear();
     if(msg!=6 && msg!=7)pendingImpermanence_={};
     // 同一实例离墓后可能在本次连锁内再次入墓。保留来源追踪，但不再沿用旧环的展示顺序。
     const auto leaveGrave = [this](int id, int player=-1, int sequence=-1) {
@@ -719,6 +720,9 @@ void DuelState::parse(Reader& r) {
             }
         }
         auto c = l ? remove(p,l,s,pos) : create();
+        // HintSelection 和取对象共用 MSG_BECOME_TARGET。只排除本环提示后付作费用的实例，
+        // 先前连锁的真实对象仍由 clearRelations 正常记为离场。
+        if((reason&0x80) && l!=nl && c.id)pendingTargets_.remove(c.id);
         if((l==4 || l==8) && (l!=nl || ((pos&5) && (npos&10))))resetFieldCounts(c.id);
         if((l!=nl || p!=np) && attack_.involves(c.id))clearAttackDeclaration();
         // 先按离开前的视角记账。录像移动帧可能带私有卡号，随后区域刷新也可能清空身份。
@@ -990,7 +994,19 @@ void DuelState::parse(Reader& r) {
         if(cl==16) chainLinks_[link]["graveTop"]=int(zone(cp,16).size())-1;
         break;
     }
-    case 71: {const int link=r.u8();if(chainLinks_.contains(link)) chainLinks_[link]["confirmed"]=true;break;}
+    case 71: {
+        const int link=r.u8();
+        if(!chainLinks_.contains(link))break;
+        chainLinks_[link]["confirmed"]=true;
+        if(link==chainCount && !pendingTargets_.isEmpty()) {
+            chainLinks_[link]["targeted"]=true;
+            // 未知位置可表示发生过取对象，但不能建立卡片关联。
+            pendingTargets_.remove(0);
+            chainTargets_[link].swap(pendingTargets_);
+            pendingTargets_.clear();
+        }
+        break;
+    }
     case 72: {const int link=r.u8();activeEffect_=chainCards_.value(link);resolvingEffect_=true;if(chainLinks_.contains(link))chainLinks_[link]["resolving"]=true;break;}
     case 73: case 75: case 76: {
         const int link=r.u8();
@@ -1025,9 +1041,13 @@ void DuelState::parse(Reader& r) {
     }
     case 83: {
         const int n=r.u8();
-        if(n && chainLinks_.contains(chainCount) && !chainLinks_[chainCount].value("confirmed").toBool())
-            chainLinks_[chainCount]["targeted"]=true;
-        for(int i=0;i<n;++i) {const int id=packedInstance(r.u32());if(id && chainCount) chainTargets_[chainCount].insert(id);}break;
+        const bool declaring=chainLinks_.contains(chainCount) && !chainLinks_[chainCount].value("confirmed").toBool();
+        for(int i=0;i<n;++i) {
+            const int id=packedInstance(r.u32());
+            if(declaring)pendingTargets_.insert(id);
+            else if(id && chainCount)chainTargets_[chainCount].insert(id);
+        }
+        break;
     }
     case 162: {
         resetTurnUses();

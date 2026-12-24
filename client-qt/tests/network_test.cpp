@@ -1221,6 +1221,69 @@ private slots:
         QCOMPARE(session.duelHistory(),rows);
         QCOMPARE(session.historyGroups(),groups);
     }
+    void journalSeparatesCostHintsFromChainTargets() {
+        const auto hex=[](const char* s){return QByteArray::fromHex(s);};
+        auto cost=move(0,4,0,0,2,0,8,0);
+        cost.replace(13,4,wire::integer(0x80));
+        // C1 取第一张为对象。C2 提示同一张并回手付费，再取另一张同名卡为对象。
+        const QList<QByteArray> frames{start(),hex("2800"),move(0,0,0,0,4,0,1,111),
+            move(0,0,0,0,4,1,1,111),move(0,0,0,0,8,0,1,222),move(0,0,0,0,4,2,1,333),
+            hex("46")+wire::integer(222)+hex("000800000008000000000001"),hex("530100040001"),hex("4701"),
+            hex("46")+wire::integer(333)+hex("000402000004020000000002"),
+            hex("530100040001"),cost,hex("530100040101"),hex("4702")};
+        DuelSession session;
+        QVERIFY(session.loadReplay(replayCache(frames)));
+        session.playReplay(false);
+        session.seekReplay(frames.size()-3);
+        const int paid=session.state().instanceAt(0,4,0),other=session.state().instanceAt(0,4,1);
+        QVERIFY(paid && other && paid!=other);
+        QVERIFY(!session.historyGroups().last().toMap().contains("cards"));
+        const auto check=[&] {
+            const auto links=session.state().info()["chainLinks"].toList();
+            QCOMPARE(links.size(),2);
+            QVERIFY(links.first().toMap()["lostTarget"].toBool());
+            const auto second=links.last().toMap();
+            QVERIFY(!second["lostTarget"].toBool());
+            QVERIFY(second["targeted"].toBool());
+            QCOMPARE(second["targets"].toList(),QVariantList{other});
+            const auto rows=session.historyGroups();
+            QCOMPARE(rows.at(rows.size()-2).toMap()["targets"].toList(),QVariantList{paid});
+            const auto row=rows.last().toMap();
+            QCOMPARE(row["targets"].toList(),QVariantList{other});
+            const auto branches=row["branches"].toList();
+            QCOMPARE(branches.size(),2);
+            QCOMPARE(branches.first().toMap()["why"].toString(),QStringLiteral("费用"));
+            QCOMPARE(branches.last().toMap()["label"].toString(),QStringLiteral("对象"));
+            QCOMPARE(branches.last().toMap()["cardRefs"].toList().first().toMap()["instance"].toInt(),other);
+        };
+        session.seekReplay(frames.size());check();
+        session.swapReplayView();check();
+        session.seekReplay(frames.size()-4);
+        for(int i=0;i<4;++i)session.stepReplay();
+        check();
+    }
+    void journalAllowsTargetingThePaidCardInItsNewZone() {
+        DuelState state;
+        DuelJournal journal;
+        const auto send=[&](const QByteArray& b){state.apply(b);journal.record(b,state,1);};
+        send(start());send(QByteArray::fromHex("2800"));
+        send(move(0,0,0,0,8,0,1,222));
+        send(move(0,0,0,0,4,0,1,111));
+        send(move(0,0,0,0,4,1,1,333));
+        send(QByteArray::fromHex("46")+wire::integer(222)+QByteArray::fromHex("000800000008000000000001"));
+        send(QByteArray::fromHex("53020004000100040101"));
+        for(int i:{0,1}) {
+            auto cost=move(0,4,i,0,16,i,1,i?333:111);
+            cost.replace(13,4,wire::integer(0x82));
+            send(cost);
+        }
+        send(QByteArray::fromHex("530100100001")); // 改取刚送入墓地的第一张
+        send(QByteArray::fromHex("4701"));
+        const auto row=journal.groups().last().toMap();
+        QCOMPARE(row["cards"].toList(),QVariantList{111u});
+        QCOMPARE(row["targets"].toList(),QVariantList{state.instanceAt(0,16,0)});
+        QCOMPARE(row["branches"].toList().first().toMap()["cards"].toList(),QVariantList({111u,333u}));
+    }
     void journalGroupsMaterialsAndRepeatedLinks() {
         auto material=move(0,4,0,0,16,0,1,14558127);
         material.replace(13,4,wire::integer(8));

@@ -697,7 +697,7 @@ private slots:
             state.apply(QByteArray::fromHex(hex));
         const auto cost=state.effectUses(29369059,0,0).last().toMap();
         QCOMPARE(cost["banishCost"],QVariant(true));
-        QCOMPARE(cost["targeted"],QVariant(true));
+        QVERIFY(!cost["targeted"].toBool());
     }
     void turnEffectHistoryFollowsReplay() {
         const QByteArray meta=R"({"players":["first","second"]})";

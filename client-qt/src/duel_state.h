@@ -49,6 +49,7 @@ public:
     QVariantList effectUses(quint32 code, int instance, int player,
                             const std::function<quint32(quint32)>& scriptCode = {}) const;
     int declaringSource(int player) const;
+    bool isPendingTarget(int instance) const {return pendingTargets_.contains(instance);}
     QVariantMap scene() const;
     QJsonObject synchroSnapshot(quint32 target,int extra) const;
     QJsonObject shadowSnapshot() const;
@@ -134,6 +135,7 @@ private:
     void resetTurnUses();
     void resetFieldCounts(int instance);
     QMap<int,QSet<int>> chainTargets_, cardTargets_;
+    QSet<int> pendingTargets_;
     QMap<int,int> equipTargets_;
     int activeEffect_ = 0;
     bool resolvingEffect_ = false;
