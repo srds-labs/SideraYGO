@@ -148,7 +148,15 @@ ApplicationWindow {
     property bool videoRendering: false
     property var videoExport: null
     property bool exitApproved: false
-    readonly property var exitDeck: replayLibrary.deckDocument?.dirty ? replayLibrary.deckDocument : client.deckEditor
+    property var rankDocument: null
+    property var rankEntry: null
+    readonly property var exitDeck: rankDocument?.dirty ? rankDocument
+        : replayLibrary.deckDocument?.dirty ? replayLibrary.deckDocument : client.deckEditor
+    function watchGame(game) {
+        if (!deckAvailable || session.active) return
+        if (!client.mycard.loggedIn) {mycardDialog.openProfile();return}
+        client.mycard.watch(game.id,game.sides[0].name,game.sides[1].name)
+    }
     readonly property bool preparingPractice: !homeTransition.departing
         && (homeTransition.staged || homeTransition.retracting || session.inLobby || (client.homeMode && !session.active))
     readonly property real homeOpacity: (1 - practiceDeckPicker.zoom) * (homeTransition.moving ? homeTransition.header : 1)
@@ -356,7 +364,7 @@ ApplicationWindow {
         && !deckEditorDialog.visible && !practiceDeckPicker.visible && !practiceOpening.visible
         && !replayLibrary.visible && !replayLibrary.deckDocument && !replayDialog.visible && !connectionDialog.visible
         && !homeCardSearch.visible && !seriesDialog.visible && !cardReference.visible && !folderDialog.visible
-        && !exitDialog.visible && !mycardDialog.visible && !sky.settingsOpen && !legacyDialog.visible
+        && !watchList.visible && !exitDialog.visible && !mycardDialog.visible && !sky.settingsOpen && !legacyDialog.visible
     LegacyImportDialog {
         id: legacyDialog
         canSuggest: workspace.resourceHomeIdle && !window.clientPhase && !window.resourcePhase && !window.offerEngine
@@ -653,13 +661,40 @@ ApplicationWindow {
                     Behavior on roomSlide { NumberAnimation { duration: 200; easing.type: Easing.InOutCubic } }
                     readonly property real roomReserve: roomRail.width + 17
                     readonly property real roomSpace: roomReserve * roomSlide
-                    readonly property real sceneScale: scaleFor(width-roomSpace,height)
+                    function homeScaleFor(w,h) {
+                        const freeWidth=w-2*(homeLadder.railFor(w)+homeLadder.insetFor(w)+8)
+                        // 收起两栏时同步让出空间，保留进场发牌时原有的镜头起点。
+                        const full=scaleFor(w,h)
+                        return full-Math.max(0,full-freeWidth/1000)*(homeTransition.moving ? homeTransition.header : 1)
+                    }
+                    readonly property real sceneScale: window.preparingPractice
+                        ? homeScaleFor(width,height)*(1-roomSlide)+scaleFor(width-roomSpace,height)*roomSlide
+                        : scaleFor(width-roomSpace,height)
                     // 首页整张牌桌使用同一相机，场地、卡堆、翻盖共用投影。
                     readonly property real playHeight:height-window.reserveHeight-10
                     readonly property real playScale:Math.min((width-2*window.sidePanelWidth-32)/1000,
                         (playHeight-36-Math.max(24,Math.min(48,playHeight*0.055)))/scaleHeight)
                     // 右侧玩家、操作和时点光带沿整张牌桌排布，卡片可铺到浮窗下方。
                     clip: !window.preparingPractice && !homeTransition.moving
+                    HomeLadder {
+                        id:homeLadder
+                        anchors.fill:parent;z:7
+                        opacity:window.homeOpacity
+                        visible:window.preparingPractice && !window.inRoom && opacity>0
+                        canOpen:window.homeInput && window.deckAvailable && !window.session.active
+                        active:window.visible && window.visibility!==Window.Minimized && client.homeMode
+                            && !window.session.active && !intro.active && !deckEditorDialog.visible && !replayLibrary.visible
+                        onDeckRequested: entry=>{
+                            if(!homeLadder.canOpen || deckEditorDialog.visible)return
+                            const draft=client.openRankDeck(entry.link)
+                            if(!draft){homeLadder.warn("无法打开这份卡组");return}
+                            window.rankEntry=entry
+                            window.rankDocument=draft
+                            deckEditorDialog.open()
+                        }
+                        onWatchRequested: game=>window.watchGame(game)
+                        onListRequested: watchList.open()
+                    }
                     HomeHeader {
                         id: homeHeader
                         objectName: "homeHeader"
@@ -818,7 +853,9 @@ ApplicationWindow {
                         account:client.mycard
                         onAccountClicked:mycardDialog.openProfile()
                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                        anchors.leftMargin: window.preparingPractice ? 24 : 0; anchors.rightMargin: window.preparingPractice ? 10 : 0
+                        anchors.leftMargin: window.preparingPractice
+                              ? (!window.inRoom ? parent.width-homeLadder.inset-homeLadder.rail : 24) : 0
+                        anchors.rightMargin: window.preparingPractice ? 10 : 0
                         anchors.topMargin: window.preparingPractice ? 74 : 0; z: 5
                         info: intermission.idle ? {ownName:window.session.info.ownName,opponentName:window.session.info.opponentName} : window.session.info
                         live: client.liveMode && !intermission.idle
@@ -826,7 +863,8 @@ ApplicationWindow {
                         videoPortraits: window.videoRendering ? window.videoPortraits : []
                         // 按本局昵称复用已加载的头像，换视角不重新请求，退出录像后释放。
                         replayMode: !window.videoRendering && (window.session.replayMode || window.session.takeoverMode)
-                        homeScale: window.sizes.hud / Theme.homeSizes.hud
+                        homeScale: window.preparingPractice && !window.inRoom
+                            ? homeLadder.rail / (accountLoggedIn ? 232 : 184) : window.sizes.hud / Theme.homeSizes.hud
                     }
                     // 练习起手由牌堆飞入。手牌栏直接用镜头到位后的布局，落下后不再随桌面上移。
                     Item { id: practiceHands; anchors.fill: tabletopRig; z: 2 }
@@ -841,7 +879,7 @@ ApplicationWindow {
                         readonly property real homeUi: Theme.windowScale(window.width,window.height,Theme.homeSizes)
                         readonly property real homeHeight: Math.round(window.height/homeUi)-24
                         readonly property real homeWidth: Math.round(window.width/homeUi)-24
-                        readonly property real homeScene: duelStage.scaleFor(homeWidth,homeHeight)
+                        readonly property real homeScene: duelStage.homeScaleFor(homeWidth,homeHeight)
                         readonly property real homeScale: homeUi*homeScene
                         // 盒身沿桌面向玩家移动 20，抵消出光点在 20° 透视下的纵向位移。
                         readonly property real homeLift: homeProjection.sourceDepth(practiceStorage.fieldY)-homeProjection.sourceDepth(480)
@@ -1459,6 +1497,11 @@ ApplicationWindow {
         id: cardReference
         presentationCenter: workspace.dialogCenter
     }
+    WatchList {
+        id:watchList
+        presentationCenter:workspace.dialogCenter
+        onSelected: game=>window.watchGame(game)
+    }
     MyCardDialog {
         id:mycardDialog;presentationCenter:workspace.dialogCenter;avatarLookupEnabled:window.avatarLookupEnabled
     }
@@ -1662,9 +1705,14 @@ ApplicationWindow {
         homeIdle: workspace.resourceHomeIdle && !homeProjection.loading && !window.clientPhase
             && !window.resourcePhase && !window.offerEngine
         onSeriesRequested: (name, code) => seriesDialog.lookup(name, code)
-        editor: replayLibrary.deckDocument || client.deckEditor
-        replayTitle: replayLibrary.deckDocument ? replayLibrary.deckTitle : ""
-        onClosed: if (replayLibrary.deckDocument) replayLibrary.open()
+        editor: window.rankDocument || replayLibrary.deckDocument || client.deckEditor
+        rankName: window.rankEntry?.filename || ""
+        replayTitle: window.rankEntry ? window.rankEntry.player+" · "+window.rankEntry.deck
+            : replayLibrary.deckDocument ? replayLibrary.deckTitle : ""
+        onClosed: {
+            if(window.rankDocument){window.rankDocument=null;window.rankEntry=null}
+            else if(replayLibrary.deckDocument)replayLibrary.open()
+        }
         parent: editor.siding ? duelStage : editorLayer
         z: editor.siding ? 30 : 110
     }
@@ -1694,6 +1742,7 @@ ApplicationWindow {
             width: parent.width; spacing: 16
             Label { horizontalAlignment: exitDialog.confirmation ? Text.AlignHCenter : Text.AlignLeft; text: "对局仍在进行，退出会断开连接。"; visible: window.unfinishedDuel; color: Theme.secondary; font.pixelSize: 15; Layout.fillWidth: true; wrapMode: Text.Wrap }
             Label { text: window.exitDeck === client.deckEditor ? "卡组有未保存的修改。"
+                        : window.rankDocument ? (client.deckEditor.hasUnsavedDraft?"天梯卡组和当前卡组均有未保存的修改。":"天梯卡组有未保存的修改。")
                         : client.deckEditor.hasUnsavedDraft ? "录像卡组和当前卡组均有未保存的修改。" : "录像卡组有未保存的修改。"
                     visible: window.exitDeck.hasUnsavedDraft; color: Theme.text }
             Label { text: window.session.unsavedReplayCount+" 份录像尚未保存。"; visible: window.session.unsavedReplayCount>0; color: Theme.text }
@@ -1705,7 +1754,7 @@ ApplicationWindow {
                 visible: window.exitDeck.hasUnsavedDraft || window.session.unsavedReplayCount > 0
                 UiButton {
                     outlined: true
-                    text: window.exitDeck === client.deckEditor ? "保存卡组" : "保存录像卡组"; visible: window.exitDeck.hasUnsavedDraft
+                    text: window.exitDeck === client.deckEditor ? "保存卡组" : window.rankDocument ? "保存天梯卡组" : "保存录像卡组"; visible: window.exitDeck.hasUnsavedDraft
                     onClicked: {
                         if(String(window.exitDeck.draftFile).length)window.exitDeck.saveDraft(window.exitDeck.draftFile)
                         else exitDeckSaveFile.open()

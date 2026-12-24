@@ -1,5 +1,6 @@
 #pragma once
 #include "duel_session.h"
+#include "ladder.h"
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPointer>
@@ -12,6 +13,8 @@
 namespace sidera {
 class MyCardService : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject* ladder READ ladder CONSTANT)
+    Q_PROPERTY(QString watchStatus READ watchStatus NOTIFY changed)
     Q_PROPERTY(bool loggedIn READ loggedIn NOTIFY changed)
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool matching READ matching NOTIFY changed)
@@ -48,6 +51,9 @@ public:
     QString monthLabel() const;
     int monthOffset() const { return monthOffset_; }
     bool hasPreviousMonth() const;
+    Ladder* ladder(){return &ladder_;}
+    QString watchStatus() const{return watchStatus_;}
+    Q_INVOKABLE void watch(const QString& id,const QString& first,const QString& second);
     Q_INVOKABLE void refreshMonth();
     Q_INVOKABLE void selectMonth(int offset);
     Q_INVOKABLE void refreshHistory();
@@ -108,6 +114,9 @@ private:
     QUrl endpoint_;
     QString token_,username_,secret_,status_,error_;
     QString arenaPlayer_;
+    Ladder ladder_;
+    bool authorizingWatch_=false,watchJoining_=false;
+    QString watchStatus_;
     bool arenaDuel_=false;
     QVariantMap deck_;
     bool busy_=false,matching_=false,joining_=false;

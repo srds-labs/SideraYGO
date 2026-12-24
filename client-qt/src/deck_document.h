@@ -48,6 +48,7 @@ public:
     Q_INVOKABLE bool open(const QUrl& file);
     void openSnapshot(const DeckList& deck);
     Q_INVOKABLE QString deckLink() const;
+    static std::optional<DeckList> sharedList(const QString& text);
     Q_INVOKABLE bool validDeckLink(const QString& text) const;
     Q_INVOKABLE QString importDeckLink(const QString& text);
     Q_INVOKABLE bool save(const QUrl& file);

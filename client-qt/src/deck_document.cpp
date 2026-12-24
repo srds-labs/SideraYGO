@@ -227,6 +227,12 @@ std::optional<SharedDeck> parseDeckLink(const QString& text) {
 }
 }
 
+std::optional<DeckList> DeckDocument::sharedList(const QString& text) {
+    const auto incoming=parseDeckLink(text);
+    if(!incoming)return {};
+    return incoming->cards;
+}
+
 bool DeckDocument::validDeckLink(const QString& text) const {
     return parseDeckLink(text).has_value();
 }

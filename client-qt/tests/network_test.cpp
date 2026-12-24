@@ -4001,6 +4001,20 @@ private slots:
         s.apply(QByteArray::fromHex("060010")); // 空墓地更新没有查询记录。
         QCOMPARE(s.scene()["ownGrave"].toList().size(),0);
     }
+    void arenaWatchNeverTakesPlayerSeat() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession session;
+        QVERIFY(session.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        session.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(7));QTRY_VERIFY(session.joined() && session.observer());
+        QSignalSpy sent(&session,&DuelSession::packetSent);
+        session.setObserver(false);
+        QCOMPARE(sent.size(),0);
+        peer->write(wire::packet(0x13,QByteArray(1,char(0))));
+        QTRY_VERIFY(!session.active());
+        QCOMPARE(sent.size(),0);
+    }
     void fragmentedHandshakeAndDisconnect() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
         DuelSession session;QVERIFY(session.join("127.0.0.1",server.serverPort(),QStringLiteral("测试"),"room",true));

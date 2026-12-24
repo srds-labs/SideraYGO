@@ -548,7 +548,7 @@ QVariantMap DuelSession::info() const {
     data.insert("waiting",waiting_);
     data.insert("ownTime",timeLeft_[state_.perspectivePlayer]);data.insert("opponentTime",timeLeft_[state_.perspectivePlayer^1]);return data;
 }
-void DuelSession::setObserver(bool value) {if(inLobby() && !readyPending_ && value!=observer()) send(value?0x21:0x20);}
+void DuelSession::setObserver(bool value) {if(arenaDuel_ && wantObserver_)return; if(inLobby() && !readyPending_ && value!=observer()) send(value?0x21:0x20);}
 void DuelSession::setReady(bool value) {
     if(!inLobby() || observer() || readyPending_ || value==ready_) return;
     if(value&&!deckSent_) {error_=QStringLiteral("请在首页卡盒中选择卡组"); emit changed(); return;}
@@ -636,6 +636,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
     }
     case 0x13: {
         int type=r.u8(); r.end();
+        if(arenaDuel_ && wantObserver_ && (type&15)<2)throw Error("该对局无法观战");
         if(seat_!=(type&15)) {
             seat_=type&15;
             ready_=readyPending_=deckSent_=false;

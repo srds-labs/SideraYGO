@@ -15,6 +15,48 @@ using namespace sidera;
 class MyCardTest : public QObject {
     Q_OBJECT
 private slots:
+    void rankingAndRoomChanges() {
+        Ladder ladder;
+        const auto page=[](int n){
+            QJsonArray players;
+            for(int i=0;i<10;++i) {
+                const int rank=(n-1)*10+i+1;
+                const auto link=QStringLiteral("https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127");
+                QJsonObject deck{{"name","Blue"},{"links",QJsonArray{"bad",link}}};
+                players.append(QJsonObject{{"rank",rank},{"score",1700-rank},{"player",QString("Player%1").arg(rank)},
+                                           {"deck",rank==4?QJsonObject{}:deck}});
+            }
+            return QJsonObject{{"page",n},{"players",players}};
+        };
+        QVERIFY(ladder.setRanking(page(1),page(2)));
+        const auto players=ladder.players();
+        QCOMPARE(players.size(),20);
+        QVERIFY(!ladder.setRanking(page(1),page(1)));
+        QCOMPARE(ladder.players(),players);
+        QVERIFY(players.at(3).toMap()["link"].toString().isEmpty());
+        auto link=players.at(10).toMap()["link"].toString();
+        auto deck=DeckDocument::sharedList(link);
+        QVERIFY(deck);
+        QCOMPARE(deck->zones[0].size(),2);
+        QCOMPARE(deck->zones[2].first(),quint32(14558127));
+        auto room=[](QString id,QString a,QString b,bool hidden=false){
+            return QJsonObject{{"id",id},{"arena","athletic"},{"options",QJsonObject{{"no_watch",hidden}}},
+                {"users",QJsonArray{QJsonObject{{"username",a},{"position",0}},QJsonObject{{"username",b},{"position",1}}}}};
+        };
+        QVERIFY(ladder.updateRooms({{"event","init"},{"data",QJsonArray{room("a","x","y"),room("b","Player1","q"),
+            room("c","Player2","Player18"),room("hidden","Player3","z",true)}}}));
+        QCOMPARE(ladder.games().size(),3);
+        QCOMPARE(ladder.games().first().toMap()["id"].toString(),QString("c"));
+        QVERIFY(ladder.matches("b","Player1","q"));
+        QVERIFY(!ladder.matches("b","Player1","new"));
+        ladder.updateRooms({{"event","delete"},{"data","c"}});
+        QVERIFY(!ladder.matches("c","Player2","Player18"));
+        ladder.updateRooms({{"event","update"},{"data",QJsonObject{{"id","b"},{"options",QJsonObject{{"no_watch",true}}}}}});
+        ladder.updateRooms({{"event","create"},{"data",room("d","Player4","Player3")}});
+        QTRY_COMPARE(ladder.games().size(),2);
+        QVERIFY(!ladder.matches("b","Player1","q"));
+        QVERIFY(ladder.matches("d","Player4","Player3"));
+    }
     void savedLoginSurvivesRestartAndLogoutClearsIt() {
 #ifndef Q_OS_WIN
         QSKIP("Windows 登录凭据保护测试");

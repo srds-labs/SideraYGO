@@ -641,6 +641,63 @@ Item {
             compare(twinkle(),star)
             verify(star.visible)
         }
+        function test_rankDeckCopyAndWatchList(){
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            const ladder=item("homeLadder"), editor=item("deckEditorDialog")
+            const original=ladder.feed, list=item("ladderWatchList")
+            const players=Array.from({length:20},(_,i)=>({player:"对战玩家"+i,rank:i+1,score:1650-i,art:[89631139],
+                filename:"白龙 - 玩家"+i,deck:"白龙",link:"https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127"}))
+            const games=Array.from({length:4},(_,i)=>({id:"r"+i,priority:i,sides:[{name:"北极星"+i},{name:"银河"+i}]}))
+            const fixture={players:players,games:games,rankStatus:"",roomStatus:"",setActive:()=>{},retry:()=>{}}
+            testDriver.useTemporaryReplayLibrary(true)
+            try{
+                ladder.feed=fixture
+                list.feed=fixture
+                for(let size of [[1100,760],[1440,940],[2560,1370]]){
+                    ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
+                    const left=item("rankingPanel"),right=item("watchPanel")
+                    verify(left.y+left.height<ladder.height-95)
+                    verify(left.x+left.width+1000*item("duelStage").sceneScale<=right.x)
+                    verify(item("rankEntry9").visible)
+                    verify(item("watchGame2").visible)
+                    verify(!findChild(ladder,"watchGame3"))
+                }
+                mouseClick(item("allGames"));tryCompare(list,"opened",true)
+                const search=findChild(list.contentItem,"watchSearch"), matches=findChild(list.contentItem,"watchMatches")
+                compare(matches.count,4);search.text="银河2";compare(matches.count,1)
+                list.close();tryCompare(list,"visible",false)
+                mouseClick(item("rankPage1"));compare(ladder.page,1)
+                const home=client.deckEditor
+                verify(home.remove(0,0))
+                const before=JSON.stringify(home.data), file=String(home.file)
+                mouseClick(item("rankEntry0"));tryCompare(editor,"opened",true)
+                verify(editor.unsavedRank);compare(editor.editor.data.main.length,2)
+                compare(editor.editor.data.extra.length,1);compare(editor.editor.data.side.length,1)
+                verify(!editor.editor.dirty);verify(!String(editor.editor.file))
+                verify(editor.editor.add(53129443,2))
+                mouseClick(item("saveDeckAsButton"))
+                const popup=item("deckLibraryDialog")
+                tryCompare(popup,"opened",true)
+                compare(findChild(popup.contentItem,"newDeckName").text,"白龙 - 玩家10")
+                mouseClick(findChild(popup.contentItem,"confirmDeckAction"))
+                tryCompare(popup,"visible",false)
+                verify(!editor.editor.dirty)
+                compare(editor.editor.data.side.length,2)
+                verify(client.deckFiles().some(d=>d.name==="白龙 - 玩家10"))
+                mouseClick(item("returnToReplayLibrary"))
+                tryCompare(editor,"visible",false)
+                compare(ladder.page,1);compare(String(home.file),file);compare(JSON.stringify(home.data),before)
+                verify(home.dirty);verify(home.undo())
+            }finally{
+                list.feed=original
+                ladder.feed=original
+                ladder.page=0
+                testDriver.useTemporaryReplayLibrary(false)
+                ui.width=1440;ui.height=940
+            }
+        }
         function test_homeShortcutsAndSettings(){
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))

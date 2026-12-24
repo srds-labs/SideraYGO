@@ -85,6 +85,8 @@ public:
     LegacyImport* legacyImport() {return &legacyImport_;}
     QAbstractItemModel* replayIndex() {return &replayIndex_;}
     Q_INVOKABLE void refreshReplays() {replayIndex_.scan(replayDirectory().toLocalFile(),catalog_);}
+    Q_INVOKABLE QObject* openRankDeck(const QString& link);
+    void enableLadder() { mycard_.ladder()->allowNetwork(); }
     Q_INVOKABLE QObject* openReplayDeck(int row,int seat);
     Q_INVOKABLE QVariantList previewDeck(const QUrl& file) const;
     Q_INVOKABLE QVariantList banlists() const;
@@ -187,6 +189,7 @@ private:
     EngineService engine_{session_,this};
     MyCardService mycard_{session_,this};
     DeckDocument deckEditor_;
+    QObject* openDeckCopy(const DeckList& deck);
     DeckDocument replayDeck_{this};
     bool liveMode_ = false;
     bool homeEnabled_ = false;

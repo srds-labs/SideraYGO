@@ -66,6 +66,11 @@ MyCardService::MyCardService(DuelSession& session,QObject* parent,const QUrl& en
             arenaDuel_=false;
             emit changed();
         }
+        if(watchJoining_ && (!session_.active() || session_.inDuel())) {
+            watchJoining_=false;
+            watchStatus_=session_.inDuel()?QString():QStringLiteral("无法观战，对局可能已结束");
+            emit changed();
+        }
         if(!joining_)return;
         if(!session_.active()){joining_=false;fail(QStringLiteral("竞技房间连接已断开，请重新匹配以尝试重连"));}
         else if(session_.joined() && !session_.observer()) {
@@ -114,7 +119,12 @@ bool MyCardService::saveSession() const {
 #endif
 }
 void MyCardService::clearSavedSession(){if(!sessionFile_.isEmpty())QFile::remove(sessionFile_);}
-void MyCardService::fail(const QString& error){busy_=matching_=false;error_=error;status_.clear();emit changed();}
+void MyCardService::fail(const QString& error){
+    if(authorizingWatch_){
+        authorizingWatch_=false;
+        watchStatus_=QStringLiteral("无法验证观战身份，请重试或重新登录");
+    }
+    busy_=matching_=false;error_=error;status_.clear();emit changed();}
 void MyCardService::request(const QString& path,const QByteArray& body,const QByteArray& auth,bool post,std::function<void(const QJsonObject&)> done,bool longPoll) {
     QNetworkRequest req(endpoint_.resolved(QUrl(path)));
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::ManualRedirectPolicy);
@@ -174,6 +184,35 @@ void MyCardService::login(const QString& account,const QString& password) {
         });
     });
 }
+void MyCardService::watch(const QString& id,const QString& first,const QString& second) {
+    if(!loggedIn() || busy_ || joining_ || session_.active())return;
+    ++generation_;
+    busy_=authorizingWatch_=true;
+    watchStatus_=QStringLiteral("正在进入观战…");
+    error_.clear();
+    emit changed();
+    authenticate(token_,[this,id,first,second]{
+        busy_=authorizingWatch_=false;
+        if(!ladder_.matches(id,first,second) || session_.active() || first==username_ || second==username_) {
+            watchStatus_=QStringLiteral("这场对局已无法观战");
+        } else {
+            // MyCard join_room, operation 3. Use only the current verified user's identity.
+            QByteArray header=QByteArray::fromHex("d03000000000");
+            const quint16 identity=quint16(secret_.toULongLong()%65535+1);
+            for(int i=0;i<header.size();i+=2) {
+                header[i]=char(quint8(header[i])^quint8(identity));
+                header[i+1]=char(quint8(header[i+1])^quint8(identity>>8));
+            }
+            watchJoining_=true;
+            if(!session_.join("tiramisu.moenext.com",8911,username_,QString::fromLatin1(header.toBase64())+id,true)) {
+                watchJoining_=false;
+                watchStatus_=QStringLiteral("无法进入观战，请重试");
+            } else session_.markArenaDuel();
+        }
+        emit changed();
+    });
+}
+
 bool MyCardService::match(const QVariantMap& data) {
     if(!loggedIn() || busy_ || joining_ || session_.active())return false;
     DeckList deck;QString error;
@@ -190,7 +229,7 @@ bool MyCardService::match(const QVariantMap& data) {
         },true);
     });return true;
 }
-void MyCardService::cancel(){++generation_;if(reply_){reply_->abort();reply_=nullptr;}busy_=matching_=false;deck_.clear();error_.clear();status_=QStringLiteral("已取消");emit changed();}
+void MyCardService::cancel(){authorizingWatch_=false;watchStatus_.clear();++generation_;if(reply_){reply_->abort();reply_=nullptr;}busy_=matching_=false;deck_.clear();error_.clear();status_=QStringLiteral("已取消");emit changed();}
 void MyCardService::logout(){if(joining_)return;cancel();token_.clear();username_.clear();secret_.clear();clearSavedSession();status_.clear();error_.clear();clearMatchRating();clearHistory();emit changed();}
 
 void MyCardService::clearHistory(bool resetMonth) {

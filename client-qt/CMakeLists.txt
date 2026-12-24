@@ -21,6 +21,7 @@ qt_add_library(sidera_client_model STATIC
     src/replay_setup.cpp src/replay_setup.h src/replay_index.cpp src/replay_index.h
     src/replay_playback.cpp src/replay_video.cpp src/replay_video.h src/engine_service.cpp src/engine_service.h
     src/client_controller.cpp src/client_controller.h
+    src/ladder.cpp src/ladder.h src/room_stream.cpp src/room_stream.h
     src/mycard_service.cpp src/mycard_service.h src/mycard_month.cpp src/mycard_month.h
     src/selection_session.h src/duel_protocol.h
     src/practice_probe.cpp src/practice_probe.h
@@ -31,7 +32,7 @@ qt_add_library(sidera_client_model STATIC
 target_link_libraries(sidera_client_model PUBLIC Qt6::Core Qt6::Sql Qt6::Network PRIVATE Qt6::CorePrivate Qt6::Concurrent Qt6::Gui archive_static sidera_engine_lzma)
 target_compile_definitions(sidera_client_model PRIVATE LIBARCHIVE_STATIC)
 if(WIN32)
-    target_link_libraries(sidera_client_model PRIVATE Crypt32)
+    target_link_libraries(sidera_client_model PRIVATE Crypt32 winhttp)
 endif()
 target_include_directories(sidera_client_model PUBLIC src PRIVATE ../sqlite3)
 
@@ -54,6 +55,7 @@ qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0
     QML_FILES qml/CardImage.qml qml/CardDisplaySettings.qml qml/PracticePanel.qml qml/PracticeHandPicker.qml qml/LegacyImportDialog.qml qml/ResourceNotice.qml qml/Main.qml qml/HomeTransition.qml qml/ResourceStartup.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
+    qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
     qml/WindowSettings.qml qml/ClientUpdateProgress.qml qml/ReleaseNotes.qml
     qml/DeckReveal.qml
     qml/StartupLogo.qml

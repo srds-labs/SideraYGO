@@ -274,7 +274,17 @@ bool ClientController::restartPractice(){return engine_.startPractice(deckEditor
 QObject* ClientController::openReplayDeck(int row,int seat) {
     const auto deck=replayIndex_.deck(row,seat);
     if(deck.zones[0].isEmpty() && deck.zones[1].isEmpty())return nullptr;
-    // 录像使用独立编辑稿，保存时也不切换首页卡组或清空原稿的撤销记录。
+    return openDeckCopy(deck);
+}
+
+QObject* ClientController::openRankDeck(const QString& link) {
+    if(!homeMode() || session_.active() || mycard_.busy())return nullptr;
+    const auto deck=DeckDocument::sharedList(link);
+    return deck ? openDeckCopy(*deck) : nullptr;
+}
+
+QObject* ClientController::openDeckCopy(const DeckList& deck) {
+    // 录像和天梯共用临时文档，另存不会切换首页卡组或清空原稿的撤销记录。
     replayDeck_.cardInfo=deckEditor_.cardInfo;
     replayDeck_.setLibraryDirectory(deckDirectory().toLocalFile(),!userRoot_.isEmpty());
     replayDeck_.setBanlists(deckEditor_.banlists());

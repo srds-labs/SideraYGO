@@ -39,6 +39,8 @@ FocusScope {
     property var files: []
     property string listedFile: ""
     property var pendingAction: null
+    property string rankName: ""
+    readonly property bool unsavedRank: !!rankName && !String(editor.file)
     property string replayTitle: ""
     readonly property bool fromReplay: !!replayTitle
     property string title: (fromReplay && !String(editor.file) ? replayTitle : editor.title) + (editor.dirty ? " *" : "")
@@ -272,7 +274,7 @@ FocusScope {
                     spacing: 14
                     IconAction {
                         objectName: "returnToReplayLibrary"
-                        symbol: "back"; text: "返回录像库"; caption: true
+                        symbol: "back"; text: dialog.rankName ? "返回天梯排行" : "返回录像库"; caption: true
                         onClicked: dialog.close()
                     }
                     Label {
@@ -460,11 +462,11 @@ FocusScope {
             Rectangle { implicitWidth: 1; implicitHeight: 20; color: Theme.border }
             IconAction {
                 objectName: "saveDeckAsButton"
-                symbol: "save-as"; caption: true; text: "另存为"; hint: "另存为新卡组"
+                symbol: "save-as"; primary:dialog.unsavedRank; caption:true; text:dialog.unsavedRank ? "保存到本地" : "另存为"; hint: "另存为新卡组"
                 onClicked: libraryDialog.show("copy")
             }
             IconAction {
-                objectName: "saveDeckButton"
+                objectName: "saveDeckButton"; visible:!dialog.unsavedRank
                 text: "保存"; symbol: "save"; caption: true; primary: enabled
                 enabled: dialog.editor.dirty && (!!String(dialog.editor.file) || editorToolbar.hasCards)
                 onClicked: {
@@ -697,7 +699,7 @@ FocusScope {
         confirmation: deleting
         objectName: "deckLibraryDialog"
         width: 420; modal: true; focus: true
-        title: deleting ? "删除卡组？" : renaming ? "重命名卡组" : "另存为新卡组"
+        title: deleting ? "删除卡组？" : renaming ? "重命名卡组" : dialog.unsavedRank ? "保存到本地" : "另存为新卡组"
         rightClickEnabled: true
         onRightClicked: close()
         property string operation
@@ -710,7 +712,7 @@ FocusScope {
             operation = action
             source = dialog.editor.file
             sourceName = dialog.currentEntry?.name || dialog.editor.title
-            deckName.text = deleting ? "" : renaming ? dialog.editor.title : dialog.editor.suggestedCopyName()
+            deckName.text = deleting ? "" : renaming ? dialog.editor.title : dialog.unsavedRank ? dialog.rankName : dialog.editor.suggestedCopyName()
             problem = ""
             open()
         }
@@ -727,7 +729,7 @@ FocusScope {
                 if (!deleting) deckName.forceActiveFocus()
                 return
             }
-            if (operation === "save") saved.show()
+            if (operation === "save" || dialog.rankName) saved.show()
             if (deleting) {
                 // 删除会先同步列表。跳过读不了的文件，库空时保留干净的空白页。
                 for (const entry of dialog.files) {

@@ -161,6 +161,7 @@ int main(int argc, char* argv[]) {
         }
     }
     // 在 QML 窗口创建前准备首页，首帧不再短暂显示示例对局。
+    if(!smokeProfile && !parser.isSet("offline") && !parser.isSet("connection-check"))controller.enableLadder();
     if(!parser.isSet("smoke-test"))controller.enableHome();
     // 后台自动验证不打开音频设备，也不打扰用户正在使用的电脑。
     if(QGuiApplication::platformName()!="offscreen" && !parser.isSet("smoke-test") && !parser.isSet("connection-check")) {
