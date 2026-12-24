@@ -167,8 +167,12 @@ Rectangle {
                     transformOrigin: Item.TopLeft
                     scale: factsView.factsScale
                     width: Math.max(inSidebar && pendulum ? pairedStatsWidth : 0, factsView.width / factsView.preferredScale)
-                    card: panel.card.known === false || panel.card.kind === "hidden"
-                        ? {name: "未公开卡片"} : panel.card
+                    card: {
+                        const card = panel.card
+                        if (card.known === false || card.kind === "hidden") return {name: "未公开卡片"}
+                        // 对局实例的基本资料按卡面显示，效果标记仍跟随原实例。
+                        return panel.inSidebar && card.instance && card.code ? client.cardDetails(card.code) : card
+                    }
                     inSidebar: panel.inSidebar
                     duelReader: panel.stacked
                 }

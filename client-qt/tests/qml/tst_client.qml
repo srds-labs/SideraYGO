@@ -8947,6 +8947,30 @@ Item {
             compare(testSession.answeredChoices, [1])
             tryCompare(dialog, "opened", false)
         }
+        function test_duelFactsUsePrintedValues() {
+            const printed=client.cardDetails(89631139)
+            const live=Object.assign({},printed,{known:true,instance:91,attack:3500,defense:2000,
+                baseAttack:3200,level:5,currentAttribute:32,attribute:"暗",currentRace:1,race:"战士"})
+            const panel=item("cardInformationPanel")
+            try {
+                ui.pinnedDetail=live
+                compare(item("detailATK").text,"3000")
+                compare(item("detailDEF").text,"2500")
+                compare(item("detailLevel").text,"★ 8")
+                compare(item("detailAttribute").attribute,16)
+                compare(item("detailAttribute").label,printed.attribute)
+                compare(item("detailRace").text,printed.race ? printed.race+"族" : "")
+                compare(panel.card.attack,3500)
+                compare(panel.card.instance,91)
+                ui.pinnedDetail=Object.assign({},live,{type:0x4000021,link:3,linkMarkers:45})
+                verify(!item("detailLINK").visible)
+                verify(item("detailDEF").visible)
+                compare(item("detailTag-0").text,"通常")
+                ui.pinnedDetail=Object.assign({},live,{known:false})
+                compare(item("detailName").text,"未公开卡片")
+                verify(!item("detailATK").visible)
+            } finally { ui.pinnedDetail=null }
+        }
         function test_duelFactsHierarchy() {
             const panel=item("cardInformationPanel"), body=item("cardEffectText")
             const fixture=createTemporaryObject(temporaryBinding,ui.contentItem,{
