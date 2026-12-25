@@ -202,6 +202,10 @@ Item {
         required property string sliderName
         property string resetName: ""
         property string icon: ""
+        property bool previewable: false
+        property bool previewing: false
+        property string previewName: ""
+        signal preview()
         required property int percent
         property int defaultPercent: 100
         required property color accent
@@ -209,9 +213,39 @@ Item {
         Layout.fillWidth: true
         spacing: 10
         opacity: enabled ? 1 : 0.45
-        ControlIcon {
-            visible: row.icon !== ""; kind: row.icon; ink: Theme.secondary
-            Layout.preferredWidth: 19; Layout.preferredHeight: 19
+        AbstractButton {
+            id: iconButton
+            visible: row.icon !== ""
+            objectName: row.sliderName + "Icon"
+            Accessible.name: row.previewable ? (row.previewName !== "" ? row.previewName : "试听" + row.title) : ""
+            Accessible.description: row.previewable ? "按当前音量播放一次按钮音效" : ""
+            enabled: row.enabled && row.previewable
+            hoverEnabled: true
+            implicitWidth: row.previewable ? 26 : 19
+            implicitHeight: row.previewable ? 26 : 19
+            Layout.preferredWidth: implicitWidth
+            Layout.preferredHeight: implicitHeight
+            // 试听按钮的圆形热区比原图标略大，用对称负边距保持行内元素位置不变。
+            Layout.leftMargin: row.previewable ? -3.5 : 0
+            Layout.rightMargin: row.previewable ? -3.5 : 0
+            onClicked: row.preview()
+            background: Rectangle {
+                radius: width / 2
+                color: iconButton.pressed ? Qt.alpha(row.accent, 0.26)
+                     : iconButton.hovered || iconButton.visualFocus ? Qt.alpha(row.accent, 0.14)
+                     : iconButton.down ? Qt.alpha(row.accent, 0.2) : "transparent"
+                Behavior on color { ColorAnimation { duration: 90 } }
+                ControlIcon {
+                    anchors.centerIn: parent
+                    width: 19; height: width
+                    kind: row.icon
+                    ink: iconButton.enabled && (iconButton.hovered || iconButton.visualFocus || iconButton.pressed || row.previewing)
+                        ? row.accent : Theme.secondary
+                }
+            }
+            ToolTip.visible: hovered && row.previewable
+            ToolTip.delay: 320
+            ToolTip.text: row.title + " " + row.percent + "% · 点击试听"
         }
         Label { text: row.title; font.pixelSize: 14; Layout.preferredWidth: row.icon ? implicitWidth : 136 }
         Slider {
@@ -654,12 +688,28 @@ Item {
                 }
                 ColumnLayout {
                     id: audioPage
+                    spacing: 12
+                    property bool previewing: false
                     PercentRow {
                         Layout.bottomMargin: 28
                         title: "音效音量"; icon: "speaker"; accent: sky.accent
                         sliderName: "soundVolume"
+                        previewable: true
+                        previewName: "试听当前音量"
+                        previewing: audioPage.previewing
                         percent: client.audio.soundVolume
                         onEdited: percent => client.audio.soundVolume = percent
+                        onPreview: {
+                            audioPage.previewing = true
+                            previewTimer.restart()
+                            client.playUiSound("button")
+                        }
+                    }
+                    // 按钮音效约 0.26 秒，用短时高亮提示已经试听。
+                    Timer {
+                        id: previewTimer
+                        interval: 260
+                        onTriggered: audioPage.previewing = false
                     }
                 }
             }
