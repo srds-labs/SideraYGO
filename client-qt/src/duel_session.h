@@ -25,6 +25,7 @@ class DuelSession : public QObject {
     Q_PROPERTY(bool resultPending READ resultPending NOTIFY changed)
     Q_PROPERTY(bool finalResultPending READ finalResultPending NOTIFY changed)
     Q_PROPERTY(bool observer READ observer NOTIFY changed)
+    Q_PROPERTY(bool arenaSpectator READ arenaSpectator NOTIFY changed)
     Q_PROPERTY(bool host READ host NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
     Q_PROPERTY(bool readyPending READ readyPending NOTIFY changed)
@@ -161,10 +162,14 @@ public:
     int replyWaitSeconds() const {return replyWaitSeconds_;}
     int inactivitySeconds() const;
     bool active() const { return active_; }
-    bool resultPending() const { return resultPending_ && !watch_.selected; }
+    // 天梯观众在小局之间保留观战栏，整场结束才弹出结算。
+    bool resultPending() const {
+        return resultPending_ && !watch_.selected && !(arenaSpectator() && roomMode_==1 && !duelEnded_);
+    }
     bool finalResultPending() const { return resultPending() && (duelEnded_ || !active_ || roomMode_==0); }
     bool joined() const { return joined_; }
-    bool inLobby() const { return joined_ && !inDuel_ && !duelEnded_ && !siding_ && !practiceMode_ && gameNumber_==0; }
+    bool arenaSpectator() const { return joined_ && arenaDuel_ && wantObserver_ && observer(); }
+    bool inLobby() const { return joined_ && !arenaSpectator() && !inDuel_ && !duelEnded_ && !siding_ && !practiceMode_ && gameNumber_==0; }
     bool inDuel() const { return inDuel_; }
     bool observer() const { return seat_>=2; }
     bool host() const { return host_; }
@@ -227,6 +232,7 @@ signals:
     void watchChanged();
     void takeoverViewChanged();
     void replayReceived(quint64 id);
+    void watchStopped(bool ended);
     void replaySaved(const QUrl& file);
     void deckSubmitted(const QUrl& file);
 private:
@@ -331,10 +337,12 @@ private:
     void appendChat(const QVariant& entry);
     static int replayGap(const QByteArray& message,int next);
     void tickWatch();
+    void continueWatch();
     void flushWatch();
     bool skipWatchPresentation() const {return watch_.syncing || watch_.flushing || bool(watch_.view);}
     void receive();
     bool hasQueuedResult() const;
+    void stopArenaWatch();
     void finishDisconnect();
     void drainPresentation();
     bool presentMoveBatch();

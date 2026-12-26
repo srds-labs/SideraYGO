@@ -188,7 +188,14 @@ bool DuelSession::hasQueuedResult() const {
         return packet.first==0x16 || (packet.first==1 && packet.second.startsWith(char(5)));
     });
 }
+void DuelSession::stopArenaWatch() {
+    if(!active_ || !arenaSpectator() || duelEnded_)return;
+    // 等待换备时断线不能把上一小局的胜负当作整场结果。
+    if(roomMode_==1 && !inDuel_)resultPending_=false;
+    if(!resultPending_)emit watchStopped(false);
+}
 void DuelSession::finishDisconnect() {
+    stopArenaWatch();
     clearWatch();
     stopShadow();
     cancelReconnect();
@@ -389,6 +396,7 @@ bool DuelSession::sendChatMessage(const QString& message,bool automatic) {
     return active_ && joined_;
 }
 void DuelSession::fail(const QString& message) {
+    stopArenaWatch();
     clearWatch();
     stopShadow();
     cancelReconnect();
@@ -457,11 +465,12 @@ void DuelSession::receive() {
             // 到达下一局的开局必须先结算旧局，不能把两局帧混入同一条进度。
             const bool newGame=op==1 && data.size()>1 && data[1]==4;
             const bool justJoined=newGame && watch_.joined.isValid() && watch_.joined.elapsed()<2000;
+            // 比赛小局一旦结束就按收包顺序归档。保留原游标及其播放状态，
+            // 不将胜负、换备聊天和下一局的先后攻关系一起积压到下一次开局。
+            const bool endRound=op==7 || op==8 || (op==1 && data.size()>1 && data[1]==5);
+            if((endRound || newGame) && watch_.view && !watch_.selected && roomMode_==1)
+                watch_.selected=watch_.current.number;
             if(newGame && observer() && joined_ && gameNumber_>0) {
-                // 上一局的最后几步可能仍在排队。先按原顺序收完，防止把聊天和结算截断。
-                // 用户正在回看时保留游标，进房时一并补发的各局则从最新一局开头播放。
-                if(watch_.view && !watch_.selected && roomMode_==1 && !(justJoined && arenaDuel_ && watch_.playing))
-                    watch_.selected=watch_.current.number;
                 watch_.holdingResult=false;
                 flushWatch();
                 if(!active_ || !joined_)return;
@@ -470,7 +479,7 @@ void DuelSession::receive() {
             const bool behind=watch_.view && !watch_.selected && (watch_.playing || watch_.position<watchLength());
             // 看旧局时后台照收后续小局，只延后整场结束通知，避免提早揭晓结果。
             if((op==0x16 && watch_.selected) ||
-               (behind && (op==0x16 || op==7 || op==8 || (op==1 && data.size()>1 && data[1]==5))))
+               (behind && (op==0x16 || endRound)))
                 watch_.holdingResult=true;
             // 录像独立于结算画面，回看或暂停时也要及时入库，避免退出时丢失。
             if(watch_.holdingResult && op!=0x17) {
@@ -741,6 +750,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         watch_.joined.start();
         joined_=true; timeout_.stop(); status_=QStringLiteral("已加入房间");
         if(wantObserver_) send(0x21);
+        if(arenaSpectator())emit stateChanged();
         break;
     }
     case 0x13: {
@@ -773,6 +783,12 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
     case 0x15: r.end(); openingDeckCounts_.clear(); if(siding_ && sideSubmitted_)deck_=pendingDeck_;siding_=sideSubmitted_=false; inDuel_=true; ready_=false; resultPending_=duelEnded_=false; error_.clear(); status_=observer()?QStringLiteral("正在观战"):QStringLiteral("对战进行中"); clearRequest(); break;
     case 0x16:
         r.end();
+        if(arenaSpectator() && !gameNumber_ && state_.winner<0) {
+            // 已进房，第一帧到达前房间就结束了，没收到可供结算的小局。
+            emit watchStopped(true);
+            leave();
+            return;
+        }
         if(inDuel_ && state_.winner<0)resultPending_=true;
         duelEnded_=true;inDuel_=false;timePlayer_=-1;clockTimer_.stop();status_=QStringLiteral("对局已结束");clearRequest();
         if(state_.winner>=0 && !resultPending_){leave();return;}

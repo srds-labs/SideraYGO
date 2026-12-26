@@ -173,7 +173,7 @@ ApplicationWindow {
     readonly property bool networkDuel: session.inDuel && !session.practiceMode && !session.replayMode
     // 观战席换备期间仍在房间，下一局可能直接收到开局场面。
     readonly property bool spectating: session.observer && session.joined && !session.practiceMode && !session.replayMode
-        && (session.inDuel || (session.info.gameNumber > 0 && !session.finalResultPending))
+        && (session.inDuel || ((session.arenaSpectator || session.info.gameNumber > 0) && !session.finalResultPending))
     onNetworkDuelChanged: if (networkDuel) {
         practiceDeckPicker.close()
         homeCardSearch.close()
@@ -677,6 +677,7 @@ ApplicationWindow {
                     // 右侧玩家、操作和时点光带沿整张牌桌排布，卡片可铺到浮窗下方。
                     clip: !window.preparingPractice && !homeTransition.moving
                     SpectatorBar {
+                        id: spectatorControls
                         session: window.session
                         visible: window.spectating && !window.videoRendering
                         anchors.bottom: parent.bottom
@@ -870,8 +871,10 @@ ApplicationWindow {
                         anchors.rightMargin: window.preparingPractice ? parent.width - homeLadder.inset - homeLadder.rail : 0
                         anchors.topMargin: window.preparingPractice ? homeHeader.y + (homeHeader.height - height) / 2 : 0
                         z: window.preparingPractice ? 9 : 5
-                        info: intermission.idle ? {ownName:window.session.info.ownName,opponentName:window.session.info.opponentName} : window.session.info
-                        live: client.liveMode && !intermission.idle
+                        readonly property bool awaitingGame: window.spectating && !window.session.info.gameNumber
+                        info: awaitingGame ? {ownName:window.session.info.ownName || "下方",opponentName:window.session.info.opponentName || "上方"}
+                            : intermission.idle ? {ownName:window.session.info.ownName,opponentName:window.session.info.opponentName} : window.session.info
+                        live: client.liveMode && !intermission.idle && !awaitingGame
                         avatarLookupEnabled: window.avatarLookupEnabled
                         videoPortraits: window.videoRendering ? window.videoPortraits : []
                         // 按本局昵称复用已加载的头像，换视角不重新请求，退出录像后释放。
@@ -881,6 +884,14 @@ ApplicationWindow {
                     Item { id: practiceHands; anchors.fill: tabletopRig; z: 2 }
                     Item {
                         id:tabletopRig;objectName:"tabletopCameraRig"
+                        // 卡垫左右各留 7，纵向从 10 到 710。名牌贴合透视后的左边缘，文字保持水平。
+                        function seatEdge(upper) {
+                            return Math.max(22, width/2 - 493*duelField.fitScale*duelField.depthScale(upper ? 10 : 710))
+                        }
+                        function seatInset(upper) {
+                            // 手牌很多时只缩小牌间距，保留左右居中和场边昵称。
+                            return window.spectating ? Math.min(width*0.36, seatEdge(upper)+172) : 20
+                        }
                         readonly property point boxAnchor:{
                             const y=practiceStorage.y+practiceStorage.height/2
                             return Qt.point(width/2,duelField.y+duelField.projectedHeight*y/720*duelField.depthScale(y)*duelStage.sceneScale)
@@ -924,7 +935,7 @@ ApplicationWindow {
                             cards: window.scene.opponentHand || []
                             opponentHand: true
                             activation:duelAnimations.handActivation
-                            leftInset: window.videoRendering ? 0 : 20
+                            leftInset: window.videoRendering ? 0 : tabletopRig.seatInset(true)
                             rightInset: leftInset
                             movingInstances: duelAnimations.movingInstances
                             targetHints: duelAnimations.targetHints
@@ -1020,7 +1031,7 @@ ApplicationWindow {
                             width: parent.width; height: duelStage.ownHandSize * duelStage.sceneScale; z: 2
                             y: duelField.y + duelField.height - 35 * duelStage.sceneScale
                             cards: window.scene.ownHand || []
-                            leftInset: window.videoRendering ? 0 : window.replayLayout || window.spectating ? 20 : duelStage.handControlSpace
+                            leftInset: window.videoRendering ? 0 : window.replayLayout || window.spectating ? tabletopRig.seatInset(false) : duelStage.handControlSpace
                             rightInset: leftInset
                             handCues:duelAnimations.handCues
                             activation:duelAnimations.handActivation
@@ -1030,6 +1041,68 @@ ApplicationWindow {
                             movingInstances: duelAnimations.movingInstances
                             targetHints: duelAnimations.targetHints
                             onCardActivated: (instance, anchor) => { client.activateCard(instance); duelInteraction.activateCard(instance, anchor) }
+                        }
+                        Repeater {
+                            model: window.spectating && !window.videoRendering && window.session.info.started ? 2 : 0
+                            delegate: Item {
+                                id: seat
+                                required property int index
+                                readonly property bool upper: index === 1
+                                readonly property var hand: upper ? opponentHand : ownHand
+                                readonly property color ink: upper ? Theme.opponent : Theme.own
+                                readonly property var info: window.session.info
+                                readonly property bool current: info.started && info.turn>0 && info.turnPlayer===index
+                                readonly property real space: hand.firstX(hand.cards.length)-x-12
+                                readonly property real lowerEdge: Math.min(hand.y+hand.height-4, spectatorControls.y-tabletopRig.y-4)
+                                readonly property bool tight: !upper && lowerEdge-hand.y < 48
+                                objectName: "spectatorName-" + index
+                                x: tabletopRig.seatEdge(upper)
+                                width: Math.max(0, Math.min(space, 280))
+                                height: tight ? 31 : 44
+                                y: upper ? hand.y + hand.height - height - 10 : lowerEdge-height-4
+                                visible: width>72
+                                opacity: homeTransition.hands; z: 3
+                                Rectangle {
+                                    anchors.fill: parent
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: Qt.tint("#eb0a152c", Qt.alpha(seat.ink,seat.current?0.23:0.13)) }
+                                        GradientStop { position: 0.5; color: "#b00a152c" }
+                                        GradientStop { position: 1; color: "transparent" }
+                                    }
+                                }
+                                Rectangle {
+                                    width: 3; height: parent.height; color: seat.ink
+                                }
+                                Rectangle {
+                                    anchors.bottom: parent.bottom; width: parent.width; height: 1
+                                    gradient: Gradient {
+                                        orientation: Gradient.Horizontal
+                                        GradientStop { position: 0; color: seat.ink }
+                                        GradientStop { position: 1; color: "transparent" }
+                                    }
+                                }
+                                Text {
+                                    id: order
+                                    objectName: "spectatorOrder-" + seat.index
+                                    anchors.left: parent.left; anchors.leftMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: seat.info.firstPlayer===seat.index ? "先攻" : "后攻"
+                                    visible: seat.width>155 && seat.info.started
+                                    color: seat.ink; font.pixelSize: seat.tight ? 14 : 16; font.weight: Font.DemiBold
+                                }
+                                Text {
+                                    id: caption
+                                    objectName: "spectatorNickname-" + seat.index
+                                    x: order.visible ? order.x+order.width+14 : 13
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: (seat.upper ? seat.info.opponentName : seat.info.ownName) || (seat.upper ? "上方" : "下方")
+                                    textFormat: Text.PlainText; elide: Text.ElideRight
+                                    color: "#f6faff"; style: Text.Outline; styleColor: "#960a1021"
+                                    font.family: "Microsoft YaHei UI"; font.pixelSize: seat.tight ? 18 : 22; font.weight: Font.DemiBold
+                                    width: Math.max(0,seat.width-x-12)
+                                }
+                            }
                         }
                         FieldPrompt {
                             objectName: "fieldActivityPrompt"
@@ -1251,6 +1324,7 @@ ApplicationWindow {
                     }
                     DuelHistory {
                         objectName: "duelHistory"
+                        spectating: window.spectating
                         readOnly: window.videoRendering
                         Layout.fillWidth: true; Layout.fillHeight: true
                         messages: window.session.historyGroups
@@ -1638,7 +1712,7 @@ ApplicationWindow {
                 onMovementEnded: Qt.callLater(turns.followReading)
                 Layout.fillWidth: true; Layout.fillHeight: true
                 journal: duelLogDialog.visible ? window.session.duelHistory : []
-                delegate: HistoryEntry { expanded: true }
+                delegate: HistoryEntry { expanded: true; spectating: window.spectating }
                 Label { anchors.centerIn: parent; visible: duelLogList.count===0; text: "暂无记录"; color: Theme.muted }
             }
         }

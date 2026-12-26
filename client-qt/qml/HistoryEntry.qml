@@ -17,7 +17,11 @@ Item {
     readonly property int gap: tight ? 4 : expanded ? 8 : 6
     readonly property int size: expanded ? 36 : width<143 ? 24 : tight ? 28 : 32
     readonly property color ink: event.side===0 ? Theme.own : event.side===1 ? Theme.opponent : Theme.muted
-    readonly property string who: event.side===0 ? "我方" : event.side===1 ? "对方" : ""
+    property bool spectating: false
+    readonly property string who: event.side===0 || event.side===1 ? sideName(event.side) : ""
+    function sideName(side) {
+        return spectating ? (side ? "上方" : "下方") : (side ? "对方" : "我方")
+    }
     readonly property bool effectDraw: kind==="draw" && !!event.source
     readonly property bool source: chain || kind==="attack" || kind==="miss" || kind==="negate" || effectDraw
     readonly property bool leadCard: !expanded && !source && event.cards?.length===1
@@ -221,7 +225,7 @@ Item {
             Text {
                 anchors.verticalCenter: parent.verticalCenter
                 visible: row.life
-                text: !row.life ? "" : (row.expanded && row.kind==="attack" ? (row.event.recipient ? "对方 " : "我方 ") : "")
+                text: !row.life ? "" : (row.expanded && row.kind==="attack" ? row.sideName(row.event.recipient)+" " : "")
                      + (row.event.amount ? (row.event.amount>0 ? "+" : "−")+Math.abs(row.event.amount) : row.event.lp)
                      + (row.expanded && row.event.amount ? "  →  "+row.event.lp : "")
                 color: row.event.amount>0 ? Theme.increased : row.event.amount<0 ? Theme.opponent : Theme.text

@@ -44,6 +44,11 @@ MyCardService::MyCardService(DuelSession& session,QObject* parent,const QUrl& en
     restoreSession();
     ratingRetry_.setSingleShot(true);
     connect(&ratingRetry_, &QTimer::timeout, this, &MyCardService::loadMatchRating);
+    connect(&session_,&DuelSession::watchStopped,this,[this](bool ended){
+        watchJoining_=false;
+        watchStatus_=ended?QStringLiteral("这场对局已结束"):QStringLiteral("观战中断，请重新进入");
+        emit changed();
+    });
     connect(&session_,&DuelSession::changed,this,[this]{
         // 结算框可能比断线早出现。只在整场结束时查战绩，不等玩家确认离房。
         if(!session_.finalResultPending()) {
@@ -66,9 +71,9 @@ MyCardService::MyCardService(DuelSession& session,QObject* parent,const QUrl& en
             arenaDuel_=false;
             emit changed();
         }
-        if(watchJoining_ && (!session_.active() || session_.inDuel())) {
+        if(watchJoining_ && (!session_.active() || session_.joined())) {
             watchJoining_=false;
-            watchStatus_=session_.inDuel()?QString():QStringLiteral("无法观战，对局可能已结束");
+            watchStatus_=session_.joined()?QString():QStringLiteral("无法观战，对局可能已结束");
             emit changed();
         }
         if(!joining_)return;

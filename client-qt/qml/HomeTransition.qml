@@ -53,13 +53,13 @@ Item {
             }
             collected = false
             wasReplay = session.replayMode
-            if (staged && (session.practiceMode || wasReplay || session.inDuel)) {
+            if (staged && (session.practiceMode || wasReplay || session.inDuel || session.arenaSpectator)) {
                 entry.duration = Math.round(duration / (wasReplay ? session.replaySpeed : 1))
                 entryProgress = 0
                 staged = false
                 entry.restart()
             }
-            hadTable = !session.practiceMode && (wasReplay || session.inDuel || hadTable)
+            hadTable = !session.practiceMode && (wasReplay || session.inDuel || session.arenaSpectator || hadTable)
         } else {
             staged = client.homeMode
             if (hadTable && staged && !returning) {

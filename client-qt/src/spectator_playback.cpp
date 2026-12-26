@@ -135,7 +135,7 @@ void DuelSession::finishWatchSync() {
     w.syncing=false;
     if(w.snapshot)w.current.resetToSnapshot();
     // 天梯中途入场优先播放本局已下发的历史。只有快照时没有更早的动作。
-    if(arenaDuel_ && wantObserver_ && w.current.length()>0 && watchAvailable()) {
+    if(arenaDuel_ && wantObserver_ && !w.selected && w.current.length()>0 && watchAvailable()) {
         seekWatch(0);
         playWatch(true);
         return;
@@ -288,8 +288,8 @@ void DuelSession::playWatch(bool play) {
     }
     if(!w.view || play==w.playing)return;
     if(play && w.selected && w.position>=watchLength()) {
-        if(!watchLength())return;
-        seekWatch(0);
+        continueWatch();
+        return;
     }
     w.waitingForFrame=false;
     w.playing=play;
@@ -299,6 +299,19 @@ void DuelSession::playWatch(bool play) {
         emit replayReset();
     }
     emit watchChanged();
+}
+
+void DuelSession::continueWatch() {
+    // 只在自然播完或末尾按播放时前进。手动拖动、单步仍停在本局。
+    if(watch_.selected) {
+        for(const int number:watchGames()) {
+            if(number<=watch_.selected)continue;
+            selectWatchGame(number);
+            return;
+        }
+    }
+    // 追上直播或还在换备。后者由下次开局消息继续，整场结束才放行结算。
+    watchLatest();
 }
 
 void DuelSession::tickWatch() {
@@ -313,8 +326,7 @@ void DuelSession::tickWatch() {
     }
     w.waitingForFrame=false;
     if(w.position>=watchLength()) {
-        if(w.selected)playWatch(false);
-        else watchLatest();
+        continueWatch();
         return;
     }
     const int delay=advanceWatch(++w.position,true);

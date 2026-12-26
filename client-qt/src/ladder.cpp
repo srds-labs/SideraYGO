@@ -44,16 +44,17 @@ bool watchable(const QJsonObject& room) {
 }
 
 Ladder::Ladder(QObject* parent):QObject(parent) {
-    for(auto timer:{&reconnect_,&refreshTimer_,&publishTimer_,&watchdog_,&ratingTimer_})timer->setSingleShot(true);
+    for(auto timer:{&reconnect_,&refreshTimer_,&publishTimer_,&watchdog_,&ratingTimer_,&roomRefresh_,&openingTimeout_})timer->setSingleShot(true);
     connect(&ratingTimer_,&QTimer::timeout,this,&Ladder::fetchRating);
     connect(&refreshTimer_,&QTimer::timeout,this,&Ladder::refresh);
     connect(&reconnect_,&QTimer::timeout,this,&Ladder::connectRooms);
     connect(&publishTimer_,&QTimer::timeout,this,&Ladder::publish);
-    connect(&watchdog_,&QTimer::timeout,this,[this]{
-        if(stream_)stream_->stop();
-    });
+    connect(&roomRefresh_,&QTimer::timeout,this,&Ladder::connectRooms);
+    connect(&openingTimeout_,&QTimer::timeout,this,[this]{dropRooms(opening_);});
+    connect(&watchdog_,&QTimer::timeout,this,[this]{dropRooms(stream_);});
 }
 Ladder::~Ladder() {
+    if(opening_)opening_->stop();
     if(stream_)stream_->stop();
 }
 void Ladder::setActive(bool active) {
@@ -73,6 +74,12 @@ void Ladder::setActive(bool active) {
         refreshTimer_.stop();
         reconnect_.stop();
         watchdog_.stop();
+        roomRefresh_.stop();
+        openingTimeout_.stop();
+        if(opening_) {
+            opening_->stop();
+            opening_=nullptr;
+        }
         ratingTimer_.stop();
         pendingRatings_.clear();
         for(auto* reply:network_.findChildren<QNetworkReply*>()) {
@@ -258,34 +265,63 @@ bool Ladder::setRanking(const QJsonObject& first,const QJsonObject& second) {
     return true;
 }
 
+void Ladder::refreshRooms() {
+    if(active_ && (!stream_ || roomAge_.hasExpired(15000)))connectRooms();
+}
+
 void Ladder::connectRooms() {
-    if(!active_ || stream_)return;
+    if(!active_ || opening_)return;
     reconnect_.stop();
-    initialized_=false;
-    roomStatus_=QStringLiteral("正在获取对局…");
-    emit gamesChanged();
-    stream_=new RoomStream;
-    connect(stream_,&RoomStream::eventReceived,this,[this,source=stream_](const QJsonObject& message){
-        if(stream_!=source || !active_ || stream_->isInterruptionRequested())return;
-        if(!updateRooms(message)){stream_->stop();return;}
+    roomRefresh_.stop();
+    auto* source=opening_=new RoomStream;
+    connect(source,&RoomStream::eventReceived,this,[this,source](const QJsonObject& message){
+        if(!active_ || (source!=stream_ && source!=opening_))return;
+        const bool snapshot=message["event"]=="init" && message["data"].isArray();
+        // 原连接继续收增量，拿到完整列表后再切换。忽略旧连接迟到的删除和断开消息。
+        if(source==opening_) {
+            if(!snapshot){dropRooms(source);return;}
+            opening_=nullptr;
+            openingTimeout_.stop();
+            if(stream_)stream_->stop();
+            stream_=source;
+        }
+        if(snapshot) {
+            roomAge_.start();
+            roomRefresh_.start(60000);
+        }
         watchdog_.start(120000);
         retryDelay_=3000;
+        if(!updateRooms(message))dropRooms(source);
     });
-    connect(stream_,&QThread::finished,stream_,&QObject::deleteLater);
-    connect(stream_,&QThread::finished,this,[this,source=stream_]{
-        if(stream_!=source)return;
+    connect(source,&QThread::finished,this,[this,source]{dropRooms(source);});
+    connect(source,&QThread::finished,source,&QObject::deleteLater);
+    openingTimeout_.start(20000);
+    source->start();
+    if(!stream_) {
+        roomStatus_=QStringLiteral("正在获取对局…");
+        emit gamesChanged();
+    }
+}
+
+void Ladder::dropRooms(RoomStream* source) {
+    if(!source)return;
+    if(source==opening_) {
+        opening_=nullptr;
+        openingTimeout_.stop();
+        if(stream_)roomRefresh_.start(60000);
+    } else if(source==stream_) {
         stream_=nullptr;
         watchdog_.stop();
-        initialized_=false;
-        rooms_.clear();
-        if(!active_)return;
-        roomStatus_=QStringLiteral("连接中断，点击重试");
-        publish();
-        reconnect_.start(retryDelay_);
-        retryDelay_=qMin(60000,retryDelay_*2);
-    });
-    watchdog_.start(20000);
-    stream_->start();
+        roomRefresh_.stop();
+    } else return;
+    if(source->isRunning())source->stop();
+    if(stream_ || opening_ || !active_)return;
+    initialized_=false;
+    rooms_.clear();
+    roomStatus_=QStringLiteral("连接中断，点击重试");
+    reconnect_.start(retryDelay_);
+    retryDelay_=qMin(60000,retryDelay_*2);
+    publish();
 }
 
 bool Ladder::updateRooms(const QJsonObject& message) {
@@ -317,7 +353,8 @@ bool Ladder::updateRooms(const QJsonObject& message) {
 
 bool Ladder::matches(const QString& id,const QString& first,const QString& second) const {
     const auto users=rooms_.value(id)["users"].toArray();
-    return users.size()==2 && users.at(0).toObject()["username"]==first && users.at(1).toObject()["username"]==second;
+    return users.size()==2 && playerName(users.at(0).toObject()["username"])==first
+        && playerName(users.at(1).toObject()["username"])==second;
 }
 
 void Ladder::publish() {

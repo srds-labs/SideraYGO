@@ -7,6 +7,7 @@ Item {
     id: history
     required property var messages
     property bool readOnly: false
+    property bool spectating: false
     property int messageOffset: 0
     signal expand()
     Rectangle {
@@ -40,7 +41,7 @@ Item {
                         const r=parent.context
                         if(!r?.turn)return ""
                         const phase=(r.phaseName || "").replace("阶段","").trim()
-                        const who=(r.turnSide ?? r.side) ? "对方" : "我方"
+                        const who=(r.turnSide ?? r.side) ? (history.spectating ? "上方" : "对方") : (history.spectating ? "下方" : "我方")
                         if(parent.width<77)return "第"+r.turn+"回合"
                         const turn="第"+r.turn+"回合·"+who
                         return phase && parent.width>=99 ? turn+" | "+phase : turn
@@ -74,7 +75,7 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             journal: history.messages
-            delegate: HistoryEntry {}
+            delegate: HistoryEntry { spectating: history.spectating }
         }
     }
 }

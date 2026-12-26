@@ -66,6 +66,14 @@ private slots:
         QTRY_COMPARE(ladder.games().size(),2);
         QVERIFY(!ladder.matches("b","Player1","q"));
         QVERIFY(ladder.matches("d","Player4","Player3"));
+        // 漏收 a 的删除，d 已换人。全量刷新后旧入口立即失效。
+        QVERIFY(ladder.updateRooms({{"event","init"},{"data",QJsonArray{room("d"," Player4 "," q ")}}}));
+        QCOMPARE(ladder.games().size(),1);
+        QVERIFY(!ladder.matches("a","x","y"));
+        QVERIFY(!ladder.matches("d","Player4","Player3"));
+        QVERIFY(ladder.matches("d","Player4","q"));
+        ladder.refreshRooms();
+        QCOMPARE(ladder.games().size(),1);
     }
     void visibleRoomRatings() {
         Ladder ladder;

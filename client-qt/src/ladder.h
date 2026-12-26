@@ -27,6 +27,7 @@ public:
     void allowNetwork() { allowed_=true; }
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void retry();
+    Q_INVOKABLE void refreshRooms();
     bool setRanking(const QJsonObject& first,const QJsonObject& second);
     bool setArenaRanking(const QJsonArray& list);
     void setArenaRating(const QString& name,const QJsonObject& data);
@@ -38,6 +39,7 @@ signals:
 private:
     void refresh();
     void connectRooms();
+    void dropRooms(RoomStream* source);
     void publish();
     void queueRatings();
     void fetchRating();
@@ -45,8 +47,10 @@ private:
     bool active_=false,allowed_=false,loading_=false,initialized_=false;
     int retryDelay_=3000;
     RoomStream* stream_=nullptr;
+    RoomStream* opening_=nullptr;
+    QTimer roomRefresh_,openingTimeout_;
     QTimer refreshTimer_,reconnect_,publishTimer_,watchdog_,ratingTimer_;
-    QElapsedTimer age_;
+    QElapsedTimer age_,roomAge_;
     QNetworkAccessManager network_;
     QMap<QString,QJsonObject> rooms_;
     QVariantList players_,games_;
