@@ -141,6 +141,7 @@ Item {
         }
         HistoryCard {
             id: origin
+            viewport: row.ListView.view
             x: row.prefix+row.gap; anchors.verticalCenter: parent.verticalCenter
             visible: row.source || row.leadCard
             code: row.leadCard ? row.event.cards?.[0] || 0 : row.event.source || 0
@@ -192,6 +193,7 @@ Item {
                 model: row.cards.length
                 delegate: HistoryCard {
                     required property int index
+                    viewport: row.ListView.view
                     code: row.cards[index] || 0
                     previewContext: row.event.cardRefs?.[index] || null
                     size: row.size
@@ -229,6 +231,7 @@ Item {
     }
     HistoryBranches {
         id: tree
+        viewport: row.ListView.view
         x: row.tight ? 13 : 19
         y: row.heading+row.bodyHeight
         width: row.width-x

@@ -18,6 +18,7 @@ Rectangle {
         id: face
         anchors.fill: parent
         cardData: tile.cardData
+        asyncPreview: true
         compact: true
     }
     Rectangle {

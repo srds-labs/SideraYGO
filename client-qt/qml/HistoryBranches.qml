@@ -4,6 +4,7 @@ import "Theme.js" as Theme
 Column {
     id: tree
     required property var branches
+    required property ListView viewport
     readonly property bool tight: width<160
     readonly property int size: tight ? 20 : 23
     function zone(n) {
@@ -53,6 +54,7 @@ Column {
                     model: line.cards.length
                     delegate: HistoryCard {
                         required property int index
+                        viewport: tree.viewport
                         size: tree.size
                         code: line.cards[index] || 0
                         previewContext: line.entry.cardRefs?.[index] || null

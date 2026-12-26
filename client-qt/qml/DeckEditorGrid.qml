@@ -92,6 +92,12 @@ Item {
             }
             readonly property var startRects: grid.origins[index]
             readonly property bool moving: grid.travel<1 && !!startRects
+            // 同一区所有投影卡面等大、同步起落。每帧只算一次缩放和角标淡入，保留各卡自己的位移。
+            readonly property real flightScaleX: moving && startRects.length
+                ? 1+(startRects[0].width/grid.tileWidth-1)*(1-progress) : 1
+            readonly property real flightScaleY: moving && startRects.length
+                ? 1+(startRects[0].height/grid.tileHeight-1)*(1-progress) : 1
+            readonly property real markerOpacity: Math.max(0,(progress-0.72)/0.28)
             readonly property point landing: moving && progress>0 ? cards.contentItem.mapToItem(grid.dragLayer,0,0) : Qt.point(0,0)
             readonly property color accent: [Theme.own, Theme.gold, Theme.link][index]
             width: grid.width
@@ -207,8 +213,8 @@ Item {
                             z: startRect ? 100*section.index+deckCard.index : 1000
                             // 固定卡面布局，动画只更新变换，避免每帧重排缩略图和边框。
                             transform: [Scale {
-                                xScale: proxy.startRect ? 1+(proxy.startRect.width/proxy.width-1)*(1-section.progress) : 1
-                                yScale: proxy.startRect ? 1+(proxy.startRect.height/proxy.height-1)*(1-section.progress) : 1
+                                xScale: section.flightScaleX
+                                yScale: section.flightScaleY
                             }, Translate {
                                 x: proxy.startRect ? proxy.startRect.x*(1-section.progress)+(section.landing.x+deckCard.x)*section.progress : 0
                                 y: proxy.startRect ? proxy.startRect.y*(1-section.progress)+(section.landing.y+deckCard.y)*section.progress : 0
@@ -228,7 +234,7 @@ Item {
                                 edgeColor: mouse.containsMouse ? section.accent : Theme.input
                             }
                             DeckLimitMarker {
-                                opacity: Math.max(0,(section.progress-0.72)/0.28)
+                                opacity: section.markerOpacity
                                 objectName: "deckLimit-" + section.index + "-" + deckCard.index
                                 x: 1; y: 1
                                 limit: grid.opening ? 3 : deckCard.modelData.limit

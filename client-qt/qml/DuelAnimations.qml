@@ -11,6 +11,8 @@ Item {
     property var locate: function(location) { return null }
     property DeckReveal deckReveal
     property real entryProgress: 1
+    property bool compactPiles: false
+    property FrameWorkQueue workQueue
     // mapToItem 不跟踪祖先的镜头变换。进场抽牌在每一帧按当前牌堆和手牌栏重新投影。
     function entryPoint(location, initial) {
         return Qt.binding(() => {
@@ -24,6 +26,7 @@ Item {
         if(![16,32,64].includes(spot.location) || collecting)return initial
         const location=Object.assign({},spot,{spreadCard:card})
         return Qt.binding(()=>{
+            if (animationSurface.compactPiles && !initial.spread) return initial
             const current=animationSurface.locate(location)
             return current?.spread || initial.spread ? (current || initial) : initial
         })
@@ -208,7 +211,7 @@ Item {
     }
     function displayCard(raw) {
         if(!raw || !raw.code || raw.known === false || (raw.location===1 || raw.location===64) && raw.faceDown) return {code: 0, kind: "hidden", known: false, empty: false}
-        return Object.assign({}, client.cardInfo(raw.code), raw)
+        return Object.assign({}, client.cardArt(raw.code), raw)
     }
     // 看得到卡号不等于这面朝上，例如已知的对方手牌和里侧除外卡。
     function backFacing(card, zone) {
@@ -220,9 +223,37 @@ Item {
         const t=Math.max(0,Math.min(1,value))
         return t*t*(3-2*t)
     }
+    // 飞牌数据属于一次移动。只复用开销较大的卡面，回收时断开对旧实例和卡图的引用。
+    Item { id: parking; visible: false; width: 177; height: 254 }
+    property var spareFaces: []
+    function warmFace() {
+        if (!workQueue || activeCount || spareFaces.length>=12) return
+        spareFaces.push(faceComponent.createObject(parking))
+        if (spareFaces.length<12) workQueue.enqueue(animationSurface,warmFace)
+    }
+    onWorkQueueChanged: if (workQueue) workQueue.enqueue(animationSurface,warmFace)
+    onActiveCountChanged: if (!activeCount && workQueue && spareFaces.length<12)
+        workQueue.enqueue(animationSurface,warmFace)
+    function acquireFace(flight) {
+        const face=spareFaces.pop() || faceComponent.createObject(parking)
+        face.flight=flight
+        face.parent=flight
+        return face
+    }
+    function retire(flight) {
+        const face=flight.presentedCard
+        if (face) {
+            flight.presentedCard=null
+            face.parent=parking
+            face.flight=null
+            if (spareFaces.length<32) spareFaces.push(face)
+            else face.destroy()
+        }
+        flight.destroy()
+    }
     function finish(flight) {
         flights = flights.filter(f => f !== flight)
-        flight.destroy()
+        retire(flight)
     }
     function clearOverlayHolds(instance) {
         for(const flight of flights.slice())
@@ -238,7 +269,7 @@ Item {
         flights = []
         for(const flight of previous) {
             flight.moveClock?.stop()
-            flight.destroy()
+            retire(flight)
         }
         banner.clear()
         hintedZones=0;zoneHintTimer.stop()
@@ -248,7 +279,7 @@ Item {
     function publishMoves(batch,clock) {
         if (!batch.length) { clock.destroy(); return }
         const combined=flights.concat(batch)
-        for(const old of combined.splice(0,Math.max(0,combined.length-256)))old.destroy()
+        for(const old of combined.splice(0,Math.max(0,combined.length-256)))retire(old)
         flights=combined
         if(slowFrameMs>0)frameTrace.count=combined.length
         // 抽卡、堆墓、除外、手牌让位和收牌都按同一时钟起落。收牌的消散特效另有时间轴。
@@ -279,6 +310,7 @@ Item {
         id: moveClockComponent
         NumberAnimation {
             id: clock
+            property var piles: new Map()
             property real elapsed: 0
             target: clock; property: "elapsed"
             from: 0; to: duration
@@ -303,10 +335,18 @@ Item {
                 }
                 if(!done)return
                 animationSurface.flights=animationSurface.flights.filter(f=>!done.has(f))
-                for(const f of done)f.destroy()
+                for(const f of done)animationSurface.retire(f)
             }
             onStopped: destroy()
         }
+    }
+    function endpoint(zone,kind,clock) {
+        // 收拢的牌堆同一批次共用一次投影。手牌、场格、展开时的不同序号仍逐张定位。
+        if(!clock || !compactPiles || ![1,16,32,64].includes(zone?.location))
+            return locate(zone,kind)
+        const key=zone.player+"/"+zone.location+"/"+zone.count
+        if(!clock.piles.has(key))clock.piles.set(key,locate(zone,kind))
+        return clock.piles.get(key)
     }
     function playOne(event,batch,clock=null) {
         // 事件时长已经缩放。循环次数按原时长计算，局部动画也跟随录像倍速。
@@ -374,7 +414,7 @@ Item {
         const shown=event.from?.location===1 && ["move","disappear"].includes(event.kind)
             ? deckReveal?.take(event.fromCard?.instance) : null
         if(shown)event=Object.assign({},event,{fromCard:shown.card})
-        const start = shown?.pose || locate(event.from), end = locate(event.to,event.kind)
+        const start = shown?.pose || endpoint(event.from,undefined,clock), end = endpoint(event.to,event.kind,clock)
         const from = start ? Geometry.normalized(start) : null, to = end ? Geometry.normalized(end) : null
         // 素材刷新后落点可能已换实例。即使当前视角无法投影，也不能把旧卡留在原格。
         if(event.kind==="move" && event.fromCard?.instance && (!from || !to || event.card?.instance!==event.fromCard.instance))
@@ -414,7 +454,7 @@ Item {
             from: entryDraw ? entryPoint(event.from, from) : pilePoint(event.from,event.fromCard,from),
             to: entryDraw ? entryPoint(event.to, to) : pilePoint(event.to,event.card,to), instance: instance,
             sourceLocation:event.from, destinationLocation:event.to, moveClock:clock,
-            initialCard: displayCard(event.fromCard), finalCard: displayCard(event.card),
+            initialCard: displayCard(event.fromCard), destination: event.card,
             duration: event.duration || 167, delay: event.delay || 0, motion: event.kind,
             opponentSource: event.from.player===1 && event.from.location===2,
             opponentTarget: event.to.player===1 && event.to.location===2,
@@ -435,7 +475,7 @@ Item {
         if(!batch) { flights=flights.concat([flight]); return }
         // 同一实例的后续移动仍替换前一段，不能留下两个飞行副本。
         const duplicate=instance ? batch.findIndex(f=>f.instance===instance) : -1
-        if(duplicate>=0)batch.splice(duplicate,1)[0].destroy()
+        if(duplicate>=0)retire(batch.splice(duplicate,1)[0])
         batch.push(flight)
     }
     Component {
@@ -621,6 +661,91 @@ Item {
         }
     }
     Component {
+        id: faceComponent
+        CardTile {
+            id: flyingCard
+            property Item flight: null
+            enabled: false
+            readonly property var backZone: !flight ? null : (flight.flip ? flight.showingFinal : flight.travelProgress >= 0.5)
+                ? flight.destinationLocation : flight.sourceLocation
+            backIndex: Theme.backIndex(backZone?.player, backZone?.location, cardData)
+            anchors.fill: parent; compact: true
+            knownBackAmount: flight?.shownBack ?? 0
+            asyncPreview: !Window.window?.videoRendering
+            // 只预读即将公开的本地小图，复用 CardFace 的解码尺寸。卡背、里侧除外和不可查看的牌不请求。
+            Image {
+                objectName: "flightPreview"
+                visible: false
+                asynchronous: true
+                sourceSize: Qt.size(177,254)
+                source: flight && flight.flip && !flight.turningDown
+                    && !flight.finalCard.viewLocked && !flight.finalCard.faceDown
+                    ? flight.finalCard.image || "" : ""
+            }
+            cardData: !flight ? ({empty:true}) : flight.knownSet ? flight.finalCard
+                : flight.motion==="move" && !flight.flip && flight.initialCard.kind==="hidden"
+                    && flight.targetBack && flight.progress<1 ? flight.initialCard
+                : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
+                : flight.showingFinal || flight.closingReveal ? flight.finalCard : flight.initialCard
+            effectActive: flight?.motion==="highlight"
+            Loader {
+                objectName: "flightGlints"
+                anchors.fill: parent
+                anchors.margins: 1
+                active: !!flight && flyingCard.stardustBack && flyingCard.Window.window?.appearance?.light === true
+                    && (flight.flip || flight.motion === "move" || flight.motion === "reveal")
+                sourceComponent: StardustGlints {
+                    lift: Math.sin(Math.PI * (flight?.progress || 0))
+                    angle: !flight ? 0 : flight.opening ? flight.tableTurn * Math.PI
+                        : flight.faceAngle ? flight.faceAngle * Math.PI / 180
+                        : (flight.travelProgress - 0.5) * 0.9
+                }
+            }
+            Rectangle {
+                visible:!!flight?.handReveal
+                anchors.fill:parent;anchors.margins:-4;radius:6
+                color:"transparent";border.color:"#ffdfa5";border.width:flight?.activationReveal ? 1.5 : 3
+                opacity:flight?.displayLift || 0
+                Loader {
+                    anchors.fill:parent
+                    active:!!flight?.activationReveal
+                    sourceComponent:Item {
+                        Rectangle {
+                            anchors.fill:parent;anchors.margins:-3;radius:7
+                            color:"transparent";border.color:"#33ffcb77";border.width:5
+                        }
+                        Repeater {
+                            model:2
+                            Canvas {
+                                required property int index
+                                width:24;height:width
+                                x:(index ? 1.5 : parent.width-1.5)-width/2
+                                y:(index ? parent.height-1.5 : 1.5)-height/2
+                                opacity:0.4+(index ? -0.15 : 0.15)*Math.cos((flight?.progress || 0)*9)
+                                onPaint:{
+                                    const c=getContext("2d")
+                                    const r=width/2
+                                    c.reset();c.translate(r,r)
+                                    const halo=c.createRadialGradient(0,0,0,0,0,r)
+                                    halo.addColorStop(0,"#fff9df");halo.addColorStop(0.28,"#66ffcb77")
+                                    halo.addColorStop(1,"transparent")
+                                    c.fillStyle=halo;c.fillRect(-r,-r,width,height)
+                                    c.beginPath();c.moveTo(0,-5)
+                                    for(let i=0;i<4;i++){c.quadraticCurveTo(0.5,-0.5,5,0);c.rotate(Math.PI/2)}
+                                    c.fillStyle="#fffcec";c.fill()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            transform: [
+                Rotation { origin.x: flyingCard.width / 2; origin.y: flyingCard.height / 2; axis.y: 1; axis.x: 0; axis.z: 0; angle: flight?.faceAngle || 0 },
+                Matrix4x4 { matrix: flight?.opening ? Geometry.matrix(flight.opening.corners) : Qt.matrix4x4() }
+            ]
+        }
+    }
+    Component {
         id: cardComponent
         Item {
             id: flight
@@ -635,9 +760,10 @@ Item {
             property int instance: 0
             // 批量堆墓时，排队的牌只参与计数与定位。在实际出发的同一帧创建卡面。
             readonly property bool queued: delay>0 && waitingInPile && motion==="move"
-            readonly property alias presentedCard: flightFace.item
+            property Item presentedCard: null
             property var initialCard
-            property var finalCard
+            property var destination
+            readonly property var finalCard: queued ? destination : animationSurface.displayCard(destination)
             property bool flip: false
             property bool knownSet: false
             property bool tableFlip: false
@@ -678,7 +804,7 @@ Item {
                 : progress>0.75 ? 1-animationSurface.smooth((progress-0.75)/0.25) : 1
             readonly property real faceTurn: motion==="reveal" ? revealProgress : flip ? flipProgress : 1
             readonly property real tableTurn: turningDown ? 1-faceTurn : faceTurn
-            readonly property var opening: tableMove ? pose.opening
+            readonly property var opening: queued ? null : tableMove ? pose.opening
                 : tableFlip ? Geometry.openingFrame(tableTurn,pose.rotation,
                     pose.camera || from.table?.camera || {x:0,y:0,z:1024},width,height,pose.clearance) : null
             readonly property bool showingFinal: opening ? opening.faceUp!==turningDown : faceTurn>=0.5
@@ -699,6 +825,7 @@ Item {
             property int delay: 0
             property real progress: 0
             readonly property var pose: {
+                if (queued) return from
                 if(activationReveal) {
                     const center=animationSurface.presentationCenter
                     const h=animationSurface.handDisplayHeight,w=h*177/254
@@ -775,7 +902,8 @@ Item {
                 opacity:Math.sin(Math.PI*flight.progress)
             }
             Loader {
-                active: !flight.queued && (flight.tableFlip || flight.tableMove)
+                // 出发时先等同一帧的投影就绪，避免用上一帧的空姿态创建阴影。
+                active: !!flight.opening
                 anchors.fill: parent
                 sourceComponent: Item {
                     Rectangle {
@@ -803,91 +931,6 @@ Item {
                     }
                 }
             }
-            Loader {
-                id: flightFace
-                anchors.fill: parent
-                active: !flight.queued
-                sourceComponent: CardTile {
-                    id: flyingCard
-                    readonly property var backZone: (flight.flip ? flight.showingFinal : flight.travelProgress >= 0.5)
-                        ? flight.destinationLocation : flight.sourceLocation
-                    backIndex: Theme.backIndex(backZone?.player, backZone?.location, cardData)
-                    anchors.fill: parent; compact: true
-                    knownBackAmount: flight.shownBack
-                    asyncPreview: !!flight.moveClock
-                    // 只预读即将公开的本地小图，复用 CardFace 的解码尺寸。卡背、里侧除外和不可查看的牌不请求。
-                    Image {
-                        objectName: "flightPreview"
-                        visible: false
-                        asynchronous: true
-                        sourceSize: Qt.size(177,254)
-                        source: flight.moveClock && flight.flip && !flight.turningDown
-                            && !flight.finalCard.viewLocked && !flight.finalCard.faceDown
-                            ? flight.finalCard.image || "" : ""
-                    }
-                    cardData: flight.knownSet ? flight.finalCard
-                        : flight.motion==="move" && !flight.flip && flight.initialCard.kind==="hidden"
-                            && flight.targetBack && flight.progress<1 ? flight.initialCard
-                        : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
-                        : flight.showingFinal || flight.closingReveal ? flight.finalCard : flight.initialCard
-                    effectActive: flight.motion==="highlight"
-                    Loader {
-                        objectName: "flightGlints"
-                        anchors.fill: parent
-                        anchors.margins: 1
-                        active: flyingCard.stardustBack && flyingCard.Window.window?.appearance?.light === true
-                            && (flight.flip || flight.motion === "move" || flight.motion === "reveal")
-                        sourceComponent: StardustGlints {
-                            lift: Math.sin(Math.PI * flight.progress)
-                            angle: flight.opening ? flight.tableTurn * Math.PI
-                                : flight.faceAngle ? flight.faceAngle * Math.PI / 180
-                                : (flight.travelProgress - 0.5) * 0.9
-                        }
-                    }
-                    Rectangle {
-                        visible:flight.handReveal
-                        anchors.fill:parent;anchors.margins:-4;radius:6
-                        color:"transparent";border.color:"#ffdfa5";border.width:flight.activationReveal ? 1.5 : 3
-                        opacity:flight.displayLift
-                        Loader {
-                            anchors.fill:parent
-                            active:flight.activationReveal
-                            sourceComponent:Item {
-                                Rectangle {
-                                    anchors.fill:parent;anchors.margins:-3;radius:7
-                                    color:"transparent";border.color:"#33ffcb77";border.width:5
-                                }
-                                Repeater {
-                                    model:2
-                                    Canvas {
-                                        required property int index
-                                        width:24;height:width
-                                        x:(index ? 1.5 : parent.width-1.5)-width/2
-                                        y:(index ? parent.height-1.5 : 1.5)-height/2
-                                        opacity:0.4+(index ? -0.15 : 0.15)*Math.cos(flight.progress*9)
-                                        onPaint:{
-                                            const c=getContext("2d")
-                                            const r=width/2
-                                            c.reset();c.translate(r,r)
-                                            const halo=c.createRadialGradient(0,0,0,0,0,r)
-                                            halo.addColorStop(0,"#fff9df");halo.addColorStop(0.28,"#66ffcb77")
-                                            halo.addColorStop(1,"transparent")
-                                            c.fillStyle=halo;c.fillRect(-r,-r,width,height)
-                                            c.beginPath();c.moveTo(0,-5)
-                                            for(let i=0;i<4;i++){c.quadraticCurveTo(0.5,-0.5,5,0);c.rotate(Math.PI/2)}
-                                            c.fillStyle="#fffcec";c.fill()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    transform: [
-                        Rotation { origin.x: flyingCard.width / 2; origin.y: flyingCard.height / 2; axis.y: 1; axis.x: 0; axis.z: 0; angle: flight.faceAngle },
-                        Matrix4x4 { matrix: flight.opening ? Geometry.matrix(flight.opening.corners) : Qt.matrix4x4() }
-                    ]
-                }
-            }
             SequentialAnimation {
                 id: travel
                 objectName: "cardFlightTravel"
@@ -896,7 +939,10 @@ Item {
                 NumberAnimation { target: flight; property: "progress"; from: 0; to: 1; duration: flight.duration; easing.type: Easing.Linear }
                 onFinished: animationSurface.finish(flight)
             }
+            onDepartedChanged: if (departed && !presentedCard)
+                presentedCard=animationSurface.acquireFace(flight)
             Component.onCompleted: {
+                if(!queued && !presentedCard)presentedCard=animationSurface.acquireFace(flight)
                 if(moveClock)departed=delay===0
                 else if(motion!=="overlayHold")travel.start()
             }
@@ -955,6 +1001,7 @@ Item {
                 }
                 CardTile {
                     objectName: "presentedCard"
+                    asyncPreview: !Window.window?.videoRendering
                     backIndex: Theme.backIndex(show.opponentHand ? 1 : 0, show.card.location, show.card)
                     anchors.fill: parent; cardData: show.card; compact: true
                     effectActive: !show.handActivation && show.card.effectActive===true && client.session.active

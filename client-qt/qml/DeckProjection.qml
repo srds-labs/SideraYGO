@@ -14,6 +14,7 @@ Item {
     readonly property var displayedSections:buffers.itemAt(frontBuffer)?buffers.itemAt(frontBuffer).cards:[]
     // 只在进出编辑器时读取当前前台卡位。开盒时相机随后会移动，不能逐帧追踪投影。
     property bool transferring: false
+    readonly property var workQueue: Window.window?.frameWorkQueue
     function cardOrigins(target, sections) {
         const table = buffers.itemAt(frontBuffer)
         if (!table || loading || needsRefresh || !sectionCount) return []
@@ -29,7 +30,23 @@ Item {
         }
         // Q_PROPERTY 的列表可能随编辑器原地更新，两个缓冲区分别保存提交时的区段。
         pending=true;next.cards=sections.slice()
-        Qt.callLater(publishIfReady)
+        prepareSlots()
+    }
+    // 只分批补齐后台缺的卡位。重定向时复用已创建的卡位，回调始终以最新一副为准。
+    function prepareSlots(){
+        if(!pending)return
+        const next=buffers.itemAt(1-frontBuffer)
+        let available=workQueue ? 8 : Infinity, incomplete=false
+        next.slotLimits=next.cards.map((section,i)=>{
+            const count=section.cards.length
+            const kept=Math.min(count,next.slotLimits[i] || 0)
+            const add=Math.min(available,count-kept)
+            available-=add
+            if(kept+add<count)incomplete=true
+            return kept+add
+        })
+        if(incomplete)workQueue.enqueue(projection,prepareSlots)
+        else Qt.callLater(publishIfReady)
     }
     function publishIfReady(){
         if(!pending || swap.running)return
@@ -129,6 +146,7 @@ Item {
             id:table
             required property int index
             property var cards:[]
+            property var slotLimits:[]
             readonly property bool front:index===projection.frontBuffer
             x:4;y:4;width:projection.width-8;spacing:3;opacity:front?1:0
             function positions(target, sections) {
@@ -191,7 +209,7 @@ Item {
                         }
                     }
                     ListModel { id: slots }
-                    readonly property int cardCount: modelData.cards.length
+                    readonly property int cardCount: Math.min(modelData.cards.length,table.slotLimits[index] || 0)
                     onCardCountChanged: Geometry.syncDeckSlots(slots, cardCount)
                     Component.onCompleted: Geometry.syncDeckSlots(slots, cardCount)
                     Repeater {

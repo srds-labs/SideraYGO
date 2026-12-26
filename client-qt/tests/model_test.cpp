@@ -55,6 +55,56 @@ private slots:
         QVERIFY(catalog.load(b.path(),&error));
         QVERIFY(catalog.card(89631139)["image"].toString().isEmpty());
     }
+    void cardArtUsesCurrentLanguage() {
+        QTemporaryDir base,extra;
+        makeDatabase(base.filePath("cards.cdb"));
+        QVERIFY(QDir().mkpath(base.filePath("pics")));
+        QVERIFY(QDir().mkpath(extra.filePath("expansions/pics")));
+        const auto jpg=base.filePath("pics/89631139.jpg");
+        for(const auto& path:{jpg,base.filePath("pics/89631139.png"),extra.filePath("expansions/pics/89631139.jpg")}) {
+            QFile image(path);
+            QVERIFY(image.open(QIODevice::WriteOnly));
+        }
+        CardCatalog catalog;QString error;
+        QVERIFY(catalog.load(base.path(),&error,extra.path()));
+        QCOMPARE(catalog.cardArt(89631139)["image"].toString(),QUrl::fromLocalFile(jpg).toString());
+        catalog.setDisplay("jp_name",{{"89631139",QJsonObject{{"jp_name","青眼の白龍"}}}},{});
+        const auto art=catalog.cardArt(89631139),detail=catalog.card(89631139);
+        QVERIFY(!art.contains("text") && !art.contains("stats"));
+        QCOMPARE(art["name"].toString(),QStringLiteral("青眼の白龍"));
+        for(const auto& key:{"code","name","kind","type","typeLabel","image"})QCOMPARE(art[key],detail[key]);
+        QVERIFY(!catalog.cardArt(999).contains("text"));
+    }
+    void cardPictureAsyncCache() {
+        QTemporaryDir dir;
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("CardPictureAsync");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
+        for(const auto& folder:{"ygopro","jp"}) {
+            QVERIFY(QDir().mkpath(dir.filePath(folder)));
+            for(int i=1;i<=12;++i) {
+                QFile image(dir.filePath(QString("%1/%2.webp").arg(folder).arg(i)));
+                QVERIFY(image.open(QIODevice::WriteOnly));
+            }
+        }
+        CardDisplay display;
+        display.initialize(dir.path(),true);
+        QSignalSpy ready(&display,&CardDisplay::pictureReady);
+        QVERIFY(display.requestPicture(1).isEmpty());
+        display.setPictures("jp"); // 旧图源的在途结果不能写回。
+        for(int pass=0;pass<2;++pass)for(int i=1;i<=13;++i)QVERIFY(display.requestPicture(i).isEmpty());
+        QTRY_COMPARE(ready.count(),12);
+        for(int i=1;i<=12;++i)
+            QCOMPARE(display.requestPicture(i),QUrl::fromLocalFile(dir.filePath(QString("jp/%1.webp").arg(i))).toString());
+        QVERIFY(display.requestPicture(13).isEmpty());
+        display.setPictures("local");
+        QVERIFY(display.requestPicture(1).isEmpty());
+        display.setPictures("ygopro");
+        QVERIFY(display.requestPicture(1).isEmpty());
+        QTRY_COMPARE(ready.count(),13);
+        QCOMPARE(display.requestPicture(1),QUrl::fromLocalFile(dir.filePath("ygopro/1.webp")).toString());
+    }
     void cardTranslations() {
         QTemporaryDir dir;
         makeDatabase(dir.filePath("cards.cdb"));

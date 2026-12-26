@@ -267,6 +267,12 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 用 `ui/QuickClientInteraction::test_pileBatchPublishesOncePerFrame` 模拟一帧落十张，检查出发计数、投影、清场和里侧卡。用 `practice_ui/PracticeHome::test_realBatchMoves` 跑割草、强欲而贪欲之壶和手札抹杀。
 
+同批移动只在牌堆收拢、归属、区域和厚度相同时复用堆顶投影。飞牌层空闲时逐帧准备 12 个卡面，按需增加，回收时最多保留 32 个。每次解绑都要清空卡号、正面、预读地址和特效。用 `ui/AnimationWork::test_compactPileProjection` 和 `test_coverAfterReuse` 检查展开后重新定位、清场和明牌转暗牌。
+
+窗口的 `frameWorkQueue` 用于可延迟的显示工作。同一对象只留最新请求，回调须核对当前内容、可见性和目标。每帧最多 4 次，前帧超过 22 毫秒时最多 1 次，累计约 2 毫秒后让出。单次回调不能被抢占，大任务仍要主动切小块。不要把规则、输入、计时、牌序和落地确认放进队列。导出视频不依赖下一次窗口交帧。
+
+对局记录先给出卡名与交互，再为可见行补图。首页换盒准备新卡位时保留旧投影，组卡器在首页空闲后预热。分别用 `ui/HistoryThumbnails::test_viewport`、`ui/ProjectionWork::test_retargetWhilePreparing` 和 `ui/AnimationWork::test_queueLifetime` 验证滚动、改目标和销毁。卡图路径在后台索引，索引未就绪或外部可写目录有缺图时仍即时查找。高清缓存按批异步检查，切换图源后忽略旧结果，用 `model/cardPictureAsyncCache` 覆盖。
+
 用 `-Action Test -Focus practice_ui/PracticeHome::test_zBatchMillFrames` 在模拟房间发送 20 和 40 张不同卡号，核对牌序和数量。筛选日志 `BatchMill`，对比发消息到首帧的耗时、飞行期间最长交帧间隔和落地刷新次数。使用相同的缩放、卡图、倍速和渲染后端，分别跑多轮比较中位数。精简测试资源缺图时只检查逻辑。自动回归检查每帧的重复工作次数，不用机器负载敏感的毫秒值决定成败。
 
 需要复查偶发停顿时，在客户端进程环境设置 `SIDERA_SLOW_FRAME_MS=34`，从标准错误筛选 `DuelFrame`。默认关闭。首条间隔从演出请求开始，随后按窗口交帧通知计算。`gapMs` 为间隔，`motion` 为动作类型，`flights` 为含等待出发的动画对象数。这些记录不含昵称、卡号或发言。交帧通知包含事件循环的等待，不能单凭它归因到显卡或网络。

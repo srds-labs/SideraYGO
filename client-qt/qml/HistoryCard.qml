@@ -11,8 +11,33 @@ AbstractButton {
     readonly property int printedType: code ? client.cardType(code) : 0
     property var previewContext: null
     property real nameWidth: 0
-    readonly property var card: code ? client.cardInfo(code) : ({})
-    readonly property string title: code ? card.name || "未知卡片" : "未公开"
+    property ListView viewport
+    // 卡名和命中区先就位。补图不改变行高，也不影响悬停、点击或回看锚点。
+    readonly property string title: code ? client.cardName(code) || "未知卡片" : "未公开"
+    readonly property var workQueue: Window.window?.videoRendering ? null : Window.window?.frameWorkQueue
+    property int preparedCode: -1
+    readonly property int imageCode: !Window.window ? -1 : !workQueue || preparedCode===code ? code : -1
+    readonly property var card: imageCode>0 ? client.cardArt(imageCode) : null
+    // 一行可能包含数十张牌或多个连锁分支。只让当前可见的缩图占用队列。
+    function inViewport() {
+        if (!viewport) return true
+        let top=(height-size)/2-viewport.contentY
+        let node=thumb
+        while (node && node!==viewport.contentItem) {
+            top+=node.y
+            node=node.parent
+        }
+        return !!node && top<viewport.height && top+size>0
+    }
+    readonly property var pending: workQueue && imageCode<0 && visible
+        && Window.window?.visibility!==Window.Minimized && inViewport() ? workQueue : null
+    onPendingChanged: {
+        const queue=pending
+        // 结算更新或录像回跳可原位改写卡号。队列只保留该槽位，执行时取最新内容。
+        if (queue) queue.enqueue(thumb,()=>{
+            if (thumb.pending===queue) thumb.preparedCode=thumb.code
+        })
+    }
     objectName: "historyCard-"+code
     width: size + (nameWidth ? 7 + label.width : 0)
     height: Math.max(size,nameWidth ? label.implicitHeight : 0)
@@ -40,20 +65,24 @@ AbstractButton {
             radius: 4; color: Theme.canvas
             Item {
                 anchors.fill: parent; anchors.margins: 1; clip: true
-                CardImage {
+                Loader {
                     id: art
-                    record: thumb.card
+                    active: thumb.imageCode>=0
+                    visible: !!item?.imageAvailable
                     // 截取卡面中部的插画，避开卡名、星级与效果框。
                     width: parent.width / 0.74
                     height: width * 1.44
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: -height * 0.18
-                    fallback: thumb.code ? thumb.card.image || "" :
-                        thumb.visible ? Theme.backSource(thumb.Window.window?.appearance?.cardBacks?.sourceFor(0) || "") : ""
-                    sourceSize.width: 144
-                    asynchronous: true
-                    thumbnail: true
-                    visible: imageAvailable
+                    sourceComponent: CardImage {
+                        record: thumb.card
+                        fallback: thumb.imageCode===0 && thumb.visible
+                            ? Theme.backSource(thumb.Window.window?.appearance?.cardBacks?.sourceFor(0) || "")
+                            : thumb.card?.image || ""
+                        sourceSize.width: 144
+                        asynchronous: true
+                        thumbnail: true
+                    }
                 }
                 Rectangle {
                     anchors.centerIn: parent

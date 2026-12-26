@@ -8,7 +8,8 @@ AbstractButton {
     objectName: "card-" + (cardData.instance || 0)
     property var cardData: ({})
     property bool compact: false
-    property alias asyncPreview: surface.asyncPreview
+    // 静态编辑器仍可即时显示本地小图。牌桌和回放不在动画帧里同步解码。
+    property bool asyncPreview: !!Window.window?.session?.inDuel && !Window.window?.videoRendering
     property bool showName: true
     property bool chosen: false
     property bool selectable: false
@@ -154,6 +155,7 @@ AbstractButton {
     }
     contentItem: CardFace {
         id: surface
+        asyncPreview: tile.asyncPreview
         opacity: tile.faceOpacity
         cardData: tile.cardData
         compact: tile.compact

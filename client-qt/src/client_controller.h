@@ -109,6 +109,11 @@ public:
     Q_INVOKABLE QString instanceHints(int instance,quint32 code) const;
     Q_INVOKABLE quint32 cardType(quint32 code) const { return catalog_.cardType(code); }
     Q_INVOKABLE QVariantMap cardInfo(quint32 code) const { return catalog_.card(code); }
+    Q_INVOKABLE QVariantMap cardArt(quint32 code) const { return catalog_.cardArt(code); }
+    Q_INVOKABLE QString cardName(quint32 code) const {
+        const auto name=catalog_.cardName(code);
+        return !code || !name.isEmpty() ? name : QStringLiteral("未收录卡片 %1").arg(code);
+    }
     Q_INVOKABLE QVariantMap cardDetails(quint32 code) const { return catalog_.cardDetails(code); }
     Q_INVOKABLE QVariantMap effectContext(quint32 code, quint32 description) const;
     void queueResourceUpdate(std::unique_ptr<LoadedResources> resources) { pendingResources_=std::move(resources); }

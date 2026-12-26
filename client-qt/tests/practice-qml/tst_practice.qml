@@ -1266,7 +1266,10 @@ Item {
             const closed=settled(),samples=[]
             const compactWidth=lidCanvas.width
             verify(compactWidth<=box.width+100)
-            fuzzyCompare(closed.width,426,1,"合盖投影宽度")
+            // 小窗口还要给顶部栏和盒盖留空。按四加一加一行等比排满，不能套用大窗口的宽度。
+            const maxCardWidth=(projection.closedMaximum-14)/6*177/254
+            const fittedWidth=Math.min(projection.closedWidth,8+maxCardWidth*(10+9*0.08))
+            fuzzyCompare(closed.width,fittedWidth,1,"合盖投影宽度")
             verify(closed.y>=item("homeHeader").y+item("homeHeader").height+10)
             verify(closed.y+closed.height<item("deckBoxLid").mapToItem(projection.parent,0,0).y)
             function checkMotion(opening){

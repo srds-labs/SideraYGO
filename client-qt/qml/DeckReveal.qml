@@ -161,7 +161,7 @@ Item {
             readonly property var option:wave.choosing?wave.choices.get(instance):null
             readonly property int rank:option?wave.controller.selected.indexOf(option.index):-1
             readonly property var face:modelData.known
-                ? Object.assign({},client.cardInfo(modelData.code),modelData,{faceDown:false,relativePlayer:wave.player})
+                ? Object.assign({},client.cardArt(modelData.code),modelData,{faceDown:false,relativePlayer:wave.player})
                 : ({kind:"hidden",known:false})
             readonly property int row:Math.floor(Math.max(0,slot)/wave.columns)
             readonly property int count:Math.min(wave.columns,wave.instances.length-row*wave.columns)

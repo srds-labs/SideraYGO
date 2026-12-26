@@ -43,7 +43,7 @@ Item {
     Loader {
         anchors.fill: parent
         z: 1
-        active: !face.artworkReady
+        active: !face.artworkReady && (!face.emptySlot || face.visible)
         sourceComponent: Item {
             id: placeholder
             // 卡图本身在边框内等比显示。只有缺图文字可能越界，避免每张卡单独裁剪。

@@ -11,7 +11,7 @@ Image {
     readonly property string faceUrl: {
         if (!number || display.pictures === "local") return fallback
         const refresh = revision
-        return display.picture(number) || fallback
+        return (display.requestPicture ? display.requestPicture(number) : display.picture(number)) || fallback
     }
     source: faceUrl.endsWith(".webp") && faceUrl !== fallback
         ? "image://cardpicture/" + encodeURIComponent(faceUrl) : faceUrl

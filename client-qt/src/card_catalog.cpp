@@ -12,6 +12,7 @@
 #include <QTextStream>
 #include <QUuid>
 #include <QUrl>
+#include <QtConcurrentRun>
 #include <algorithm>
 #include <limits>
 #include "../../ocgcore/card_data.h"
@@ -24,7 +25,8 @@ static const QRegularExpression quotedName(QStringLiteral(
 
 bool CardCatalog::load(const QString& root, QString* error, const QString& superPre) {
     root_ = QDir(root).absolutePath();
-    imagePaths_.clear();
+    indexing_ = {};
+    images_ = {};
     display_.clear();
     displayCodes_.clear();
     cards_.clear();
@@ -44,6 +46,23 @@ bool CardCatalog::load(const QString& root, QString* error, const QString& super
         return false;
     }
     expansionRoot_=QDir(superPre.isEmpty()?root_:superPre).filePath("expansions");
+    // 只读文件名，不逐张打开图片。优先正式目录，其次扩展，同一目录 JPG 优先。
+    indexing_=QtConcurrent::run([base=root_,extra=expansionRoot_,superPre] {
+        LocalImages result;
+        result.snapshot=!superPre.isEmpty() && QFileInfo::exists(base+"/manifest.sha256")
+            && QFileInfo::exists(superPre+"/manifest.sha256");
+        for(const auto& folder : {base,extra}) {
+            const QDir pics(folder+"/pics");
+            const auto names=pics.entryList({"*.jpg","*.png"},QDir::Files,QDir::Name|QDir::IgnoreCase);
+            for(const auto& name:names) {
+                const auto stem=name.chopped(4);
+                const auto code=stem.toUInt();
+                if(!code || result.paths.contains(code) || QString::number(code)!=stem)continue;
+                result.paths.insert(code,QUrl::fromLocalFile(pics.absoluteFilePath(name)).toString());
+            }
+        }
+        return result;
+    });
     const QDir expansions(expansionRoot_);
     for(const auto& name : expansions.entryList({"*.cdb"}, QDir::Files, QDir::Name)) {
         if(!readDatabase(expansions.filePath(name), error)) {
@@ -279,14 +298,20 @@ void CardCatalog::addDetailLinks(QVariantMap& data) const {
 }
 
 QString CardCatalog::imagePath(quint32 code) const {
-    const auto cached=imagePaths_.constFind(code);
-    if(cached!=imagePaths_.cend())return cached.value();
+    if(indexing_.isValid() && indexing_.isFinished()) {
+        images_=indexing_.result();
+        indexing_={};
+    }
+    const auto cached=images_.paths.constFind(code);
+    if(cached!=images_.paths.cend())return cached.value();
+    // 正式快照内容固定。首屏索引尚未就绪或外部资源目录后补卡图时，仍可即时命中。
+    if(images_.snapshot)return {};
     for(const auto& folder : {root_, expansionRoot_}) {
         for(const auto& extension : {"jpg", "png"}) {
             const auto path = QDir(folder).filePath(QString("pics/%1.%2").arg(code).arg(extension));
             if(QFileInfo::exists(path)) {
                 const auto url=QUrl::fromLocalFile(path).toString();
-                imagePaths_.insert(code,url);
+                images_.paths.insert(code,url);
                 return url;
             }
         }
@@ -310,11 +335,13 @@ QString CardCatalog::counterName(quint32 type) const {
     return counterNames_.value(type, QStringLiteral("指示物 0x%1").arg(type, 0, 16));
 }
 
-QVariantMap CardCatalog::card(quint32 code) const {
+QVariantMap CardCatalog::cardData(quint32 code, bool artOnly) const {
     const auto found = cards_.constFind(code);
-    if(found == cards_.cend())
-        return {{"code", code}, {"name", QStringLiteral("未收录卡片 %1").arg(code)},
-                {"text", QStringLiteral("当前卡库没有这张卡的资料。")}, {"kind", "unknown"}, {"image", ""}};
+    if(found == cards_.cend()) {
+        QVariantMap missing{{"code", code}, {"name", QStringLiteral("未收录卡片 %1").arg(code)}, {"kind", "unknown"}, {"image", ""}};
+        if(!artOnly)missing["text"]=QStringLiteral("当前卡库没有这张卡的资料。");
+        return missing;
+    }
     const auto& c = found.value();
     QString kind = "monster";
     QString type = QStringLiteral("怪兽");
@@ -324,6 +351,7 @@ QVariantMap CardCatalog::card(quint32 code) const {
     else if(c.type & 0x800000) { kind = "xyz"; type = QStringLiteral("超量怪兽"); }
     else if(c.type & 0x2000) { kind = "synchro"; type = QStringLiteral("同调怪兽"); }
     else if(c.type & 0x40) { kind = "fusion"; type = QStringLiteral("融合怪兽"); }
+    if(artOnly)return {{"code",code},{"name",cardName(code)},{"kind",kind},{"type",c.type},{"typeLabel",type},{"image",imagePath(code)}};
     const QString attack = c.attack < 0 ? "?" : QString::number(c.attack);
     const QString defense = c.defense < 0 ? "?" : QString::number(c.defense);
     const QString stats = (c.type & 1) ? ((c.type & 0x4000000)

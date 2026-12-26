@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QFuture>
 #include <QHash>
 #include <QJsonObject>
 #include <QString>
@@ -27,7 +28,8 @@ class CardCatalog {
 public:
     bool load(const QString& root, QString* error, const QString& superPre = {});
     int size() const { return cards_.size(); }
-    QVariantMap card(quint32 code) const;
+    QVariantMap card(quint32 code) const { return cardData(code,false); }
+    QVariantMap cardArt(quint32 code) const { return cardData(code,true); }
     quint32 scriptCode(quint32 code) const {
         // 沿用核心 is_alternative 的异画规则，不能按相同译名或规则同名合并。
         const auto it=cards_.constFind(code);
@@ -75,10 +77,16 @@ private:
     bool textMatch(const CardRecord& card,const QString& needle) const;
     bool readDatabase(const QString& path, QString* error);
     QString flags(quint64 value, int firstString) const;
+    QVariantMap cardData(quint32 code, bool artOnly) const;
     QString imagePath(quint32 code) const;
     QString root_, expansionRoot_;
-    // 只缓存当前资源快照中已找到的本地路径，缺图后补仍可命中。
-    mutable QHash<quint32,QString> imagePaths_;
+    // 只交接完整索引。后台任务不引用 CardCatalog，切换快照时旧任务不能写回。
+    struct LocalImages {
+        QHash<quint32,QString> paths;
+        bool snapshot = false;
+    };
+    mutable QFuture<LocalImages> indexing_;
+    mutable LocalImages images_;
     QHash<quint32, CardRecord> cards_;
     QHash<QString, quint32> cardCodesByName_;
     QHash<QString, QVector<quint32>> mentionsByName_;

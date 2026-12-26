@@ -28,6 +28,7 @@ public:
     void setPictures(const QString& value);
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString picture(quint32 code);
+    Q_INVOKABLE QString requestPicture(quint32 code);
     static QJsonObject readNames(const QByteArray& zip, const QByteArray& checksum);
     static QJsonArray readEffects(const QByteArray& json);
     static QJsonObject matchEffects(const QJsonObject& names, const QJsonArray& rows);
@@ -42,6 +43,8 @@ private:
     void loadEffects();
     void updateEffects();
     void finish(bool success);
+    void resetPictures();
+    void checkCache();
     void pump();
     QString path(quint32 code) const;
     QString directory_, language_ = "local", pictures_ = "ygopro", status_;
@@ -49,7 +52,10 @@ private:
     QJsonObject names_, effectSource_, effects_;
     QNetworkAccessManager network_;
     QQueue<quint32> queue_;
+    QQueue<quint32> checks_;
+    QHash<quint32,QString> available_;
     QSet<quint32> requested_;
+    bool checking_ = false;
     int active_ = 0;
     int generation_ = 0;
 };

@@ -148,6 +148,9 @@ ApplicationWindow {
     property bool avatarLookupEnabled: true
     property var videoPortraits: []
     property bool videoRendering: false
+    // 隐藏预览、视频导出没有持续的屏幕刷新，按各自的时钟直接呈现。
+    readonly property var frameWorkQueue: visible && !videoRendering ? frameJobs : null
+    FrameWorkQueue { id: frameJobs; suspended: !window.frameWorkQueue || window.visibility===Window.Minimized }
     property var videoExport: null
     property bool exitApproved: false
     property var rankDocument: null
@@ -1390,6 +1393,8 @@ ApplicationWindow {
     }
     DuelAnimations {
         id: duelAnimations; objectName: "duelAnimations"
+        compactPiles: duelField.spreadProgress===0
+        workQueue: window.frameWorkQueue
         deckReveal: deckWave
         attackDeclaration: window.session.active && !intermission.idle ? window.session.info.attackDeclaration || null : null
         entryProgress: homeTransition.retracting ? 0 : homeTransition.entryProgress

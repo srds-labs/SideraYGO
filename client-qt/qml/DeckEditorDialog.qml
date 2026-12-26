@@ -18,11 +18,21 @@ FocusScope {
     property int warmSlots: 0
     readonly property int warmTarget: homeIdle && canKeepGrid && !keepGrid && !visible
         ? editor.sections.reduce((n, group) => n + group.cards.length, 0) : 0
+    // 首页稳定后再启动预热。与其他准备任务共用帧预算，离开首页时不在转场里补建卡位。
+    readonly property var workQueue: Window.window?.frameWorkQueue
+    function warmNext() {
+        if (warmSlots>=warmTarget) return
+        warmSlots=Math.min(warmTarget, warmSlots+4)
+        if (warmSlots<warmTarget && workQueue) workQueue.enqueue(dialog,warmNext)
+    }
     Timer {
         interval: dialog.warmSlots ? 16 : 250
-        repeat: true
+        repeat: !dialog.workQueue
         running: dialog.warmSlots < dialog.warmTarget
-        onTriggered: dialog.warmSlots = Math.min(dialog.warmTarget, dialog.warmSlots + 4)
+        onTriggered: {
+            if (dialog.workQueue) dialog.workQueue.enqueue(dialog,dialog.warmNext)
+            else dialog.warmNext()
+        }
     }
     // 换文档或进入对局时释放，避免保留两副牌。
     function releaseGrid() { warmSlots=0; keepGrid=false }

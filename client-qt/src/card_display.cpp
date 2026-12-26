@@ -182,6 +182,7 @@ void CardDisplay::loadEffects() {
 }
 
 void CardDisplay::initialize(const QString& directory,bool offline) {
+    resetPictures();
     directory_=directory;
     offline_=offline;
     QSettings settings;
@@ -282,11 +283,17 @@ void CardDisplay::finish(bool success) {
     emit statusChanged();
 }
 
-void CardDisplay::setPictures(const QString& value) {
-    if(!images.contains(value) || pictures_==value) return;
+void CardDisplay::resetPictures() {
     ++generation_;
     queue_.clear();
+    checks_.clear();
+    available_.clear();
     requested_.clear();
+}
+
+void CardDisplay::setPictures(const QString& value) {
+    if(!images.contains(value) || pictures_==value) return;
+    resetPictures();
     pictures_=value;
     if(!directory_.isEmpty()) QSettings().setValue("cards/pictures",value);
     emit picturesChanged();
@@ -294,6 +301,45 @@ void CardDisplay::setPictures(const QString& value) {
 
 QString CardDisplay::path(quint32 code) const {
     return directory_+"/"+pictures_+"/"+QString::number(code)+".webp";
+}
+
+// 动画只读内存；磁盘已缓存但从未显示的高清图也经 pictureReady 通知切换。
+QString CardDisplay::requestPicture(quint32 code) {
+    if(!code || pictures_=="local" || directory_.isEmpty())return {};
+    if(requested_.contains(code))return available_.value(code);
+    requested_.insert(code);
+    checks_.enqueue(code);
+    checkCache();
+    return {};
+}
+
+void CardDisplay::checkCache() {
+    if(checking_ || checks_.isEmpty())return;
+    checking_=true;
+    // 同一时间只派发一个小批次，避免一副卡组同时创建几十个后台任务和回调。
+    QList<quint32> batch;
+    while(batch.size()<8 && !checks_.isEmpty())batch.append(checks_.dequeue());
+    auto watcher=new QFutureWatcher<QSet<quint32>>(this);
+    connect(watcher,&QFutureWatcherBase::finished,this,[this,watcher,batch,generation=generation_] {
+        const auto found=watcher->result();
+        watcher->deleteLater();
+        for(const auto code:batch) {
+            if(generation!=generation_)break;
+            if(found.contains(code)) {
+                available_.insert(code,QUrl::fromLocalFile(path(code)).toString());
+                emit pictureReady(code);
+            } else if(!offline_)queue_.enqueue(code);
+        }
+        checking_=false;
+        checkCache();
+        pump();
+    });
+    watcher->setFuture(QtConcurrent::run([batch,root=directory_+"/"+pictures_+"/"] {
+        QSet<quint32> found;
+        for(const auto code:batch)
+            if(QFileInfo(root+QString::number(code)+".webp").isFile())found.insert(code);
+        return found;
+    }));
 }
 
 QString CardDisplay::picture(quint32 code) {
@@ -322,7 +368,10 @@ void CardDisplay::pump() {
                 connect(watcher,&QFutureWatcherBase::finished,this,[this,watcher,generation,code] {
                     --active_;
                     watcher->deleteLater();
-                    if(watcher->result() && generation==generation_) emit pictureReady(code);
+                    if(watcher->result() && generation==generation_) {
+                        available_.insert(code,QUrl::fromLocalFile(path(code)).toString());
+                        emit pictureReady(code);
+                    }
                     pump();
                 });
                 watcher->setFuture(QtConcurrent::run([data,file=path(code)]() mutable {
