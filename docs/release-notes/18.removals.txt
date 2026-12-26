@@ -1,0 +1,6 @@
+# 练习右下角改用 practiceAddHand 添加对手手牌。自定义我方起手保留在开局前。
+qml:practiceEditOpening
+# 牌堆收起区和选卡确认按钮按状态轮流使用 trayPrimary，静态检查只识别固定字符串。
+qml:trayPrimary
+# 自动保存扩展到观战，改由 autoSavePlayerAndSpectatorReplays 同时验证玩家与观战录像。
+test:client-qt/tests/network_test.cpp:autoSaveOnlyNewPlayerReplays

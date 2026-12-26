@@ -41,7 +41,7 @@ int runningBuild(const QString& programDirectory) {
 }
 void initializeIdentity() {
     QCoreApplication::setApplicationName("SideraYGO");
-    QCoreApplication::setApplicationVersion("0.1.0");
+    QCoreApplication::setApplicationVersion("0.2.0");
     QCoreApplication::setOrganizationName("SRDS");
     QSettings original("YGOPro","YGOProQuick"),intermediate("SRDS","YGOSidera"),current;
     const QDir local(QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation));

@@ -5,7 +5,7 @@ Sidera YGO 由 SRDS 继续开发，基于 Fluorohydride/ygopro 及后续贡献�
 | 组件 | 本次使用版本 / 位置 | 许可证与来源 |
 | --- | --- | --- |
 | YGOPRO | `gframe/` 等上游历史 | [GPL v2](LICENSE)，[上游](https://github.com/Fluorohydride/ygopro)；原说明见 `docs/upstream/README.ygopro.md` |
-| ocgcore | 子模块 `a82cf030165cb3b2f0428ca9fc76e6d108845e73` | MIT，见 `ocgcore/LICENSE`，Copyright 2015 Fluorohydride |
+| ocgcore | 子模块 `2ba354e0741739576b3a87d6cb69ae4599f8389b` | MIT，见 `ocgcore/LICENSE`，Copyright 2015 Fluorohydride |
 | 卡片脚本 | 子模块 `66232744a40518620b921940292e4e6998753acc` | GPL v2，见 `script/LICENSE`；脚本各自保留贡献者信息 |
 | Qt | 6.8.3，Core/Gui/Quick/QuickControls2/Qml/Sql/Network 等 | 多许可证，按具体文件及模块声明选择；本次 SDK 中所用主要模块头文件均列出 LGPL-3.0-only、GPL-2.0-only、GPL-3.0-only 或商业授权选项；不是将所有 Qt 模块一概视为 GPL v2 |
 | Qt Image Formats | Qt 6.8.3 的 qwebp 插件 | [Qt Image Formats](https://code.qt.io/cgit/qt/qtimageformats.git/tree/?h=v6.8.3)，随包保留插件 SBOM，内含 [libwebp](https://chromium.googlesource.com/webm/libwebp/+/refs/heads/main/COPYING) |
