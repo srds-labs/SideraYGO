@@ -76,6 +76,45 @@ Item {
                 testDriver.useMatchReplayLibrary(false)
             }
         }
+        function test_spectatorFilter() {
+            const library=findChild(ui,"replayLibrary")
+            const list=findChild(library.contentItem,"localReplayList")
+            testDriver.useMatchReplayLibrary(true,false,true)
+            try {
+                library.open()
+                tryCompare(library,"opened",true)
+                tryCompare(library.catalog,"busy",false)
+                tryCompare(list,"count",2)
+                const tab=findChild(library.contentItem,"replayOrigin-5")
+                verify(tab.visible && tab.text==="观战录像")
+                mouseClick(tab)
+                tryCompare(list,"count",1)
+                tryVerify(()=>!!list.itemAtIndex(0))
+                const row=list.itemAtIndex(0)
+                compare(row.record.game,2)
+                compare(row.record.games,[2,3])
+                const badge=findChild(row,"replaySpectator")
+                verify(badge.visible)
+                verify(badge.x+badge.width < findChild(row,"replayStamp").x)
+                compare(findChild(row,"replayType").text,"竞技")
+                mouseClick(findChild(row,"replayGame-3"))
+                tryCompare(row.record,"game",3)
+                verify(badge.visible && library.opened)
+                mouseClick(findChild(library.contentItem,"replayOrigin-3"))
+                tryCompare(list,"count",2)
+                tryVerify(()=>!!list.itemAtIndex(0) && !!list.itemAtIndex(1))
+                for(let i=0;i<2;++i) {
+                    const item=list.itemAtIndex(i)
+                    compare(findChild(item,"replaySpectator").visible,item.record.game===3)
+                    verify(item.record.game===1 || item.record.game===3)
+                }
+            } finally {
+                library.sourceFilter=""
+                library.close()
+                tryCompare(library,"visible",false)
+                testDriver.useMatchReplayLibrary(false)
+            }
+        }
         function test_matchTabs() {
             const library=findChild(ui,"replayLibrary")
             const list=findChild(library.contentItem,"localReplayList")

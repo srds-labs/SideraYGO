@@ -236,9 +236,9 @@ public slots:
         controller_.legacyImport()->configure(user,library);
         controller_.legacyImport()->discover();
     }
-    void useMatchReplayLibrary(bool enabled,bool legacy=false) {
+    void useMatchReplayLibrary(bool enabled,bool legacy=false,bool mixedRoles=false) {
         using namespace sidera;
-        const auto root=directory_.filePath(legacy?"legacy-matches":"matches");
+        const auto root=directory_.filePath(mixedRoles?"mixed-roles":legacy?"legacy-matches":"matches");
         if(enabled) {
             QDir().mkpath(root+"/replay");
             const auto match=QUuid::createUuid();
@@ -253,7 +253,13 @@ public slots:
                     :QString("note-%1").arg(n);
                 QFile file(root+"/replay/"+name+".yrp");
                 if(!file.open(QIODevice::WriteOnly))qFatal("Cannot create match fixture");
-                file.write(legacy?replay:attachReplayChat(replay,{},{match,n}));
+                QJsonObject room;
+                if(mixedRoles) {
+                    // 同一比赛编号，首局是参赛者，后两局是观战者。
+                    room["source"]="mycard-arena";
+                    if(n>1)room["spectator"]=true;
+                }
+                file.write(legacy?replay:attachReplayChat(replay,{},{match,n},room));
             }
         }
         controller_.setManagedUserRoot(enabled?root:QString());

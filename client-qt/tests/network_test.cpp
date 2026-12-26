@@ -1107,22 +1107,26 @@ private slots:
     }
     void matchReplayDelivery_data() {
         QTest::addColumn<bool>("batch");
-        QTest::newRow("one-at-a-time")<<false;
-        QTest::newRow("all-after-g3")<<true;
+        QTest::addColumn<bool>("spectator");
+        QTest::newRow("one-at-a-time")<<false<<false;
+        QTest::newRow("all-after-g3")<<true<<false;
+        QTest::newRow("spectator-manual")<<false<<true;
+        QTest::newRow("spectator-auto-after-g3")<<true<<true;
     }
     void matchReplayDelivery() {
         QFETCH(bool,batch);
+        QFETCH(bool,spectator);
         QTemporaryDir dir;QVERIFY(dir.isValid());
         ClientController client;client.setManagedUserRoot(dir.path());client.setAutoSaveReplays(batch);
         auto& s=client.duelSession();
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
-        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester","",spectator));
         QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
         QByteArray settings(20,0);settings[5]=1;settings[6]=5;settings[18]=120;
         if(batch)s.markArenaDuel();
-        QByteArray packets=wire::packet(0x12,settings)+wire::packet(0x13,QByteArray(1,0)),later;
+        QByteArray packets=wire::packet(0x12,settings)+wire::packet(0x13,QByteArray(1,spectator?7:0)),later;
         for(int n=1;n<=3;++n) {
-            packets+=wire::packet(0x15,{})+wire::packet(1,start(n%2));
+            packets+=wire::packet(0x15,{})+wire::packet(1,start((spectator?0x10:0)|(n%2)));
             if(n!=2)packets+=wire::packet(0x19,QByteArray(2,0)+wire::utf16(QString("chat%1").arg(n),6));
             packets+=wire::packet(1,QByteArray::fromHex("050000"));
             QByteArray yrp="yrp1";
@@ -1131,7 +1135,7 @@ private slots:
             for(int x:{8000,5,1,0,1,100+n,0,0,0})wire::u32(yrp,x);
             if(n==2)packets+=wire::packet(0x17,"bad");
             (batch?later:packets)+=wire::packet(0x17,yrp);
-            if(n<3)packets+=wire::packet(7,{});
+            if(n<3)packets+=wire::packet(spectator?8:7,{});
         }
         peer->write(packets+later);QTRY_COMPARE(s.replays().size(),3);
         QCOMPARE(s.unsavedReplayCount(),batch?0:3);
@@ -1143,6 +1147,8 @@ private slots:
             if(!batch)QCOMPARE(client.saveLocalReplay(game["id"].toULongLong(),{})["name"].toString(),name);
             const auto setup=readReplaySetup(dir.filePath("replay/"+name+".yrp"));
             QCOMPARE(setup.origin,batch?ReplayOrigin::Arena:ReplayOrigin::Ordinary);
+            QCOMPARE(game["title"].toString().contains(QStringLiteral("观战")),spectator);
+            QCOMPARE(setup.room["spectator"].toBool(),spectator);
             QCOMPARE(setup.room["timeLimit"].toInt(),120);QCOMPARE(setup.room["duelRule"].toInt(),5);
             QCOMPARE(setup.room["game"].toInt(),n);QCOMPARE(setup.room["winner"].toInt(-1),0);
             if(match.isNull())match=setup.game.match;
@@ -1153,6 +1159,9 @@ private slots:
         client.refreshReplays();
         auto& index=*static_cast<ReplayIndex*>(client.replayIndex());QTRY_VERIFY(!index.busy());
         QCOMPARE(index.rowCount(),1);QCOMPARE(index.matched(),3);
+        QCOMPARE(index.get(0)["spectator"].toBool(),spectator);
+        index.filter(QStringLiteral("观战"));QCOMPARE(index.matched(),spectator?3:0);
+        index.filter("",QStringLiteral("观战"));QCOMPARE(index.matched(),spectator?3:0);
         index.filter("",batch?QStringLiteral("普通"):QStringLiteral("竞技"));QCOMPARE(index.matched(),0);
         index.filter("",batch?QStringLiteral("竞技"):QStringLiteral("普通"));QCOMPARE(index.matched(),3);
         index.filter("");
@@ -1171,7 +1180,7 @@ private slots:
         QCOMPARE(index.get(0)["game"].toInt(),1);
         client.setAutoSaveReplays(false);
     }
-    void autoSaveOnlyNewPlayerReplays() {
+    void autoSavePlayerAndSpectatorReplays() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
         ClientController client;
         auto& session=client.duelSession();
@@ -1199,11 +1208,13 @@ private slots:
         QVERIFY(!client.saveLocalReplay(failedId,"retry").contains("error"));
         QCOMPARE(session.unsavedReplayCount(),1);
         peer->write(wire::packet(0x13,QByteArray(1,char(7)))+replay(5));
-        QTRY_COMPARE(session.unsavedReplayCount(),2);
+        QTRY_COMPARE(client.replayFiles().size(),4);
+        QCOMPARE(session.unsavedReplayCount(),1);
+        QVERIFY(session.replays()[4].toMap()["saved"].toBool());
         client.setAutoSaveReplays(false);
-        peer->write(wire::packet(0x13,QByteArray(1,char(0)))+replay(6));
-        QTRY_COMPARE(session.unsavedReplayCount(),3);
-        QCOMPARE(client.replayFiles().size(),3);
+        peer->write(replay(6));
+        QTRY_COMPARE(session.unsavedReplayCount(),2);
+        QCOMPARE(client.replayFiles().size(),4);
         QCOMPARE(warning.count(),1);
     }
     void replaySelectionSurvivesListRollover() {
@@ -4608,6 +4619,29 @@ private slots:
         peer->write(damage+damage+chatPacket(0,"end")+wire::packet(8));
         QTRY_VERIFY(!s.inDuel());
         QCOMPARE(s.chatMessages(),QStringList{QStringLiteral("Bob：end")});
+    }
+    void spectatorSavesReplayWhilePaused() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        ClientController client;client.setManagedUserRoot(dir.path());client.setAutoSaveReplays(true);
+        auto& s=client.duelSession();
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        s.seekWatch(0);
+        peer->write(wire::packet(1,draw(0,0))+chatPacket(0,"end")
+            +wire::packet(1,QByteArray::fromHex("050001"))
+            +wire::packet(0x17,QByteArray("yrp1")+QByteArray(28,0))+wire::packet(0x16));
+        QTRY_COMPARE(client.replayFiles().size(),1);
+        QCOMPARE(s.unsavedReplayCount(),0);
+        QCOMPARE(s.watchPosition(),0);
+        QVERIFY(!s.resultPending() && s.chatMessages().isEmpty());
+        s.leave();
+        QCOMPARE(client.replayFiles().size(),1);
+        client.setAutoSaveReplays(false);
     }
     void spectatorCatchesUpBeforeResult() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));

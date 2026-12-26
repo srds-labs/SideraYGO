@@ -85,7 +85,7 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
         });
     }
     connect(&session_,&DuelSession::replayReceived,this,[this](quint64 id){
-        if(!autoSaveReplays_ || session_.observer())return;
+        if(!autoSaveReplays_)return;
         if(saveLocalReplay(id,{}).contains("error"))
             emit libraryWarning(QStringLiteral("本局录像未能自动保存，可在录像库中手动保存。"));
     });

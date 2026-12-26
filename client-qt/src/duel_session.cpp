@@ -362,10 +362,13 @@ void DuelSession::fail(const QString& message) {
 }
 void DuelSession::log(const QString& message) { messages_.append(message); while(messages_.size()>500) {messages_.removeFirst();++messageOffset_;} }
 QJsonObject DuelSession::replayRoom() const {
-    if(roomInfo_.size()!=20)return {};
+    QJsonObject info;
+    if(observer())info["spectator"]=true;
+    if(roomInfo_.size()!=20)return info;
     // HostInfo 只取明确的规则字段，排除填充字节、连接参数与房间口令。
     Reader r(roomInfo_);
-    QJsonObject info{{"source",arenaDuel_?"mycard-arena":"ordinary"},{"protocol",version_}};
+    info["source"]=arenaDuel_?"mycard-arena":"ordinary";
+    info["protocol"]=version_;
     info["banlist"]=qint64(r.u32());info["rule"]=r.u8();info["mode"]=r.u8();
     info["duelRule"]=r.u8();info["noCheckDeck"]=bool(r.u8());info["noShuffleDeck"]=bool(r.u8());
     r.skip(3);
@@ -432,7 +435,8 @@ void DuelSession::receive() {
             if((op==0x16 && watch_.selected) ||
                (behind && (op==0x16 || op==7 || op==8 || (op==1 && data.size()>1 && data[1]==5))))
                 watch_.holdingResult=true;
-            if(watch_.holdingResult) {
+            // 录像独立于结算画面，回看或暂停时也要及时入库，避免退出时丢失。
+            if(watch_.holdingResult && op!=0x17) {
                 pendingPresentation_.append({op,data.mid(1)});
                 continue;
             }
@@ -935,7 +939,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         const auto timestamp=r.u32();
         const auto started=timestamp?QDateTime::fromSecsSinceEpoch(timestamp)
             :round.started?QDateTime::fromSecsSinceEpoch(round.started):QDateTime::currentDateTime();
-        const auto title=QStringLiteral("%1 · G%2 · %3 / %4").arg(started.toString("MM-dd HH:mm:ss")).arg(number).arg(names_[0],names_[1]);
+        auto title=QStringLiteral("%1 · G%2 · %3 / %4").arg(started.toString("MM-dd HH:mm:ss")).arg(number).arg(names_[0],names_[1]);
+        if(round.room.value("spectator").toBool())title.prepend(QStringLiteral("观战 · "));
         const auto filename=match?started.toString("yyyy-MM-dd HH-mm-ss")+QStringLiteral(" G%1").arg(number):QString();
         replays_.append({replay,title,false,nextReplayId_++,filename});
         // 逐局冻结录像和聊天，换备、离房和重连均不覆盖已收到的各局录像。

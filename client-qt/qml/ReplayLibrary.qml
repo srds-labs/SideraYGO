@@ -15,12 +15,14 @@ AnimatedDialog {
     readonly property color lead: "#7cdcf9"
     readonly property color reply: "#ffd29b"
     readonly property color brand: "#b8a6ff"
+    readonly property color spectatorTone: "#c6b2ff"
     readonly property var categories: [
         {origin: "",     title: "全部",        tone: brand,     glyph: 4},
         {origin: "练习", title: "练习",        tone: "#81d1ff", glyph: 1},
         {origin: "普通", title: "普通对局",    tone: "#5ee0bc", glyph: 2},
         {origin: "竞技", title: "MyCard 竞技", tone: "#ffc479", glyph: 3},
-        {origin: "对局", title: "其他对局",    tone: "#b3bbd3", glyph: 0}
+        {origin: "对局", title: "其他对局",    tone: "#b3bbd3", glyph: 0},
+        {origin: "观战", title: "观战录像",    tone: spectatorTone, glyph: -1}
     ]
     background: Rectangle {
         radius: 13
@@ -583,7 +585,8 @@ AnimatedDialog {
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
                             x: 12; spacing: library.rail < 180 ? 8 : 11
-                            HomeIcon { glyph: tab.modelData.glyph; width: 24; ink: tab.tone; anchors.verticalCenter: parent.verticalCenter }
+                            HomeIcon { visible: glyph >= 0; glyph: tab.modelData.glyph; width: 24; ink: tab.tone; anchors.verticalCenter: parent.verticalCenter }
+                            ControlIcon { visible: tab.modelData.glyph < 0; kind: "view"; width: 24; height: width; ink: tab.tone; anchors.verticalCenter: parent.verticalCenter }
                             Line {
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: tab.text; font.pixelSize: 15; font.weight: tab.checked ? Font.DemiBold : Font.Normal
@@ -649,11 +652,12 @@ AnimatedDialog {
                 required property var record
                 readonly property string time: record.started || record.modified
                 readonly property bool grouped: !!record.game
+                readonly property bool spectator: !!record.spectator
                 width: list.width - 12
                 height: 91
                 padding: 0
                 hoverEnabled: true
-                Accessible.name: "播放 " + (grouped ? "G" + record.game + " " : "") + record.name
+                Accessible.name: (spectator ? "播放观战录像 " : "播放 ") + (grouped ? "G" + record.game + " " : "") + record.name
                 background: Rectangle {
                     radius: 9
                     gradient: Gradient {
@@ -670,12 +674,31 @@ AnimatedDialog {
                     Rectangle {
                         x: 13; width: 49; height: 26; radius: 5
                         anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: row.spectator ? 12 : 0
                         color: Qt.alpha(stamp.tone,0.125); visible: !!stamp.source
                         Line {
                             objectName: "replayType"
                             anchors.centerIn: parent
                             text: stamp.source; color: stamp.tone
                             font.pixelSize: 14; font.weight: Font.DemiBold
+                        }
+                    }
+                    Rectangle {
+                        visible: row.spectator
+                        x: 0; width: 3; height: 44; radius: 1.5; color: library.spectatorTone
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Row {
+                        objectName: "replaySpectator"
+                        visible: row.spectator
+                        x: 14; spacing: 4
+                        anchors.verticalCenter: parent.verticalCenter
+                        anchors.verticalCenterOffset: -15
+                        ControlIcon { kind: "view"; width: 17; height: 17; ink: library.spectatorTone; anchors.verticalCenter: parent.verticalCenter }
+                        Line {
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: "观战"; color: library.spectatorTone
+                            font.pixelSize: 13; font.weight: Font.DemiBold
                         }
                     }
                     Column {

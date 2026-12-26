@@ -321,6 +321,9 @@ void ReplayIndex::scan(const QString& directory,const CardCatalog& catalog) {
                 }
                 record["origin"]=label;
                 keywords<<label;
+                const bool spectator=setup.room.value("spectator").toBool();
+                record["spectator"]=spectator;
+                if(spectator)keywords<<QStringLiteral("观战录像");
                 for(const auto& edit:setup.additions)keywords<<catalog.cardName(edit.code)<<QString::number(edit.code);
                 // 网站负责旧卡密与异画归一。只提取原始主卡，打散起手顺序，保留投入张数。
                 if(website)for(int seat=0;seat<2;++seat) {
@@ -334,7 +337,7 @@ void ReplayIndex::scan(const QString& directory,const CardCatalog& catalog) {
                 }
                 const auto oldCodes=setup.resolveCardIds(ids,[&](quint32 code){return !catalog.cardName(code).isEmpty();});
                 for(auto code:oldCodes)keywords<<QString::number(code);
-                entry.match=setup.game.match;
+                entry.match={setup.game.match,spectator};
                 entry.number=setup.game.number;
                 if(entry.number)keywords<<QStringLiteral("G%1").arg(entry.number);
                 if(setup.startTime) {
@@ -364,7 +367,9 @@ void ReplayIndex::scan(const QString& directory,const CardCatalog& catalog) {
 }
 
 bool ReplayIndex::matches(const Entry& entry) const {
-    if(!origin_.isEmpty() && entry.record.value("origin").toString()!=origin_)return false;
+    if(origin_==QStringLiteral("观战")) {
+        if(!entry.record.value("spectator").toBool())return false;
+    } else if(!origin_.isEmpty() && entry.record.value("origin").toString()!=origin_)return false;
     for(const auto& term:terms_)
         if(!entry.keywords.contains(term) && !entry.record.value("name").toString().contains(term,Qt::CaseInsensitive)
            && !entry.record.value("first").toMap().value("series").toString().contains(term,Qt::CaseInsensitive)
@@ -468,7 +473,7 @@ void ReplayIndex::addRows(int first,bool notify) {
         // 重复保存的同一小局保留为独立副本，不覆盖任何文件。
         if(row<0 || at(row).games.contains(number)) {
             const int next=existing+int(added.size());
-            if(row<0 && !match.isNull())matchRows_.insert(match,next);
+            if(row<0 && !match.first.isNull())matchRows_.insert(match,next);
             row=next;
             added.append(Row{});
         }

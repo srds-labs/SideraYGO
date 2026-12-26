@@ -44,10 +44,11 @@ public:
 signals:
     void progressChanged();
 private:
+    using MatchKey=QPair<QUuid,bool>; // 同场的参赛录像和观战录像分别成组。
     struct Entry {
         QVariantMap record;
         QString keywords;
-        QUuid match;
+        MatchKey match;
         int number=0;
         DeckList decks[2];
         QString keys[2];
@@ -77,7 +78,7 @@ private:
         int current() const {return games.value(selected,-1);}
     };
     QList<Row> visible_;
-    QHash<QUuid,int> matchRows_,choices_;
+    QHash<MatchKey,int> matchRows_,choices_;
     int matched_=0;
     void rebuildRows();
     void addRows(int first,bool notify);
