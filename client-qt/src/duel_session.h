@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QUrl>
 #include <functional>
+#include <memory>
 
 namespace sidera {
 class DuelSession : public QObject {
@@ -60,6 +61,12 @@ class DuelSession : public QObject {
     Q_PROPERTY(QVariantList replays READ replays NOTIFY changed)
     Q_PROPERTY(int unsavedReplayCount READ unsavedReplayCount NOTIFY changed)
     Q_PROPERTY(bool takeoverMode READ takeoverMode NOTIFY changed)
+    Q_PROPERTY(bool watchAvailable READ watchAvailable NOTIFY watchChanged)
+    Q_PROPERTY(bool watchLive READ watchLive NOTIFY watchChanged)
+    Q_PROPERTY(bool watchPlaying READ watchPlaying NOTIFY watchChanged)
+    Q_PROPERTY(int watchPosition READ watchPosition NOTIFY watchChanged)
+    Q_PROPERTY(int watchDuration READ watchDuration NOTIFY watchChanged)
+    Q_PROPERTY(QList<int> watchTurns READ watchTurns NOTIFY watchChanged)
     Q_PROPERTY(bool replayMode READ replayMode NOTIFY changed)
     Q_PROPERTY(bool replayPlaying READ replayPlaying NOTIFY changed)
     Q_PROPERTY(int replayPosition READ replayPosition NOTIFY changed)
@@ -99,6 +106,15 @@ public:
     QVariantList replays() const;
     QString replayDefaultName(quint64 id) const;
     int unsavedReplayCount() const;
+    bool watchAvailable() const;
+    bool watchLive() const {return !watch_.view;}
+    bool watchPlaying() const {return watchLive() || watch_.playing;}
+    int watchPosition() const {return watchLive()?watchDuration():watch_.position;}
+    int watchDuration() const;
+    QList<int> watchTurns() const {return watch_.turns;}
+    Q_INVOKABLE void seekWatch(int ms);
+    Q_INVOKABLE void playWatch(bool play);
+    Q_INVOKABLE void watchLatest();
     bool replayMode() const {return replayMode_;}
     bool replayPlaying() const {return replayPlaying_;}
     int replayPosition() const {return replayPosition_;}
@@ -134,7 +150,7 @@ public:
     void setPauseOnEmptySummon(bool enabled);
     bool handMemory() const { return handMemory_; }
     void setHandMemory(bool enabled);
-    QString eventText() const { return eventText_; }
+    QString eventText() const { return watch_.view ? watch_.view->eventText_ : eventText_; }
     int replyWaitSeconds() const {return replyWaitSeconds_;}
     int inactivitySeconds() const;
     bool active() const { return active_; }
@@ -153,8 +169,8 @@ public:
     int messageOffset() const {return messageOffset_;}
     int chatOffset() const {return chatOffset_;}
     QStringList messages() const { return messages_; }
-    QVariantList duelHistory() const {return journal_.entries();}
-    QVariantList historyGroups() const {return journal_.groups();}
+    QVariantList duelHistory() const {return watch_.view ? watch_.view->journal_.entries() : journal_.entries();}
+    QVariantList historyGroups() const {return watch_.view ? watch_.view->journal_.groups() : journal_.groups();}
     QStringList chatMessages() const { return chatMessages_; }
     bool hasReplayChat() const {return replayMode_ && !replayChat_.isEmpty();}
     QVariantList chatEntries() const { return chatEntries_; }
@@ -164,7 +180,7 @@ public:
     QList<quint32> recentOpponentCards() const {return recentCards(1);}
     QList<quint32> matchOpponentCards() const;
     QVariantMap request() const { return request_; }
-    const DuelState& state() const { return state_; }
+    const DuelState& state() const { return watch_.view ? watch_.view->state_ : state_; }
     void setPresentationEnabled(bool enabled) {presentationEnabled_=enabled;}
     Q_INVOKABLE void setAnimationBusy(bool busy);
     bool quickAnimation=true,drawSingleChain=false;
@@ -195,6 +211,7 @@ signals:
     void chatNoticeReceived(const QString& text);
     void sideStarted();
     void replayReset();
+    void watchChanged();
     void takeoverViewChanged();
     void replayReceived(quint64 id);
     void replaySaved(const QUrl& file);
@@ -255,6 +272,29 @@ private:
     bool animationBusy_=false;
     int replayPosition_=0,replayPerspective_=0;
     double replaySpeed_=1;
+    // 只保存当前小局观战连接实际收到的公开消息。回看游标独立，实时场面始终继续结算。
+    struct WatchFrame {
+        int ms;
+        QByteArray body;
+        int player;
+        int seconds[2];
+    };
+    struct Watch {
+        QVector<WatchFrame> frames;
+        QList<int> turns;
+        std::unique_ptr<DuelSession> view;
+        QTimer tick, settle;
+        QElapsedTimer joined, clock, playback;
+        int bytes=0, cursor=0, position=0, offset=0, clockMask=0;
+        bool playing=false, syncing=false, snapshot=false, flushing=false;
+    } watch_;
+    void clearWatch();
+    void recordWatch(const QByteArray& body);
+    void finishWatchSync();
+    void advanceWatch(int target,bool animate);
+    void tickWatch();
+    void flushWatch();
+    bool skipWatchPresentation() const {return watch_.syncing || watch_.flushing || bool(watch_.view);}
     void receive();
     bool hasQueuedResult() const;
     void finishDisconnect();

@@ -676,6 +676,16 @@ ApplicationWindow {
                         (playHeight-36-Math.max(24,Math.min(48,playHeight*0.055)))/scaleHeight)
                     // 右侧玩家、操作和时点光带沿整张牌桌排布，卡片可铺到浮窗下方。
                     clip: !window.preparingPractice && !homeTransition.moving
+                    SpectatorBar {
+                        session: window.session
+                        visible: window.spectating && session.watchAvailable && !window.videoRendering
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 8
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(parent.width-46,880)
+                        height: 96
+                        z: 100
+                    }
                     HomeLadder {
                         id:homeLadder
                         anchors.fill:parent;z:7

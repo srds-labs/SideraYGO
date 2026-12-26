@@ -556,6 +556,51 @@ Item {
                 ui.width=originalSize[0];ui.height=originalSize[1]
             }
         }
+        function test_spectatorTimeline(){
+            client.enableHome()
+            const session=client.session,bar=item("spectatorBar"),seek=item("watchSeek")
+            try {
+                testDriver.startSideLobby()
+                tryCompare(session,"joined",true)
+                testDriver.showRoomSeats()
+                testDriver.roomPacket(0x13,"07")
+                tryCompare(session,"observer",true)
+                testDriver.sideTransition(true)
+                testDriver.sendFixtureMessage("041005401f0000401f000028000f0028000f00")
+                tryVerify(()=>session.inDuel && session.info.started && !item("homeTransition").entering)
+                tryCompare(bar,"visible",true)
+                verify(session.watchLive)
+                wait(200)
+                testDriver.sendFixtureMessage("2800")
+                tryVerify(()=>session.info.turn===1)
+                mouseMove(bar,bar.width/2,20)
+                tryCompare(bar,"expanded",true)
+                mouseClick(item("watchPlay"))
+                verify(!session.watchPlaying && !session.watchLive)
+                mousePress(seek,seek.width-15,15)
+                mouseMove(seek,10,15)
+                mouseRelease(seek,10,15)
+                compare(session.watchPosition,0)
+                compare(session.info.turn,0)
+                mouseClick(item("watchPlay"))
+                verify(session.watchPlaying)
+                tryVerify(()=>session.info.turn===1)
+                mouseClick(item("watchReturn"))
+                verify(session.watchLive)
+                mouseClick(seek,15,15)
+                verify(!session.watchLive)
+                mouseClick(seek,seek.width-10,15)
+                verify(session.watchLive)
+                mouseMove(bar,20,-80)
+                tryCompare(bar,"expanded",false)
+                mouseMove(bar,bar.width/2,20)
+                tryCompare(bar,"expanded",true)
+            } finally {
+                session.leave()
+                tryCompare(bar,"visible",false)
+                tryCompare(item("homeTransition"),"progress",1)
+            }
+        }
         function test_roomObserverEntersWithBoxOpen(){
             client.enableHome()
             const session=client.session,picker=item("practiceDeckPicker")

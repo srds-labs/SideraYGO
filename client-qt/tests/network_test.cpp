@@ -4064,6 +4064,89 @@ private slots:
         s.apply(QByteArray::fromHex("060010")); // 空墓地更新没有查询记录。
         QCOMPARE(s.scene()["ownGrave"].toList().size(),0);
     }
+    void spectatorStartsLiveAndRewinds() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        s.setPresentationEnabled(true);
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QSignalSpy animations(&s,&DuelSession::animationRequested);
+        QSignalSpy sounds(&s,&DuelSession::soundRequested);
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,draw(1,0)));
+        QTRY_COMPARE(s.state().handSize(1),1);
+        QVERIFY(!s.watchAvailable());
+        peer->write(wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(1,draw(0,0))
+            +wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        QVERIFY(s.watchLive());
+        QCOMPARE(s.state().handSize(0),1);
+        QCOMPARE(s.state().turn,1);
+        QCOMPARE(s.watchTurns().size(),1);
+        QCOMPARE(animations.size(),0);
+        QCOMPARE(sounds.size(),0);
+        const auto history=s.duelHistory();
+        s.seekWatch(0);
+        QVERIFY(!s.watchLive() && !s.watchPlaying());
+        QCOMPARE(s.state().handSize(1),0);
+        QVERIFY(s.duelHistory().size()<history.size());
+        s.playWatch(true);
+        QTRY_COMPARE(s.state().handSize(1),1);
+        s.playWatch(false);
+        QVERIFY(!s.state().seesPrivateCards(1) && !s.state().seesPrivateCards(0));
+        QVERIFY(!s.replayMode());
+        const auto paused=s.watchPosition();
+        const int count=animations.size();
+        peer->write(wire::packet(1,QByteArray::fromHex("5b00e8030000"))+chatPacket(1,"hello"));
+        QTRY_VERIFY(!s.chatMessages().isEmpty());
+        QCOMPARE(s.state().lp[0],8000);
+        QCOMPARE(s.watchPosition(),paused);
+        s.watchLatest();
+        QVERIFY(s.watchLive());
+        QCOMPARE(s.state().lp[0],7000);
+        QCOMPARE(s.state().handSize(0),1);
+        QCOMPARE(animations.size(),count);
+        s.playWatch(false);
+        QVERIFY(!s.watchLive());
+        QCOMPARE(s.state().lp[0],7000);
+        peer->write(wire::packet(1,QByteArray::fromHex("050001")));
+        QTRY_VERIFY(!s.watchAvailable());
+        QVERIFY(s.watchLive());
+        s.leave();
+        QVERIFY(s.watchTurns().isEmpty());
+    }
+    void spectatorSnapshotIsEarliestFrame() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QByteArray field=QByteArray::fromHex("a205");
+        for(int p:{0,1}) {
+            wire::u32(field,p?7200:6400);field.append(15,0);
+            for(int count:{35,5,0,0,15,0})wire::u8(field,count);
+        }
+        wire::u8(field,0);
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(1,field)
+            +wire::packet(0x18,QByteArray::fromHex("00006400"))
+            +wire::packet(0x18,QByteArray::fromHex("01005a00")));
+        QTRY_VERIFY(s.watchAvailable());
+        QVERIFY(s.watchLive());
+        s.seekWatch(0);
+        QCOMPARE(s.state().lp[1],7200);
+        QCOMPARE(s.state().handSize(1),5);
+        QCOMPARE(s.info()["ownTime"].toInt(),100);
+        QCOMPARE(s.info()["opponentTime"].toInt(),90);
+        QVERIFY(s.watchTurns().isEmpty());
+        s.leave();
+        QVERIFY(!s.watchAvailable() && s.watchLive());
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"player","room"));
+        QTRY_VERIFY(server.hasPendingConnections());
+        server.nextPendingConnection()->write(room(0)+wire::packet(0x15)+wire::packet(1,start()));
+        QTRY_VERIFY(s.state().started && !s.observer());
+        QVERIFY(!s.watchAvailable());
+    }
     void arenaWatchNeverTakesPlayerSeat() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
         DuelSession session;
@@ -4092,7 +4175,10 @@ private slots:
         peer->write(reply.mid(1));QTRY_VERIFY(session.joined());QVERIFY(session.observer());
         peer->write(wire::packet(1,start(0x10))+wire::packet(1,draw(1,0)));
         QTRY_COMPARE(session.state().scene()["opponentHand"].toList().size(),1);
+        QTRY_VERIFY(session.watchAvailable());
+        QVERIFY(session.watchLive());
         peer->disconnectFromHost();QTRY_VERIFY(!session.active());QVERIFY(session.request().isEmpty());
+        QVERIFY(!session.watchAvailable());
     }
     void responseIndicesStaleRequestsAndOpponentPlaces() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));

@@ -28,7 +28,7 @@ qt_add_library(sidera_client_model STATIC
     src/summon_preview.cpp
     src/synchro_preview.cpp
     src/duel_journal.cpp src/duel_journal.h
-    src/duel_session.cpp src/duel_session.h src/duel_reconnect.cpp src/duel_state.cpp src/duel_state.h)
+    src/duel_session.cpp src/duel_session.h src/spectator_playback.cpp src/duel_reconnect.cpp src/duel_state.cpp src/duel_state.h)
 target_link_libraries(sidera_client_model PUBLIC Qt6::Core Qt6::Sql Qt6::Network PRIVATE Qt6::CorePrivate Qt6::Concurrent Qt6::Gui archive_static sidera_engine_lzma)
 target_compile_definitions(sidera_client_model PRIVATE LIBARCHIVE_STATIC)
 if(WIN32)
@@ -55,7 +55,7 @@ qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0
     QML_FILES qml/CardImage.qml qml/CardDisplaySettings.qml qml/PracticePanel.qml qml/PracticeHandPicker.qml qml/LegacyImportDialog.qml qml/ResourceNotice.qml qml/Main.qml qml/HomeTransition.qml qml/ResourceStartup.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
-    qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
+    qml/SpectatorBar.qml qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
     qml/WindowSettings.qml qml/ClientUpdateProgress.qml qml/ReleaseNotes.qml
     qml/DeckReveal.qml
     qml/StartupLogo.qml

@@ -56,6 +56,10 @@ DuelSession::DuelSession(QObject* parent):QObject(parent) {
         last=current;
         emit infoChanged();
     });
+    watch_.settle.setSingleShot(true);
+    connect(&watch_.settle,&QTimer::timeout,this,&DuelSession::finishWatchSync);
+    connect(&watch_.tick,&QTimer::timeout,this,&DuelSession::tickWatch);
+    watch_.tick.setTimerType(Qt::PreciseTimer);
     shadowSync_.setSingleShot(true);
     shadowTimeout_.setSingleShot(true);
     connect(&shadowSync_,&QTimer::timeout,this,&DuelSession::syncShadow);
@@ -147,6 +151,7 @@ bool DuelSession::hasQueuedResult() const {
     });
 }
 void DuelSession::finishDisconnect() {
+    clearWatch();
     stopShadow();
     cancelReconnect();
     if(joined_)error_.clear();
@@ -192,6 +197,8 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     } catch(const Error& e) { error_=QString::fromUtf8(e.what()); emit changed(); return false; }
     // 进入房间仍可查上一局，直到收到新一局的开局消息。
     if(gameNumber_>0) for(int side:{0,1}) lastGameCards_[side]=recentCards(side);
+    clearWatch();
+    watch_.joined.invalidate();
     earlierOpponentCards_.clear();
     stopShadow();
     journal_={};
@@ -316,6 +323,7 @@ void DuelSession::confirmResult() {
     }
 }
 void DuelSession::leave() {
+    clearWatch();
     otherReplayJournal_={};
     stopShadow();
     cancelReconnect();
@@ -343,6 +351,7 @@ bool DuelSession::sendChatMessage(const QString& message,bool automatic) {
     return active_ && joined_;
 }
 void DuelSession::fail(const QString& message) {
+    clearWatch();
     stopShadow();
     cancelReconnect();
     drainingDisconnect_=false;
@@ -404,6 +413,16 @@ void DuelSession::receive() {
                 clearReplyWait();
             } else if(tipTimer_.isActive())restartReplyWait();
             // 一次收包中的连续移动一起检查，单张不额外等下一次收包。
+            // 直接观战时首批帧是进房同步。即使分多个 TCP 包也不排队播放旧演出。
+            if(op==1 && data.size()>1 && data[1]==4 && observer() && joined_) {
+                clearWatch();
+                watch_.syncing=wantObserver_ && gameNumber_==0
+                    && (arenaDuel_ || (watch_.joined.isValid() && watch_.joined.elapsed()<2000));
+            }
+            if(skipWatchPresentation() && (op==1 || op==0x18 || op==0x30)) {
+                handle(op,data.mid(1));
+                continue;
+            }
             const bool move=presentationEnabled_ && op==1 && data.size()>1 && data[1]==50;
             if(ordered && (move || (presentationEnabled_ && presentationTimer_.isActive()) || request_.value("localOnly").toBool() || !pendingPresentation_.isEmpty())) {
                 if(pendingPresentation_.size()>=4096) throw Error("待播放决斗消息过多");
@@ -425,7 +444,7 @@ void DuelSession::drainPresentation() {
     try {
         QVariantList landingCues;
         while(active_ && !presentationTimer_.isActive() && (drainingDisconnect_ || !request_.value("localOnly").toBool()) && !pendingPresentation_.isEmpty()) {
-            if(presentationEnabled_ && presentMoveBatch())break;
+            if(presentationEnabled_ && !skipWatchPresentation() && presentMoveBatch())break;
             const auto next=pendingPresentation_.takeFirst();handle(next.first,next.second,&landingCues);
         }
         if(drainingDisconnect_ && pendingPresentation_.isEmpty())finishDisconnect();
@@ -472,6 +491,7 @@ bool DuelSession::presentMoveBatch() {
         // 弃牌后手牌序号不断前移，用实例找回最初的起点和最终落点。
         if(message[0]==50)moved.append(state_.instanceAt(quint8(message[5]),quint8(message[6]),quint8(message[7])));
         state_.apply(message);
+        if(watch_.clock.isValid())recordWatch(message);
         if(replayMode_ || takeoverMode_)recordReplayEvent(message);
         else journal_.record(message,state_,gameNumber_,!practiceMode_ && !probeRoot_.isEmpty() && materialInfo?&materialInfo:nullptr);
     }
@@ -504,10 +524,10 @@ QVariantList DuelSession::players() const {
     return result;
 }
 QList<quint32> DuelSession::recentCards(int side) const {
-    return gameNumber_ ? distinctCards(state_.publicCodes[state_.perspectivePlayer^side],16) : lastGameCards_[side];
+    return gameNumber_ ? distinctCards(state().publicCodes[state().perspectivePlayer^side],16) : lastGameCards_[side];
 }
 QList<quint32> DuelSession::matchOpponentCards() const {
-    const auto& current=state_.publicCodes[state_.perspectivePlayer^1];
+    const auto& current=state().publicCodes[state().perspectivePlayer^1];
     return distinctCards(current+earlierOpponentCards_);
 }
 QList<quint32> DuelSession::distinctCards(const QList<quint32>& codes,int limit) const {
@@ -523,6 +543,7 @@ QList<quint32> DuelSession::distinctCards(const QList<quint32>& codes,int limit)
     return result;
 }
 QVariantMap DuelSession::info() const {
+    if(watch_.view)return watch_.view->info();
     auto data=state_.info();
     data.insert("gameNumber",gameNumber_);
     if(inDuel_ && !replayMode_ && !practiceMode_ && !openingDeckCounts_.isEmpty())
@@ -623,6 +644,7 @@ bool DuelSession::saveReplayById(quint64 id,const QUrl& url) {
     error_=QStringLiteral("这份录像已不在列表中，请重新选择。");emit changed();return false;
 }
 void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingCues) {
+    if(op==7 || op==8 || op==0x16 || (op==1 && body.startsWith(char(5))))clearWatch();
     Reader r(body);
     switch(op) {
     case 0x12: {
@@ -630,6 +652,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         timeLeft_[0]=timeLeft_[1]=timeLimit_;timePlayer_=-1;
         if(roomMode_==2) throw Error("当前接入版本暂不支持双打房间");
         roomInfo_=body;
+        watch_.joined.start();
         joined_=true; timeout_.stop(); status_=QStringLiteral("已加入房间");
         if(wantObserver_) send(0x21);
         break;
@@ -638,6 +661,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         int type=r.u8(); r.end();
         if(arenaDuel_ && wantObserver_ && (type&15)<2)throw Error("该对局无法观战");
         if(seat_!=(type&15)) {
+            if((type&15)<2)clearWatch();
             seat_=type&15;
             ready_=readyPending_=deckSent_=false;
             error_.clear();
@@ -669,7 +693,13 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         break;
     case 0x18: {int player=r.u8();r.u8();const int remaining=r.u16();r.end();
         if(player>1)throw Error("计时玩家编号无效");timePlayer_=player;timeLeft_[player]=remaining;clockTimer_.start();
-        if(!observer()&&player==state_.perspectivePlayer)send(0x15);break;}
+        if(!observer()&&player==state_.perspectivePlayer)send(0x15);
+        if(watch_.clock.isValid()) {
+            recordWatch({});
+            watch_.clockMask|=1<<player;
+            if(watch_.syncing && watch_.snapshot && watch_.clockMask==3)finishWatchSync();
+        }
+        break;}
     case 0x19: {
         const int player=r.u16();
         const auto text=wire::text(r.take(r.left()));
@@ -772,6 +802,11 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
                 if(!practiceMode_) {resultPending_=true;clearRequest();}
             }
             updateEvent(body,&before);
+            if(observer() && joined_ && !practiceMode_ && !replayMode_) {
+                if(msg==4)watch_.clock.start();
+                if(watch_.clock.isValid())recordWatch(body);
+                if(skipWatchPresentation())return;
+            }
             // 只合并队列内相邻的场面通知，不跨收包等待，也不越过操作请求。
             int next=0;
             if(landingCues && !pendingPresentation_.isEmpty()) {
@@ -868,7 +903,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         emit animationRequested({{"kind","openingRps"},{"own",a},{"opponent",b}});
         break;
     }
-    case 6: case 0x11: case 0x14: case 0x30: break;
+    case 0x30: finishWatchSync();break;
+    case 6: case 0x11: case 0x14: break;
     case 9: { // STOC_DECK_COUNT 已按收件人排成我方、对方，和先后攻无关。
         QVariantList counts;
         for(int side=0;side<2;++side) {
