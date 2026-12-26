@@ -19,6 +19,7 @@ Item {
         && acceptedSerial !== request.serial
     function acceptChain(serial, cardChosen = false) {
         if (!chainAsking || serial !== request.serial) return
+        if (!cardChosen && readingPile) pileTray.close()
         acceptedSerial = serial
         // 已点到具体卡片时直接沿用它的操作菜单，不再弹出整组候选。
         if (!cardChosen && hiddenChoices) showChoices()
@@ -30,6 +31,9 @@ Item {
     property var targetHints: []
     property bool deckChoices: false
     readonly property bool trayOpen: cardGallery.opened || pileTray.opened
+    readonly property bool readingPile: pileTray.visible && pileTray.newestFirst
+    readonly property bool questionBelowPile: readingPile && !cardMenu.visible && !effectPicker.visible
+        && (chainAsking || request.message === 12 || request.message === 13)
     readonly property bool chainPromptVisible: turnSignal.chainPromptVisible
     // 只标出眼前要回答的询问。自由行动、临时翻看卡堆和展开连锁都不催促玩家。
     readonly property bool dockNeedsInput: request.serial !== undefined && !commandRequest
@@ -235,7 +239,10 @@ Item {
             && options.find(o=>o.index===index && o.action==="攻击")
         // answer 可能同步更新 request，先记下出手卡，避免原来的光丝被销毁。
         if(attack)pendingAttacker=attack.instance
+        // 点选卡片才结束浏览。答「否」后即使服务端马上发来下一问，仍保留牌堆。
+        const choseCard = readingPile && serial === request.serial && index !== declineOption?.index
         const sent=session.answer(serial,[index])
+        if (sent && choseCard) pileTray.close()
         if(attack && !sent)pendingAttacker=0
         return sent
     }
@@ -436,8 +443,13 @@ Item {
     }
     function cancelOrFinish() {
         if(effectPicker.visible) {effectPicker.reject();return}
-        // 右键只处理当前操作，不能关掉浏览层或回答被它挡住的问题。
-        if(cardMenu.visible || chainExpanded || pileTray.visible) return
+        // 只回答列表下方可见的询问，不把右键穿透给被遮住的操作。
+        if(cardMenu.visible || chainExpanded) return
+        if (pileTray.visible && !questionBelowPile) {
+            if (readingPile && chainRequest && declineOption && acceptedSerial === request.serial)
+                acceptedSerial = null
+            return
+        }
         if(request.message === 12 || request.message === 13) { session.answer(request.serial, [1]); return }
         if(chainRequest) {
             if(cardGallery.visible && (pendingGallery || !declineOption))return
@@ -489,7 +501,12 @@ Item {
     }
     function syncRequest() {
         // 新指令收到后，上一帧已按新序号打开的菜单仍然有效。
-        if(pileTray.opened && pileTray.requestSerial!==request.serial)pileTray.close()
+        if (pileTray.opened && pileTray.requestSerial !== request.serial) {
+            if (pileTray.newestFirst && (request.serial === undefined || commandRequest || chainAsking
+                    || request.message === 12 || request.message === 13))
+                pileTray.requestSerial = request.serial
+            else pileTray.close()
+        }
         if(menuSerial!==request.serial)closeActions()
         if(gallerySerial!==request.serial){cardGallery.close();galleryOptions=[]}
         selected = []
@@ -694,7 +711,9 @@ Item {
     TurnSignal {
         id: turnSignal
         parent:interaction.stage
-        anchors.fill:parent;z:20
+        anchors.fill:parent
+        // 询问按钮要先于点外部收起的 MouseArea 收到左键。
+        z: interaction.questionBelowPile ? 25 : 20
         controller:interaction
         waiting:interaction.waiting && !replyWait.visible
         enabled:interaction.showSignal

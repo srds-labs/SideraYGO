@@ -1137,7 +1137,7 @@ ApplicationWindow {
                         playbackRate:window.session.replayMode ? window.session.replaySpeed : 1
                         // 悬停优先。移开时重新读取当前环，不能补播已经结束的发动。
                         onHoveredNumberChanged: if (!hoveredNumber) resumeChain.restart()
-                        readonly property string previewKey: !window.readingCard && !readingPanel.hovered
+                        readonly property string previewKey: !duelInteraction.readingPile && !window.readingCard && !readingPanel.hovered
                             && !resumeChain.running && !hoveredNumber && previewLink?.code
                             && !previewLink.solved && !previewLink.negated
                             ? [previewLink.number, previewLink.instance, previewLink.code, previewLink.description, !!previewLink.resolving].join("/") : ""
@@ -1876,21 +1876,23 @@ ApplicationWindow {
         }
         // null 表示丢弃这次按下。按住跨过保护期或换了问题，松开时也不补交。
         function clickTarget(now = Date.now()) {
-            if (duelInteraction.promptOpen || duelInteraction.chainExpanded) return "back-" + serial
+            if (duelInteraction.chainExpanded || (duelInteraction.promptOpen && !duelInteraction.questionBelowPile))
+                return "back-" + serial
             if (dialogShown && (responseDialog.counterPicks.length || responseDialog.selected.length))
                 return "undo-" + serial
             if (duelInteraction.chainAsking || [12, 13].includes(duelInteraction.request.message)
                     || (dialogShown && responseDialog.request.cancelable)) {
                 if (!asking || shownSerial !== serial || now - shownAt < 120) return null
             }
-            return serial ?? -1
+            return duelInteraction.questionBelowPile ? "pile-" + serial : (serial ?? -1)
         }
         property var pressedTarget
         onPressed: pressedTarget = clickTarget()
         onClicked: mouse => {
             if (pressedTarget === null || pressedTarget !== clickTarget()) return
             if(practiceDeckPicker.visible)return
-            if(!duelInteraction.promptOpen && responseDialog.visible && responseDialog.rightClickEnabled)responseDialog.rightClicked()
+            if ((!duelInteraction.promptOpen || duelInteraction.questionBelowPile)
+                    && dialogShown && responseDialog.rightClickEnabled) responseDialog.rightClicked()
             else if(replayControls.visible && replayControls.atClipBoundary(rightClickArea,mouse.x,mouse.y))
                 replayControls.resetRange()
             else duelInteraction.cancelOrFinish()
@@ -1913,9 +1915,15 @@ ApplicationWindow {
         rightClickTarget: rightClickArea.clickTarget
         docked: false
         counterAreaWidth: duelField.width
-        covered: duelInteraction.trayOpen
+        covered: duelInteraction.trayOpen && !duelInteraction.questionBelowPile
         parent: workspace
-        presentationCenter: workspace.fieldCenter
+        presentationCenter: duelInteraction.readingPile && effectQuestion
+            ? Qt.point(workspace.fieldCenter.x, workspace.fieldCenter.y + reserve.height/2 + 6 + height/2)
+            : workspace.fieldCenter
+        submitOption: (serial, index) => {
+            const choosing = effectQuestion && index === 0 && duelInteraction.readingPile
+            if (session.answer(serial, [index]) && choosing) duelInteraction.pileView.close()
+        }
     }
     FolderDialog {
         id: folderDialog

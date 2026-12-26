@@ -307,6 +307,97 @@ Item {
                 for(const b of bindings)b.when=false
             }
         }
+        function test_readPileDuringQuestions_data() {
+            return [{tag:"grave",player:0,location:16},{tag:"banished",player:1,location:32}]
+        }
+        function test_readPileDuringQuestions(data) {
+            const ctl=item("duelInteraction"), tray=ctl.pileView, area=item("rightClickArea")
+            const stage=item("duelStage"), dialog=item("responseDialog"), cue=item("chainQuestion")
+            const field=item("duelField"), root=ui.contentItem
+            const serial = data.player ? 6080 : 6070
+            const cards=Array.from({length:24},(_,i)=>Object.assign({},client.cardInfo(89631139),
+                {instance:2300+i,known:true,sequence:i,location:data.location}))
+            const scene=Object.assign({},field.scene,{ownGrave:cards,opponentBanished:cards})
+            const bind=(target,property,value)=>createTemporaryObject(temporaryBinding,root,{target,property,value})
+            const bindings=[bind(ctl,"session",testSession),bind(ctl,"showSignal",true),bind(field,"scene",scene),
+                bind(dialog,"session",testSession)]
+            function ask(serial) {
+                testSession.request={serial,message:16,respondingToChain:true,
+                    responseLink:{number:1,player:1,code:83764718,location:8},
+                    options:[{index:7,action:"发动效果",relativePlayer:data.player,location:data.location,
+                        instance:cards[1].instance,code:89631139},{index:9,decline:true}]}
+                tryCompare(tray,"requestSerial",serial)
+                tryCompare(area,"shownSerial",serial)
+                verify(cue.visible && tray.visible && cue.mapToItem(tray,0,0).y>=tray.height)
+                verify(cue.mapToItem(stage,0,cue.height).y<=stage.height)
+            }
+            try {
+                ctl.browseZone(data.player,data.location)
+                tryCompare(tray,"opened",true)
+                waitForRendering(tray)
+                const rail=findChild(tray,"galleryGrid")
+                rail.contentX=180
+                const order=tray.entries.map(e=>e.card.instance)
+                const tile=findChild(tray,"card-2319"), x=tile.mapToItem(tray,0,0).x
+                mousePress(stage,36,50,Qt.RightButton)
+                ask(serial)
+                mouseRelease(stage,36,50,Qt.RightButton)
+                compare(testSession.answerCount,0)
+                compare(area.clickTarget(area.shownAt+119),null)
+                verify(findChild(tray,"card-2301").activatable)
+                compare(tray.entries.map(e=>e.card.instance),order)
+                fuzzyCompare(tile.mapToItem(tray,0,0).x,x,0.1)
+                tryVerify(()=>area.clickTarget()!==null)
+                mouseClick(tile,tile.width/2,tile.height/2,Qt.RightButton)
+                tryCompare(testSession,"answeredSerial",serial)
+                compare(testSession.answeredChoices,[9])
+                tryCompare(tray,"requestSerial",undefined)
+                mouseClick(stage,36,50,Qt.RightButton)
+                verify(tray.visible && testSession.answerCount===1)
+                ask(serial+1)
+                mouseClick(item("chainDecline"))
+                tryCompare(testSession,"answeredSerial",serial+1)
+                tryCompare(tray,"requestSerial",undefined)
+                compare(rail.contentX,180)
+                verify(tray.visible)
+                ask(serial+2)
+                const close=findChild(tray,"trayPrimary")
+                verify(close.height>tray.height*0.8)
+                mouseClick(close,close.width-8,14)
+                tryCompare(tray,"visible",false)
+                verifyFieldCenter(cue)
+                compare(area.clickTarget(area.shownAt+120),serial+2)
+                compare(testSession.answerCount,2)
+                ctl.browseZone(data.player,data.location)
+                tryCompare(tray,"visible",true)
+                compare(tray.entries[0].card.instance,2301,"重新打开才把可发动卡提前")
+                mouseClick(item("chainYes"))
+                tryVerify(()=>!tray.visible && !cue.visible)
+                compare(ctl.acceptedSerial,serial+2)
+                ctl.browseZone(data.player,data.location)
+                mouseClick(stage,36,50,Qt.RightButton)
+                tryVerify(()=>tray.visible && cue.visible && ctl.chainAsking)
+                compare(testSession.answerCount,2)
+                testSession.request=({})
+                waitForRendering(root)
+                ctl.browseZone(data.player,data.location)
+                testSession.request={serial:serial+3,message:data.player?13:12,title:"是否发动效果？",min:1,max:1,
+                    options:[{label:"是"},{label:"否"}]}
+                tryCompare(dialog,"opened",true)
+                verify(tray.visible && dialog.background.mapToItem(tray,0,0).y>=tray.height-1)
+                tryCompare(area,"shownSerial",serial+3)
+                tryVerify(()=>area.clickTarget()!==null)
+                mouseClick(stage,36,50,Qt.RightButton)
+                tryCompare(testSession,"answeredSerial",serial+3)
+                compare(testSession.answeredChoices,[1])
+                tryCompare(dialog,"visible",false)
+                verify(tray.visible)
+            } finally {
+                tray.close()
+                testSession.request=({})
+                for (const b of bindings)b.when=false
+            }
+        }
         function test_classicBoard() {
             ui.width=1600; ui.height=900
             waitForRendering(ui.contentItem)
@@ -340,15 +431,14 @@ Item {
                 testSession.request={serial:501,message:16,respondingToChain:true,responseLink:links[3],
                     options:[{index:0,location:2,instance:client.scene.ownHand[0].instance},{index:1,decline:true}]}
                 tryCompare(item("chainQuestion"),"visible",true)
-                verifyFieldCenter(item("chainQuestion"))
-                verify(!browser.visible && item("chatPanel").visible && item("historyEntries").visible)
+                verify(item("chainQuestion").mapToItem(browser,0,0).y >= browser.height)
+                verify(browser.visible && item("chatPanel").visible && item("historyEntries").visible)
                 if(captureDirectory){wait(150);grabImage(ui.contentItem).save(captureDirectory+"/classic-ask.png")}
-                mouseClick(item("pile-1-16"))
-                tryCompare(browser,"visible",true)
                 const handCard=findChild(item("ownHandRow"),"card-"+client.scene.ownHand[0].instance)
                 mouseClick(handCard)
                 tryCompare(browser,"visible",false)
                 verify(control.chainAsking && !control.menu.visible)
+                verifyFieldCenter(item("chainQuestion"))
                 compare(testSession.answerCount,0,"收起牌堆不能点穿到可响应手牌")
                 mouseClick(item("chainYes"))
                 tryCompare(item("chainQuestion"),"visible",false)
@@ -9295,11 +9385,19 @@ Item {
                 verify(!tile(6).hoverTip.text.includes("取为对象"))
                 mouseMove(ui.contentItem,10,10)
                 chain.value=[c1,Object.assign({},c2,{negated:true})]
+                tryVerify(()=>tray.entries[0].chain===1)
+                compare(order(),[1,5,0,3,6,4,2])
+                tray.close()
+                mouseClick(item("pile-0-16"))
                 tryVerify(()=>order().join()==="5,1,0,3,6,4,2")
                 mouseMove(tile(1),12,30)
                 tryCompare(tile(1).hoverTip,"visible",true)
                 verify(tile(1).hoverTip.text.includes("C1") && !tile(1).hoverTip.text.includes("C2"))
                 chain.value=[Object.assign({},c1,{solved:true})]
+                tryVerify(()=>tray.entries.every(e=>!e.chain))
+                compare(order(),[5,1,0,3,6,4,2])
+                tray.close()
+                mouseClick(item("pile-0-16"))
                 tryVerify(()=>order().join()==="3,6,5,4,2,1,0")
                 compare(tray.splits,[1])
                 verify(!b.visible)
@@ -9425,9 +9523,9 @@ Item {
                 compare(tray.splits,[1])
                 verify(findChild(tray,"trayDivider").visible)
                 testSession.request={serial:643,message:16,options:[option(3,1,16),option(9,1,16),{index:10,decline:true}]}
-                tryCompare(tray,"opened",false)
-                mouseClick(item("pile-0-16"))
-                tryCompare(tray,"visible",true)
+                tryCompare(tray,"requestSerial",643)
+                verify(tray.visible)
+                compare(tray.entries.map(e=>e.card.instance),[9400,9403,9402,9401])
                 mouseClick(findChild(tray,"card-9401"))
                 tryCompare(ctl.effectDialog,"opened",true)
                 verify(!ctl.chainAsking)
@@ -9443,6 +9541,10 @@ Item {
                 compare(tray.splits,[1])
                 verify(findChild(tray,"card-9405").activatable && ring(5,4))
                 bindings[2].value=[]
+                tryVerify(()=>!ring(5,4))
+                compare(tray.splits,[1],"正在阅读时只刷新环号，卡片位置不动")
+                tray.close()
+                mouseClick(item("pile-0-32"))
                 tryCompare(tray,"splitAt",0)
                 fuzzyCompare(tray.offsetFor(1)-tray.tileWidth,tray.tileWidth*18/80,0.01)
             } finally {
@@ -11003,7 +11105,7 @@ Item {
                 tryCompare(browser,"visible",true)
                 const graveId=client.scene.ownGrave[0].instance
                 verify(!!findChild(browser,"card-"+graveId))
-                mouseClick(stage,36,50,Qt.RightButton)
+                verify(cue.visible && cue.mapToItem(browser,0,0).y>=browser.height)
                 verify(browser.visible && control.chainAsking)
                 mouseClick(item("duelStage"),36,50)
                 tryCompare(cue,"visible",true)

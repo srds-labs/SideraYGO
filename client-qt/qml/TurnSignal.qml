@@ -210,7 +210,8 @@ Item {
     DuelPromptGlass {
         id: chainQuestion
         objectName: "chainQuestion"
-        visible: controller.chainAsking && !controller.trayOpen
+        readonly property bool belowPile: controller.questionBelowPile
+        visible: controller.chainAsking && (!controller.trayOpen || belowPile)
         readonly property real limit: Math.max(1, parent.width - 24)
         readonly property bool hasSource: source.text.length > 0
         readonly property real sourceWidth: hasSource ? Math.min(364, sourceMeasure.advanceWidth + 4) : 0
@@ -218,10 +219,10 @@ Item {
         readonly property bool stacked: hasSource && limit < controlsWidth + 210
         width: Math.min(limit, 40 + (stacked ? Math.max(sourceWidth, controlsWidth)
             : controlsWidth + (hasSource ? sourceWidth + 34 : 0)))
-        height: Math.max(78, (stacked ? source.height + 10 + controls.height
-            : Math.max(source.height, controls.height)) + 22)
+        height: Math.max(belowPile ? 60 : 78, (stacked ? source.height + 10 + controls.height
+            : Math.max(source.height, controls.height)) + (belowPile ? 14 : 22))
         x: controller.cueCenter.x - width/2
-        y: controller.cueCenter.y - height/2
+        y: belowPile ? controller.trayHost.y + controller.trayHost.height + 6 : controller.cueCenter.y - height/2
         MouseArea { anchors.fill: parent }
         TextMetrics { id: sourceMeasure; font: source.font; text: source.plain }
         TextMetrics { id: questionMeasure; font: question.font; text: question.plain }

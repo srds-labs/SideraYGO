@@ -314,7 +314,7 @@ AnimatedDialog {
                         property int pressedSerial: -1
                         onPressed: pressedSerial=dialog.requestSerial
                         onClicked: if(pressedSerial===dialog.incomingRequest.serial)
-                            dialog.session.answer(pressedSerial,[modelData.index ?? index])
+                            dialog.submitOption(pressedSerial, modelData.index ?? index)
                     }
                 }
             }

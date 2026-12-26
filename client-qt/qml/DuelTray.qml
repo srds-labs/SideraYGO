@@ -38,6 +38,16 @@ Control {
     readonly property var choices: browsing && !overlay && !mainDeck && controller.actionRequest && !controller.gallery.opened
         ? controller.options.filter(o => !o.decline && !o.operationEffect
             && o.relativePlayer === player && o.location === location) : []
+    // 本次浏览只记实例的显示位置与间距，操作和响应下标始终取最新请求。
+    property var readingLayout: null
+    function rememberLayout() {
+        readingLayout = null
+        if (opened && newestFirst && cards.length) {
+            const layout = new Map()
+            pileEntries.forEach((e,i) => layout.set(e.card.instance, {i, group:e.group, spaced:e.spaced}))
+            readingLayout = layout
+        }
+    }
     readonly property var pileEntries: {
         // 同一实例可能参与多环。只认仍可追踪的来源和有效对象，最新一环优先。
         const rank = new Map()
@@ -53,10 +63,13 @@ Control {
                     : o.sequence === (card.sequence ?? sequence))
             const list = extra && card.faceDown !== false ? down : up
             const chain = rank.get(card.instance) || 0
-            list.push({card, sequence, actions, chain, group: chain ? 0 : actions.length ? 1 : 2})
+            const slot = readingLayout?.get(card.instance)
+            list.push({card, sequence, actions, chain, group: slot?.group ?? (chain ? 0 : actions.length ? 1 : 2),
+                spaced: slot?.spaced ?? (actions.length > 0), order: slot?.i ?? sequence})
         })
         // 只重排浏览列表，连锁中的可操作卡保留操作且不重复列出。同环及普通卡保持各区域原有的展示顺序。
         const list = newestFirst ? up.reverse() : up.concat(down)
+        if (readingLayout) return list.sort((a,b) => a.order - b.order)
         list.forEach((entry,i) => entry.order = i)
         return list.sort((a,b) => a.group - b.group || b.chain - a.chain || a.order - b.order)
     }
@@ -216,8 +229,8 @@ Control {
             const prev = entries[i-1], next = entries[i]
             let gap = cardGap
             if (prev.group !== next.group)
-                gap = next.actions.length ? 2 * waveClearance + titleDivider.width : groupGap
-            else if (prev.actions.length && next.actions.length)
+                gap = next.spaced ? 2 * waveClearance + titleDivider.width : groupGap
+            else if (prev.spaced && next.spaced)
                 gap = Math.max(cardGap, tileWidth * waveGapRatio)
             offsets.push(offsets[i-1] + tileWidth + gap)
         }
@@ -301,7 +314,10 @@ Control {
         rail.contentX = i >= 0 ? Math.min(last, Math.max(0, offsetFor(i) + (tileWidth-rail.width)/2))
                               : 0
     }
-    onIdentityChanged: if (opened && browsing) Qt.callLater(position, 0)
+    onIdentityChanged: if (browsing) {
+        rememberLayout()
+        if (opened) Qt.callLater(position, 0)
+    }
     function activate(entry, anchor) {
         if (requestSerial !== request.serial || !visible || reveal || mainDeck || overlay) return
         if(entry.copies) {
@@ -577,6 +593,46 @@ Control {
                 }
             }
         }
+        // 右侧收起区延伸至边缘，留白中仍可直接切换到另一个牌堆。
+        IconAction {
+            id: collapsePile
+            visible: tray.newestFirst && !tray.pending
+            objectName: visible ? "trayPrimary" : ""
+            symbol: "chevron"; caption: true; iconAfter: true
+            text: "收起"; idleInk: Theme.own
+            font.pixelSize: 19; font.weight: Font.DemiBold
+            anchors.left: actions.left; anchors.right: actions.right
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            containmentMask: QtObject {
+                function contains(point: point): bool {
+                    if (point.x < 0 || point.y < 0 || point.x >= collapsePile.width || point.y >= collapsePile.height)
+                        return false
+                    return Math.abs(point.y - collapsePile.height / 2) <= 24
+                        || !tray.controller.playField?.browseTarget?.(collapsePile, point.x, point.y)
+                }
+            }
+            background: ActionBeam {
+                anchors.centerIn: parent
+                width: 92; height: 42
+                opacity: collapsePile.down || collapseMargin.pressed ? 0.42
+                    : collapsePile.hovered || collapseMargin.containsMouse ? 1 : 0.36
+            }
+            onClicked: tray.close()
+        }
+        MouseArea {
+            id: collapseMargin
+            visible: collapsePile.visible
+            anchors.left: collapsePile.right; anchors.right: parent.right
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            hoverEnabled: true
+            containmentMask: QtObject {
+                function contains(p: point): bool {
+                    return p.x >= 0 && p.y >= 0 && p.x < collapseMargin.width && p.y < collapseMargin.height
+                        && !tray.controller.playField?.browseTarget?.(collapseMargin, p.x, p.y)
+                }
+            }
+            onClicked: tray.close()
+        }
         Column {
             id: actions
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
@@ -588,12 +644,12 @@ Control {
                 ? primaryAction.height + spacing : 0
             UiButton {
                 id: primaryAction
-                objectName: "trayPrimary"
+                objectName: collapsePile.visible ? "" : "trayPrimary"
                 width: actions.width - 12; height: 39
                 font.pixelSize: 18; font.weight: Font.DemiBold
                 primary: !tray.browsing && !tray.sortRequest
                 readonly property bool finish: tray.iterative && tray.request.finishable === true
-                visible: tray.browsing || (tray.reveal && !tray.request.autoDismiss) || tray.sortRequest || finish
+                visible: (tray.browsing && !collapsePile.visible) || (tray.reveal && !tray.request.autoDismiss) || tray.sortRequest || finish
                     || (tray.selecting && tray.controller.canFinishEarly)
                 enabled: tray.browsing || tray.reveal || finish || (tray.sortRequest ? !!tray.chosenCount : tray.controller.canConfirm)
                 text: tray.pending ? "返回选卡" : tray.browsing ? "收起" : tray.reveal ? "确定"
