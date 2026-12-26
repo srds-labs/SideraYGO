@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Item {
@@ -9,7 +10,6 @@ Item {
     readonly property int length: seek.pressed ? seek.span : session.watchLength
     readonly property int position: seek.pressed ? Math.round(seek.fraction * length) : session.watchPosition
     readonly property real fraction: live ? 1 : Math.min(1, position / Math.max(1, length))
-    readonly property int lag: Math.max(0, length-position)
     readonly property color blue: "#9beaff"
     readonly property color mint: "#73f5cf"
     readonly property int turn: seek.pressed
@@ -51,14 +51,22 @@ Item {
                 id: seek
                 objectName: "watchSeek"
                 property int span
+                property int game
                 readonly property real fraction: Math.max(0, Math.min(1, (mouseX-10)/track.width))
                 x: -10; width: track.width+20; y: -14; height: 32
                 cursorShape: Qt.PointingHandCursor
                 preventStealing: true
-                onPressed: span = bar.session.watchLength
+                onPressed: {
+                    span = bar.session.watchLength
+                    game = bar.session.watchGame
+                }
                 onReleased: {
-                    if (mouseX >= width-14) bar.session.watchLatest()
-                    else bar.session.seekWatch(Math.round(span*fraction))
+                    if (!bar.ready || game !== bar.session.watchGame) return
+                    // 旧局进度条只定位到这一局的末尾。切回最新一局用「回到直播」。
+                    if (mouseX >= width-14) {
+                        if (!games.visible || game === bar.session.watchLiveGame) bar.session.watchLatest()
+                        else bar.session.seekWatch(span)
+                    } else bar.session.seekWatch(Math.round(span*fraction))
                 }
             }
         }
@@ -125,26 +133,59 @@ Item {
                 enabled: bar.position<bar.length
                 onClicked: bar.session.seekWatch(bar.position+1)
             }
-            Row {
-                id: readout
-                x: actions.compact ? 124 : 136
-                visible: bar.ready && x+width+10<indicator.x
-                spacing: 18
-                Label {
-                    font.bold: true
-                    text: bar.turn ? "第 " + bar.turn + " 回合" : "开局"
-                    visible: actions.width>=646
-                }
-                Label {
-                    text: bar.position + (actions.compact ? "/" : " / ") + bar.length + " 步"
-                    color: "#c4daee"; font.pixelSize: 16
-                }
-            }
             Label {
-                anchors.right: indicator.left; anchors.rightMargin: 24
-                visible: bar.ready && !bar.live && bar.lag>0 && x>readout.x+readout.width+14
-                color: "#9de9ff"; font.pixelSize: 16
-                text: "落后 " + bar.lag + " 步"
+                id: turnLabel
+                visible: bar.ready && (actions.width>=718 || (!games.visible && actions.width>=510))
+                x: 140; text: bar.turn ? "第 " + bar.turn + " 回合" : "开局"; font.bold: true
+            }
+            Row {
+                id: games
+                visible: tabs.count>0
+                readonly property real startX: turnLabel.visible ? 239 : 122
+                readonly property real endX: (bar.ready ? indicator.x : exitRule.x)-8
+                readonly property bool small: endX-startX<255
+                readonly property bool tiny: endX-startX<157
+                x: Math.max(startX,Math.min((actions.width-width)/2,endX-width))
+                height: 36
+                spacing: small ? 0 : 5
+                Repeater {
+                    id: tabs
+                    // 按数量复用按钮，避免每一步进度刷新都重建正在按下的局号。
+                    model: bar.session.watchGames.length
+                    delegate: MouseArea {
+                        id: tab
+                        required property int index
+                        readonly property int game: bar.session.watchGames[index] || 0
+                        readonly property bool current: bar.ready && bar.session.watchGame===game
+                        readonly property bool latest: bar.session.watchLiveGame===game
+                        objectName: "watchGameTab"+game
+                        width: games.tiny ? 37 : games.small ? 50 : 64; height: 36
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: bar.session.selectWatchGame(game)
+                        Rectangle {
+                            anchors.centerIn: parent
+                            radius: 6; width: parent.width-4; height: 31
+                            color: tab.containsMouse ? "#2272ceff" : "transparent"
+                        }
+                        Label {
+                            id: num
+                            anchors.horizontalCenter: parent.horizontalCenter; y: -1
+                            color: tab.current ? bar.blue : tab.containsMouse ? "white" : "#b6cbe5"
+                            text: "G" + tab.game; font.bold: true
+                            font.family: "Segoe UI"; font.pixelSize: games.tiny ? 16 : 20
+                        }
+                        Rectangle {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            y: 33; width: 24; height: 3; radius: 1.5
+                            visible: tab.current; color: bar.blue
+                        }
+                        Rectangle {
+                            visible: tab.latest; width: games.tiny ? 5 : 7; height: width; radius: width/2
+                            x: num.x+num.width+(games.tiny?1:4); y: 7; color: bar.mint
+                        }
+                    }
+                }
             }
             Rectangle {
                 id: indicator

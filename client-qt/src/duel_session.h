@@ -62,6 +62,9 @@ class DuelSession : public QObject {
     Q_PROPERTY(int unsavedReplayCount READ unsavedReplayCount NOTIFY changed)
     Q_PROPERTY(bool takeoverMode READ takeoverMode NOTIFY changed)
     Q_PROPERTY(bool watchAvailable READ watchAvailable NOTIFY watchChanged)
+    Q_PROPERTY(QList<int> watchGames READ watchGames NOTIFY watchChanged)
+    Q_PROPERTY(int watchGame READ watchGame NOTIFY watchChanged)
+    Q_PROPERTY(int watchLiveGame READ watchLiveGame NOTIFY watchChanged)
     Q_PROPERTY(bool watchLive READ watchLive NOTIFY watchChanged)
     Q_PROPERTY(bool watchPlaying READ watchPlaying NOTIFY watchChanged)
     Q_PROPERTY(int watchPosition READ watchPosition NOTIFY watchChanged)
@@ -110,8 +113,12 @@ public:
     bool watchLive() const {return !watch_.view;}
     bool watchPlaying() const {return watchLive() || watch_.playing;}
     int watchPosition() const {return watchLive()?watchLength():watch_.position;}
-    int watchLength() const {return watch_.frames.isEmpty()?0:watch_.frames.last().step;}
-    QList<int> watchTurns() const {return watch_.turns;}
+    int watchLength() const {return watchRound().length();}
+    QList<int> watchTurns() const {return watchRound().turns;}
+    QList<int> watchGames() const;
+    int watchGame() const {return watchRound().number;}
+    int watchLiveGame() const {return watch_.current.number;}
+    Q_INVOKABLE void selectWatchGame(int number);
     Q_INVOKABLE void seekWatch(int step);
     Q_INVOKABLE void playWatch(bool play);
     Q_INVOKABLE void watchLatest();
@@ -154,8 +161,8 @@ public:
     int replyWaitSeconds() const {return replyWaitSeconds_;}
     int inactivitySeconds() const;
     bool active() const { return active_; }
-    bool resultPending() const { return resultPending_; }
-    bool finalResultPending() const { return resultPending_ && (duelEnded_ || !active_ || roomMode_==0); }
+    bool resultPending() const { return resultPending_ && !watch_.selected; }
+    bool finalResultPending() const { return resultPending() && (duelEnded_ || !active_ || roomMode_==0); }
     bool joined() const { return joined_; }
     bool inLobby() const { return joined_ && !inDuel_ && !duelEnded_ && !siding_ && !practiceMode_ && gameNumber_==0; }
     bool inDuel() const { return inDuel_; }
@@ -172,12 +179,12 @@ public:
     QVariantList duelHistory() const {return watch_.view ? watch_.view->journal_.entries() : journal_.entries();}
     QVariantList historyGroups() const {return watch_.view ? watch_.view->journal_.groups() : journal_.groups();}
     QStringList chatMessages() const {
-        if(watch_.syncing && arenaDuel_)return {};
+        if(watch_.syncing && arenaDuel_ && !watch_.view)return {};
         return watch_.view ? watch_.view->chatMessages_ : chatMessages_;
     }
     bool hasReplayChat() const {return replayMode_ && !replayChat_.isEmpty();}
     QVariantList chatEntries() const {
-        if(watch_.syncing && arenaDuel_)return {};
+        if(watch_.syncing && arenaDuel_ && !watch_.view)return {};
         return watch_.view ? watch_.view->chatEntries_ : chatEntries_;
     }
     QString chatNotice() const { return chatNotice_; }
@@ -278,7 +285,7 @@ private:
     bool animationBusy_=false;
     int replayPosition_=0,replayPerspective_=0;
     double replaySpeed_=1;
-    // 只保存当前小局观战连接实际收到的公开消息。回看游标独立，实时场面始终继续结算。
+    // 回看游标独立，实时场面始终继续结算。
     struct WatchFrame {
         int step;
         QByteArray body;
@@ -289,10 +296,24 @@ private:
         int step;
         QVariant entry;
     };
-    struct Watch {
+    // 每局仅保留本房间观战席收到的公开消息，不读取赛后录像。
+    struct WatchRound {
+        int number=0, wins[2]={}, draws=0, chatOffset=0;
+        QString names[2];
         QVector<WatchFrame> frames;
         QVector<WatchChat> chat;
         QList<int> turns;
+        int length() const {return frames.isEmpty()?0:frames.last().step;}
+        void resetToSnapshot() {
+            for(auto& frame:frames)frame.step=0;
+            for(auto& line:chat)line.step=0;
+            turns.clear();
+        }
+    };
+    struct Watch {
+        WatchRound current;
+        QList<WatchRound> completed;
+        int selected=0; // 0 跟随最新局，非 0 仅移动已结束小局的只读游标。
         std::unique_ptr<DuelSession> view;
         QTimer tick, settle;
         QElapsedTimer joined, clock;
@@ -300,7 +321,8 @@ private:
         bool playing=false, syncing=false, snapshot=false, flushing=false;
         bool waitingForFrame=false, holdingResult=false;
     } watch_;
-    void clearWatch();
+    const WatchRound& watchRound() const;
+    void clearWatch(bool archive=false);
     void recordWatch(const QByteArray& body);
     void finishWatchSync();
     int advanceWatch(int target,bool animate);

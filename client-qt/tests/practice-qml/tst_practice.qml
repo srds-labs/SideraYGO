@@ -670,6 +670,46 @@ Item {
                 tryCompare(item("homeTransition"),"progress",1)
             }
         }
+        function test_spectatorGameTabs(){
+            client.enableHome()
+            const session=client.session,bar=item("spectatorBar"),seek=item("watchSeek")
+            try {
+                testDriver.startSideLobby(true)
+                tryCompare(session,"joined",true)
+                testDriver.roomPacket(0x13,"07")
+                tryCompare(session,"observer",true)
+                testDriver.sideTransition(true)
+                testDriver.sendFixtureMessage("041005401f0000401f000028000f0028000f00")
+                testDriver.sendFixtureMessage("2800")
+                tryVerify(()=>bar.ready && session.info.turn===1 && !item("homeTransition").moving)
+                testDriver.sendFixtureMessage("050001")
+                testDriver.roomPacket(8,"")
+                tryCompare(session,"inDuel",false)
+                const result=item("duelResultDialog")
+                tryCompare(result,"opened",true)
+                mouseClick(findChild(result.footer,"confirmDuelResult"))
+                tryCompare(result,"visible",false)
+                verify(item("watchGameTab1").visible && !item("watchGameTab1").latest)
+                testDriver.sendFixtureMessage("041105401f0000401f000028000f0028000f00")
+                testDriver.sendFixtureMessage("2800")
+                tryVerify(()=>bar.ready && session.watchLiveGame===2 && session.info.turn===1)
+                const first=item("watchGameTab1"),second=item("watchGameTab2")
+                verify(second.current && second.latest && !findChild(bar,"watchGameTab3"))
+                mouseClick(first)
+                verify(first.current && !first.latest && !second.current && second.latest)
+                mouseClick(seek,seek.width-10,15)
+                compare(session.watchGame,1)
+                compare(session.watchPosition,session.watchLength)
+                verify(!session.watchLive && !session.watchPlaying)
+                mouseClick(item("watchReturn"))
+                verify(session.watchLive && second.current && second.latest)
+                compare(session.info.gameNumber,2)
+            } finally {
+                session.leave()
+                tryCompare(bar,"visible",false)
+                tryCompare(item("homeTransition"),"progress",1)
+            }
+        }
         function test_roomObserverEntersWithBoxOpen(){
             client.enableHome()
             const session=client.session,picker=item("practiceDeckPicker")

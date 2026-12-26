@@ -416,9 +416,21 @@ void DuelSession::receive() {
             // 回看尚未赶上时，让本局结算等待最后一步，避免提前展示胜负和销毁游标。
             // 到达下一局的开局必须先结算旧局，不能把两局帧混入同一条进度。
             const bool newGame=op==1 && data.size()>1 && data[1]==4;
-            if(watch_.holdingResult && (newGame || pendingPresentation_.size()>=4095))watchLatest();
-            if(watch_.view && (watch_.playing || watch_.position<watchLength())
-                && (op==0x16 || op==7 || op==8 || (op==1 && data.size()>1 && data[1]==5)))
+            const bool justJoined=newGame && watch_.joined.isValid() && watch_.joined.elapsed()<2000;
+            if(newGame && observer() && joined_ && gameNumber_>0) {
+                // 上一局的最后几步可能仍在排队。先按原顺序收完，防止把聊天和结算截断。
+                // 用户正在回看时保留游标，进房时一并补发的各局则从最新一局开头播放。
+                if(watch_.view && !watch_.selected && roomMode_==1 && !(justJoined && arenaDuel_ && watch_.playing))
+                    watch_.selected=watch_.current.number;
+                watch_.holdingResult=false;
+                flushWatch();
+                if(!active_ || !joined_)return;
+            }
+            if(watch_.holdingResult && pendingPresentation_.size()>=4095)watchLatest();
+            const bool behind=watch_.view && !watch_.selected && (watch_.playing || watch_.position<watchLength());
+            // 看旧局时后台照收后续小局，只延后整场结束通知，避免提早揭晓结果。
+            if((op==0x16 && watch_.selected) ||
+               (behind && (op==0x16 || op==7 || op==8 || (op==1 && data.size()>1 && data[1]==5))))
                 watch_.holdingResult=true;
             if(watch_.holdingResult) {
                 pendingPresentation_.append({op,data.mid(1)});
@@ -427,12 +439,11 @@ void DuelSession::receive() {
             // 一次收包中的连续移动一起检查，单张不额外等下一次收包。
             // 直接观战时首批帧是进房同步。即使分多个 TCP 包也不排队播放旧演出。
             if(newGame && observer() && joined_) {
-                clearWatch();
-                const bool justJoined=watch_.joined.isValid() && watch_.joined.elapsed()<2000;
+                clearWatch(true);
                 // 房内正在放猜拳等开局演出时，是现场开局，不是中途入场的历史包。
                 const bool initial=gameNumber_==0 && (arenaDuel_ || justJoined);
                 const bool bufferedRound=gameNumber_>0 && arenaDuel_ && justJoined;
-                watch_.syncing=wantObserver_ && (initial || bufferedRound)
+                watch_.syncing=!watch_.selected && wantObserver_ && (initial || bufferedRound)
                     && !presentationTimer_.isActive() && pendingPresentation_.isEmpty();
             }
             if(skipWatchPresentation() && (op==1 || op==0x18 || op==0x30)) {
@@ -673,7 +684,8 @@ void DuelSession::appendChat(const QVariant& entry) {
     }
 }
 void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingCues) {
-    if(op==7 || op==8 || op==0x16 || (op==1 && body.startsWith(char(5))))clearWatch();
+    if(op==0x16)clearWatch();
+    else if(op==7 || op==8)clearWatch(true);
     Reader r(body);
     switch(op) {
     case 0x12: {
@@ -822,6 +834,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
                     earlierOpponentCards_=distinctCards(before.publicCodes[before.perspectivePlayer^1]+earlierOpponentCards_);
                 else earlierOpponentCards_.clear();
                 ++gameNumber_;
+                if(observer() && joined_)journal_={};
                 // G2 起先后攻可能互换。首个计时包到来前不能显示上局同一座次的剩余时间。
                 clockTimer_.stop();timePlayer_=-1;
                 timeLeft_[0]=timeLeft_[1]=timeLimit_;
@@ -840,6 +853,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             if(observer() && joined_ && !practiceMode_ && !replayMode_) {
                 if(msg==4)watch_.clock.start();
                 if(watch_.clock.isValid())recordWatch(body);
+                if(msg==5)clearWatch(true);
                 if(skipWatchPresentation())return;
             }
             // 只合并队列内相邻的场面通知，不跨收包等待，也不越过操作请求。

@@ -3,29 +3,51 @@
 
 namespace sidera {
 
-bool DuelSession::watchAvailable() const {
-    return active_ && joined_ && inDuel_ && observer() && !practiceMode_ && !replayMode_
-        && !watch_.syncing && !watch_.frames.isEmpty() && !resultPending_;
+const DuelSession::WatchRound& DuelSession::watchRound() const {
+    if(watch_.selected)
+        for(const auto& game:watch_.completed)if(game.number==watch_.selected)return game;
+    return watch_.current;
 }
 
-void DuelSession::clearWatch() {
+QList<int> DuelSession::watchGames() const {
+    QList<int> games;
+    if(roomMode_!=1 || !joined_ || !observer() || replayMode_ || practiceMode_)return games;
+    for(const auto& game:watch_.completed)games.append(game.number);
+    if(watch_.current.number && !watch_.syncing)games.append(watch_.current.number);
+    return games;
+}
+
+bool DuelSession::watchAvailable() const {
+    return active_ && joined_ && observer() && !practiceMode_ && !replayMode_
+        && (watch_.selected || (inDuel_ && !watch_.syncing && !watch_.current.frames.isEmpty() && !resultPending_));
+}
+
+void DuelSession::clearWatch(bool archive) {
     auto& w=watch_;
-    if(!w.clock.isValid() && !w.syncing)return;
-    const bool reset=w.syncing || bool(w.view);
-    w.tick.stop();
+    if(!w.clock.isValid() && !w.syncing && (archive || w.completed.isEmpty()))return;
+    // 胜负、换备和下一次开局可能连续到达，只封存一次。离房或转为玩家则全部清空。
+    if(archive && roomMode_==1 && w.current.number) {
+        if(w.syncing && w.snapshot)w.current.resetToSnapshot();
+        w.completed.append(std::move(w.current));
+    }
+    if(!archive)w.completed.clear();
+    w.current={};
     w.settle.stop();
     w.clock.invalidate();
-    w.frames.clear();
-    w.chat.clear();
-    w.turns.clear();
-    w.view.reset();
-    w.syncing=w.snapshot=w.playing=w.flushing=false;
-    w.waitingForFrame=w.holdingResult=false;
-    w.clockMask=w.bytes=w.cursor=w.chatCursor=w.liveChatCursor=w.position=0;
-    if(reset) {
-        emit replayReset();
-        emit stateChanged();
-        emit duelHistoryChanged();
+    const bool syncing=w.syncing;
+    w.syncing=w.snapshot=w.holdingResult=false;
+    w.clockMask=w.bytes=w.liveChatCursor=0;
+    if(!archive || !w.selected) {
+        const bool reset=syncing || bool(w.view);
+        w.tick.stop();
+        w.view.reset();
+        w.playing=w.waitingForFrame=false;
+        w.selected=w.cursor=w.chatCursor=w.position=0;
+        if(reset) {
+            emit replayReset();
+            emit stateChanged();
+            emit duelHistoryChanged();
+        }
     }
     emit watchChanged();
 }
@@ -41,7 +63,7 @@ static bool watchAction(const QByteArray& body) {
 void DuelSession::recordWatch(const QByteArray& body) {
     auto& w=watch_;
     // 限制异常长局的内存用量。超限只关闭回看，不中断观战。
-    if(w.frames.size()>=65536 || w.bytes+body.size()>16*1024*1024) {
+    if(w.current.frames.size()>=65536 || w.bytes+body.size()>16*1024*1024) {
         clearWatch();
         return;
     }
@@ -51,19 +73,31 @@ void DuelSession::recordWatch(const QByteArray& body) {
         w.clockMask=0;
     }
     const bool visible=watchAction(body);
-    const int step=watchLength()+int(visible);
-    if(msg==40)w.turns.append(step);
-    w.frames.append(WatchFrame{step,body,timePlayer_,{timeLeft_[0],timeLeft_[1]}});
+    const int step=w.current.length()+int(visible);
+    if(msg==40)w.current.turns.append(step);
+    w.current.frames.append(WatchFrame{step,body,timePlayer_,{timeLeft_[0],timeLeft_[1]}});
     w.bytes+=int(body.size());
     if(msg==4) {
+        // 标准比赛最多三局。连续开局时淘汰最早的旧局，避免异常房间无限累积。
+        while(w.completed.size()>=3) {
+            if(w.selected==w.completed.first().number)watchLatest();
+            w.completed.removeFirst();
+        }
+        w.current.number=gameNumber_;
+        w.current.draws=matchDraws_;
+        for(int i=0;i<2;++i) {
+            w.current.names[i]=names_[i];
+            w.current.wins[i]=matchWins_[i];
+        }
         // 进入下一局时，不能把上一局聊天归入新一局开局。
         if(gameNumber_>1) {
             chatOffset_+=int(chatEntries_.size());
             chatEntries_.clear();
             chatMessages_.clear();
         }
-        for(const auto& line:std::as_const(chatEntries_))w.chat.append(WatchChat{0,line});
-        w.liveChatCursor=int(w.chat.size());
+        w.current.chatOffset=chatOffset_;
+        for(const auto& line:std::as_const(chatEntries_))w.current.chat.append(WatchChat{0,line});
+        w.liveChatCursor=int(w.current.chat.size());
     } else if(visible)showWatchChat();
     if(w.syncing) {
         // 优先使用 FIELD_FINISH 或场面后的双时钟；部分服务器只发普通消息流。
@@ -74,38 +108,34 @@ void DuelSession::recordWatch(const QByteArray& body) {
 void DuelSession::recordWatchChat(const QVariant& entry) {
     auto& w=watch_;
     const int bytes=int(entry.toMap()["text"].toString().size())*2+128;
-    if(w.chat.size()>=8192 || w.bytes+bytes>16*1024*1024) {
+    if(w.current.chat.size()>=8192 || w.bytes+bytes>16*1024*1024) {
         clearWatch();
         return;
     }
     w.bytes+=bytes;
-    int step=watchLength();
+    int step=w.current.length();
     // 同一批网络消息里，前几步可能仍在播放。不要让之后的发言抢在这些动作前面。
     for(const auto& packet:std::as_const(pendingPresentation_))
         if(packet.first==1 && watchAction(packet.second))++step;
-    w.chat.append(WatchChat{step,entry});
+    w.current.chat.append(WatchChat{step,entry});
 }
 
 void DuelSession::showWatchChat() {
     auto& w=watch_;
-    while(w.liveChatCursor<w.chat.size() && w.chat[w.liveChatCursor].step<=watchLength()) {
-        appendChat(w.chat[w.liveChatCursor++].entry);
+    while(w.liveChatCursor<w.current.chat.size() && w.current.chat[w.liveChatCursor].step<=w.current.length()) {
+        appendChat(w.current.chat[w.liveChatCursor++].entry);
         if(!skipWatchPresentation())emit soundRequested("chatmessage");
     }
 }
 
 void DuelSession::finishWatchSync() {
     auto& w=watch_;
-    if(!w.syncing || w.frames.isEmpty())return;
+    if(!w.syncing || w.current.frames.isEmpty())return;
     w.settle.stop();
     w.syncing=false;
-    if(w.snapshot) {
-        for(auto& frame:w.frames)frame.step=0;
-        for(auto& line:w.chat)line.step=0;
-        w.turns.clear();
-    }
+    if(w.snapshot)w.current.resetToSnapshot();
     // 天梯中途入场优先播放本局已下发的历史。只有快照时没有更早的动作。
-    if(arenaDuel_ && wantObserver_ && watchLength()>0 && watchAvailable()) {
+    if(arenaDuel_ && wantObserver_ && w.current.length()>0 && watchAvailable()) {
         seekWatch(0);
         playWatch(true);
         return;
@@ -131,6 +161,7 @@ void DuelSession::watchLatest() {
     watch_.holdingResult=false;
     flushWatch();
     if(!watchAvailable())return;
+    watch_.selected=0;
     watch_.view.reset();
     watch_.playing=watch_.waitingForFrame=false;
     watch_.tick.stop();
@@ -141,6 +172,18 @@ void DuelSession::watchLatest() {
     emit duelHistoryChanged();
     emit changed();
     emit watchChanged();
+}
+
+void DuelSession::selectWatchGame(int number) {
+    auto& w=watch_;
+    if(!watchGames().contains(number))return;
+    // 若直播局的结算正等回看追上，切局后仍须让直播收包继续。
+    if(!w.selected)w.holdingResult=false;
+    flushWatch();
+    if(!watchGames().contains(number))return;
+    w.selected=number==w.current.number ? 0 : number;
+    seekWatch(0);
+    playWatch(true);
 }
 
 void DuelSession::seekWatch(int step) {
@@ -167,16 +210,17 @@ void DuelSession::seekWatch(int step) {
     view.quickAnimation=quickAnimation;
     view.drawSingleChain=drawSingleChain;
     view.roomMode_=roomMode_;
-    view.gameNumber_=gameNumber_;
+    const auto& game=watchRound();
+    view.gameNumber_=game.number;
     view.watchers_=watchers_;
     view.timeLimit_=timeLimit_;
-    view.matchDraws_=matchDraws_;
+    view.matchDraws_=game.draws;
     for(int i=0;i<2;++i) {
-        view.names_[i]=names_[i];
-        view.matchWins_[i]=matchWins_[i];
+        view.names_[i]=game.names[i];
+        view.matchWins_[i]=game.wins[i];
     }
     w.cursor=w.chatCursor=0;
-    view.chatOffset_=chatOffset_+int(chatEntries_.size())-w.liveChatCursor;
+    view.chatOffset_=game.chatOffset;
     emit replayReset();
     advanceWatch(w.position,false);
     emit watchChanged();
@@ -185,22 +229,28 @@ void DuelSession::seekWatch(int step) {
 int DuelSession::advanceWatch(int target,bool animate) {
     auto& w=watch_;
     auto& view=*w.view;
+    const auto& game=watchRound();
     int delay=0;
     try {
-        while(w.cursor<w.frames.size() && w.frames[w.cursor].step<=target) {
-            const auto& head=w.frames[w.cursor];
+        while(w.cursor<game.frames.size() && game.frames[w.cursor].step<=target) {
+            const auto& head=game.frames[w.cursor];
             const auto before=view.state_;
             // 同一步的同步帧也必须按原顺序应用，但不单独播放或等待。
-            while(w.cursor<w.frames.size() && w.frames[w.cursor].step==head.step) {
-                const auto& body=w.frames[w.cursor++].body;
+            while(w.cursor<game.frames.size() && game.frames[w.cursor].step==head.step) {
+                const auto& body=game.frames[w.cursor++].body;
                 if(body.isEmpty())continue;
                 view.state_.apply(body);
                 view.updateEvent(body,&before);
+                if(body[0]==5 && before.winner<0) {
+                    const int winner=view.state_.info().value("winner").toInt();
+                    if(winner>=0 && winner<2)++view.matchWins_[winner];
+                    else ++view.matchDraws_;
+                }
                 if(body[0]==3)view.waiting_=true;
                 else if(body[0]==4)view.waiting_=false;
             }
             if(animate && head.step==target && !head.body.isEmpty()) {
-                const int next=w.cursor<w.frames.size()?quint8(w.frames[w.cursor].body[0]):0;
+                const int next=w.cursor<game.frames.size()?quint8(game.frames[w.cursor].body[0]):0;
                 delay=replayGap(head.body,next);
                 view.playMessageSound(head.body);
                 emit stateChanged();
@@ -216,12 +266,12 @@ int DuelSession::advanceWatch(int target,bool animate) {
         return 0;
     }
     if(w.cursor) {
-        const auto& last=w.frames[w.cursor-1];
+        const auto& last=game.frames[w.cursor-1];
         view.timePlayer_=last.player;
         for(int i=0;i<2;++i)view.timeLeft_[i]=last.seconds[i];
     }
-    while(w.chatCursor<w.chat.size() && w.chat[w.chatCursor].step<=target)
-        view.appendChat(w.chat[w.chatCursor++].entry);
+    while(w.chatCursor<game.chat.size() && game.chat[w.chatCursor].step<=target)
+        view.appendChat(game.chat[w.chatCursor++].entry);
     if(!animate)emit stateChanged();
     emit duelHistoryChanged();
     emit changed();
@@ -237,6 +287,10 @@ void DuelSession::playWatch(bool play) {
         return;
     }
     if(!w.view || play==w.playing)return;
+    if(play && w.selected && w.position>=watchLength()) {
+        if(!watchLength())return;
+        seekWatch(0);
+    }
     w.waitingForFrame=false;
     w.playing=play;
     if(play)w.tick.start(160);
@@ -258,7 +312,11 @@ void DuelSession::tickWatch() {
         return;
     }
     w.waitingForFrame=false;
-    if(w.position>=watchLength()){watchLatest();return;}
+    if(w.position>=watchLength()) {
+        if(w.selected)playWatch(false);
+        else watchLatest();
+        return;
+    }
     const int delay=advanceWatch(++w.position,true);
     if(w.playing && w.view)w.tick.start(delay);
     emit watchChanged();
