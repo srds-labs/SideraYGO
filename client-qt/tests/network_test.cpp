@@ -3365,6 +3365,52 @@ private slots:
         peer->write(wire::packet(0x19,echoed));QTRY_COMPARE(s.chatMessages().size(),1);
         s.leave();QVERIFY(!s.sendChat("/tip"));
     }
+    void exactSumCandidates() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(0));QTRY_VERIFY(s.joined());
+        struct Case {
+            int target,min,max;
+            QList<quint32> required,values;
+            QVariantList selected,visible;
+            bool valid,complete;
+        };
+        const Case cases[]={
+            // 同一合计 6 可以来自 6 或 3+3，张数不同，不能合并。
+            {8,3,3,{},{6,3,3,2},{},{1,2,3},false,false},
+            {8,1,2,{},{6,1,1,2},{0},{0,3},false,false},
+            {8,1,3,{},{6,1,1,2},{0},{0,1,2,3},false,false},
+            {8,1,3,{},{6,1,1,2},{0,2},{0,1,2},false,false},
+            {8,1,3,{},{6,1,1,2},{0,2,1},{0,1,2},true,true},
+            // 必选卡只计入合计，双值只取其一。已达标时仍可追加两张。
+            {8,1,1,{3},{9,4,5,0},{},{2},false,false},
+            {8,1,3,{},{quint32(8<<16)|4,2,2,0},{0},{0,1,2},true,false},
+            {8,1,2,{},{quint32(5<<16)|3,8},{},{1},false,false},
+            {100000,1,1,{},{1,0x800186a0u},{},{1},false,false}
+        };
+        for(const auto& c:cases) {
+            QByteArray b=QByteArray::fromHex("170000");wire::u32(b,c.target);
+            wire::u8(b,c.min);wire::u8(b,c.max);
+            int seq=0;
+            for(const auto& group:{c.required,c.values}) {
+                wire::u8(b,int(group.size()));
+                for(auto value:group) {
+                    wire::u32(b,89631139);wire::u8(b,0);wire::u8(b,1);wire::u8(b,seq++);wire::u32(b,value);
+                }
+            }
+            const int previous=s.request()["serial"].toInt();peer->write(wire::packet(1,b));
+            QTRY_VERIFY(s.request()["serial"].toInt()!=previous);
+            const int serial=s.request()["serial"].toInt();
+            const auto preview=s.exactSumSelection(serial,c.selected);
+            QVariantList indices;
+            for(const auto& item:preview["options"].toList())indices.append(item.toMap().value("index"));
+            QCOMPARE(indices,c.visible);
+            QCOMPARE(preview["valid"].toBool(),c.valid);
+            QCOMPARE(preview["complete"].toBool(),c.complete);
+            QVERIFY(s.exactSumSelection(previous,c.selected).isEmpty());
+        }
+    }
     void sumSelectionVariants() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));

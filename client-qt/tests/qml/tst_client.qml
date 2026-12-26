@@ -10637,6 +10637,40 @@ Item {
             }
         }
         // 最后运行真实消息驱动的布局检查，避免改变前面示例场面的测试条件。
+        function test_zzInfernoidSumSelection() {
+            const ctl=item("duelInteraction"), tray=ctl.gallery
+            testDriver.startSideLobby()
+            try {
+                tryCompare(client.session,"joined",true)
+                testDriver.sideTransition(true)
+                testDriver.roomPacket(1,"040005401f0000401f000028000f0028000f00")
+                tryCompare(client.session,"inDuel",true)
+                // 炼狱的狂宴：9、6、5、3、2 和两张 1 星，最多三张合计 8。
+                testDriver.sendFixtureMessage("1700000800000001030007"
+                    +"67ab65010001000900000061afb9050001010600000015dc890100010205000000"
+                    +"800a1a030001030300000091418d0100010402000000c35a130200010501000000c35a130200010601000000")
+                tryCompare(tray,"opened",true)
+                const indices=()=>tray.entries.map(e=>e.index).sort()
+                const pick=i=>{waitForRendering(tray);mouseClick(findChild(tray,"galleryCard-"+i))}
+                const initial=indices()
+                pick(1)
+                compare(ctl.selected,[1])
+                compare(indices(),[1,4,5,6],"6 星后只能再选 2 星或两张 1 星")
+                compare(ctl.sumProgress,"合计 6 / 8")
+                compare(initial,[1,2,3,4,5,6])
+                ctl.toggle(2)
+                compare(ctl.selected,[1],"已失效的点击不能选入 5 星")
+                pick(6)
+                compare(indices(),[1,5,6])
+                compare(ctl.sumProgress,"合计 7 / 8")
+                mouseClick(ui.contentItem,60,520,Qt.RightButton)
+                compare(indices(),[1,4,5,6])
+                compare(ctl.sumProgress,"合计 6 / 8")
+                pick(4)
+                tryCompare(tray,"visible",false)
+                compare(client.session.request.serial,undefined)
+            } finally {client.session.leave()}
+        }
         function test_zzSideDeckingOpensAndRestoresDraft() {
             testDriver.startSideLobby();tryCompare(client.session,"joined",true)
             const deck={main:Array(40).fill(89631139),extra:Array(15).fill(44508094),side:[14558127,23995346,...Array(13).fill(46986414)]}

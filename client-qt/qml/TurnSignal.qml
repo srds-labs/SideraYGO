@@ -52,7 +52,7 @@ Item {
     readonly property string detail: {
         if(!direct || controller.previewing)return ""
         if(request.message===23 && request.materialHint!==512 && request.sumTarget!==undefined)
-            return "合计 "+(request.sumMode ? "≥ " : "= ")+request.sumTarget
+            return controller.sumProgress || "合计 "+(request.sumMode ? "≥ " : "= ")+request.sumTarget
         if(request.message===20 && request.tributeMin!==undefined)
             return "总计 "+request.tributeMin+(request.tributeMin===request.tributeMax ? "" : "–"+request.tributeMax)
         if((request.message===15 || controller.placeRequest) && request.max>1)

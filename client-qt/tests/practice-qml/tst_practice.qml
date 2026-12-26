@@ -2688,6 +2688,79 @@ Item {
                 verify(session.request.options.some(o=>o.code===dragon))
             } finally {client.engine.stopPractice()}
         }
+        function test_voidFeastLevelSum() {
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            const session=client.session,control=item("duelInteraction"),tray=control.gallery
+            // 王家的神殿让盖放的狂宴当回合发动，手里另一张狂宴支付费用。
+            const temple=29762407,feast=31548814,hand=[temple,feast,feast]
+            const two=26034577,three=52038272,four=89423971,five=25811989,six=96055137,eight=88301393,nine=23440231
+            const main=hand.concat([two,three,four,five,six,eight,nine],Array(30).fill(89631139))
+            verify(client.engine.startCustomPractice({main,extra:[],side:[]},hand))
+            try {
+                const commands=[[temple,"发动效果"],[feast,"盖放魔陷"],[feast,"发动效果"]]
+                function ready() {
+                    tryVerify(()=>!client.engine.busy && session.request.serial!==undefined,10000)
+                    return session.request
+                }
+                for(let step=0;step<16;++step) {
+                    const r=ready()
+                    if(r.message===23)break
+                    let option=r.options[0]
+                    if(r.message===11) {
+                        verify(commands.length>0,JSON.stringify(r))
+                        const [code,action]=commands.shift()
+                        option=r.options.find(o=>o.code===code && o.action===action)
+                    } else if(r.message===16)option=r.options.find(o=>o.decline)
+                    verify(!!option,JSON.stringify(r))
+                    verify(session.answer(r.serial,[option.index]))
+                }
+                const request=ready()
+                compare(request.message,23)
+                tryCompare(tray,"opened",true)
+                tryCompare(item("homeTransition"),"moving",false)
+                tryCompare(item("duelAnimations"),"presentationBusy",false)
+                const candidates=()=>tray.entries.map(o=>o.code).sort()
+                function pick(code) {
+                    waitForRendering(ui.contentItem)
+                    const id=request.options.find(o=>o.code===code).index
+                    const tile=findChild(tray,"galleryCard-"+id)
+                    verify(tile && tile.visible && tile.enabled,String(code))
+                    mouseClick(tile)
+                }
+                pick(six)
+                compare(control.selected.length,1)
+                if(captureDirectory) {
+                    mouseMove(ui.contentItem,20,20)
+                    waitForRendering(ui.contentItem)
+                    const w=ui.width,h=ui.height
+                    for(const [width,height] of [[1440,940],[1100,760]]) {
+                        ui.width=width;ui.height=height
+                        wait(350)
+                        waitForRendering(ui.contentItem)
+                        grabImage(ui.contentItem).save(captureDirectory+"/void-feast-six-"+width+".png")
+                    }
+                    ui.width=w;ui.height=h
+                }
+                compare(candidates(),[six,two].sort(),"已选六星后只剩二星可补足")
+                pick(six)
+                compare(control.selected,[])
+                // 四星没有另一张四星，也没有两张二星，撤选后同样不能凑齐。
+                compare(candidates(),[two,three,five,six,eight].sort())
+                pick(five)
+                compare(candidates(),[five,three].sort())
+                pick(three)
+                for(let step=0;step<6;++step) {
+                    const r=ready()
+                    if(r.message===11)break
+                    verify(r.message===18 || r.message===19,JSON.stringify(r))
+                    verify(session.answer(r.serial,[r.options[0].index]))
+                }
+                tryVerify(()=>session.request.message===11,10000)
+                compare(ui.scene.ownMonsters.filter(c=>c.code).map(c=>c.code).sort(),[five,three].sort())
+            } finally {client.engine.stopPractice()}
+        }
         function test_zSummonPreviewCanCancel() {
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
@@ -3065,6 +3138,7 @@ Item {
             verify(!session.sumSelectionValid(session.request.serial,[1]))
             verify(!session.sumSelectionValid(session.request.serial,[0,1]))
             waitForRendering(ui.contentItem)
+            verify(tile(4).selectable && !tile(3).selectable,"场上只亮起能和必选调整凑齐 3 星的素材")
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/yummy-sum.png")
             send(sum)
             tryVerify(()=>session.request.title.includes("合计等于 3"))

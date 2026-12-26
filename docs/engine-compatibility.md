@@ -163,6 +163,7 @@ YGOPro 服务端 `RequestField` 发送的空牌堆 `MSG_START`、一至两条 `M
 - 规则 4 及以上的「在灵摆区域发动」只预选左右两端。场地魔法、脚本另有手牌效果或指定区域的魔陷、高星怪兽与特殊召唤沿用引擎流程。盖放魔陷保留引擎自带的取消。
 - 只有紧接着的强制单格请求与提示卡号、手牌实例、玩家、区域种类和格子都匹配，客户端才自动回答。换题、区域限制或重试时按引擎实际请求处理。已提交的发动、解放与费用不能通过取消放置撤销。
 - 多选卡片或区域时，右键撤回最近一次本地点选，空选后按请求权限取消。中央选卡只在可提前结束时提供确认。普通选卡达到上限或选尽候选时自动提交，合计和解放在当前选择有效且没有合法追加时自动提交。逐张选材每次回传一个索引，服务器允许结束且没有可追加候选时自动发送结束响应。
+- `MSG_SELECT_SUM` 要求合计恰好等于目标时，中央列表和场上高亮只保留已选卡以及能在剩余张数内凑齐目标的卡。必选卡计入合计，不占可选张数。双值卡每次只取一个值，仍有多种合计时只显示目标。撤选后按原始候选重新计算，回传原始下标。「至少」模式仍允许超过目标。回归见 `exactSumCandidates`、`test_zzInfernoidSumSelection` 和 `test_voidFeastLevelSum`。
 - 用 `handActivationWaitsForPlaceAndRestoresChain`、`handActivationDistinguishesSpellsAndHandEffects` 和 `monsterSetWaitsForPlaceAndChecksServerPrompt` 检查联机收发、限制与重试。用 `test_zMonsterSetCancelBeforePlacement`、`test_rightClickUndoesIncompleteCardsAndPlaces` 检查练习中的右键、取消按钮、实际落点、撤销和多选顺序。
 
 ### 练习撤销

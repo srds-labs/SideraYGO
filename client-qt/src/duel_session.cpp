@@ -14,11 +14,17 @@
 #include <QSet>
 #include <QRegularExpression>
 #include <algorithm>
+#include <array>
+#include <bitset>
 
 namespace sidera {
 using wire::Reader;
 using wire::Error;
 namespace {
+std::array<qint64,2> sumValues(quint32 value) {
+    if(value&0x80000000u)return {value&0x7fffffffu,0};
+    return {value&0xffffu,value>>16};
+}
 // 限制对战消息等待下一步的时间，不截短交给界面的动作。原版以 60 帧计算，
 // 单张飞牌等 5 帧、单段长提示最多 12 帧。给事件循环留少量余量。
 int liveWait(const QByteArray& body,int duration,int moves=1) {
@@ -1970,8 +1976,7 @@ bool DuelSession::prompt(const QByteArray& body,PromptMode mode) {
             const int count=r.u8();
             for(int i=0;i<count;++i) {
                 const auto code=r.u32();const int p=r.u8(),l=r.u8(),s=r.u8();const auto value=r.u32();
-                const auto low=value&0x80000000u?value&0x7fffffffu:value&0xffffu;
-                const auto high=value&0x80000000u?0u:value>>16;
+                const auto [low,high]=sumValues(value);
                 const QString values=high?QStringLiteral("%1 或 %2").arg(low).arg(high):QString::number(low);
                 QVariantMap item;
                 if(group) item=option(name(code)+QStringLiteral(" · ")+values,QByteArray(1,char(i)),code);
@@ -2071,26 +2076,65 @@ bool DuelSession::prompt(const QByteArray& body,PromptMode mode) {
     }
     return true;
 }
+namespace {
+using SumIndices=std::bitset<256>; // MSG_SELECT_SUM 用一个字节表示候选下标。
+
+// 固定必选卡和玩家已选卡，再逐张尝试其余候选。每种张数和合计只保留能参与的下标并集。
+// 按张数倒序更新，同一张卡的两个数值不会被同时使用，同名的不同卡仍可各选一次。
+SumIndices sumExtensions(const QVariantList& options,const SumIndices& selected,const QSet<qint64>& totals,
+                         qint64 target,int least,int most) {
+    SumIndices result;
+    if(most<=0 || totals.isEmpty())return result;
+    QVector<QHash<qint64,SumIndices>> paths(most+1);
+    for(auto total:totals)paths[0].insert(total,SumIndices{});
+    for(int i=0;i<options.size();++i) {
+        if(selected[i])continue;
+        const auto values=sumValues(options[i].toMap().value("sumValue").toUInt());
+        for(int n=qMin(i+1,most);n>0;--n) {
+            const auto& previous=paths[n-1];
+            for(auto it=previous.cbegin();it!=previous.cend();++it) {
+                for(auto value:values) {
+                    const auto total=it.key()+value;
+                    if(value<=0 || total>target || (n==most && total<target))continue;
+                    auto& indices=paths[n][total];
+                    indices|=it.value();
+                    indices.set(i);
+                }
+            }
+        }
+    }
+    for(int n=qMax(1,least);n<=most;++n)result|=paths[n].value(target);
+    return result;
+}
+}
+
+QVariantMap DuelSession::exactSumSelection(int serial,const QVariantList& choices) const {
+    QVariantMap preview;
+    evaluateSum(serial,choices,&preview);
+    return preview;
+}
 bool DuelSession::sumSelectionValid(int serial,const QVariantList& choices) const {
-    if(requestMessage_!=23 || request_.isEmpty() || serial!=serial_
-        || choices.size()<request_["min"].toInt() || choices.size()>request_["max"].toInt()) return false;
-    auto cards=request_["requiredCards"].toList();const auto options=request_["options"].toList();QSet<int> used;
+    return evaluateSum(serial,choices,nullptr);
+}
+bool DuelSession::evaluateSum(int serial,const QVariantList& choices,QVariantMap* preview) const {
+    if(requestMessage_!=23 || request_.isEmpty() || serial!=serial_)return false;
+    const int count=int(choices.size()),least=request_["min"].toInt(),most=request_["max"].toInt();
+    if(count>most || (!preview && count<least))return false;
+    const bool exact=request_["sumMode"].toInt()==0;
+    auto cards=request_["requiredCards"].toList();
+    const auto options=request_["options"].toList();
+    SumIndices used;
     for(const auto& choice:choices) {
         bool ok=false;const int i=choice.toInt(&ok);
-        if(!ok || i<0 || i>=options.size() || used.contains(i)) return false;
-        used.insert(i);cards.append(options[i]);
+        if(!ok || i<0 || i>=options.size() || used[i])return false;
+        used.set(i);cards.append(options[i]);
     }
-    if(cards.isEmpty()) return false;
     const qint64 target=request_["sumTarget"].toLongLong();
     qint64 minimum=0,maximum=0,smallest=0x7fffffff;
     QSet<qint64> totals{0};
     for(const auto& card:cards) {
-        const auto value=card.toMap()["sumValue"].toUInt();
-        const qint64 a=value&0x80000000u?value&0x7fffffffu:value&0xffffu;
-        const qint64 b=value&0x80000000u?0u:value>>16;
-        const qint64 low=b?qMin(a,b):a;
-        minimum+=low;maximum+=qMax(a,b);smallest=qMin(smallest,low);
-        if(request_["sumMode"].toInt()==0) {
+        const auto [a,b]=sumValues(card.toMap().value("sumValue").toUInt());
+        if(exact) {
             QSet<qint64> next;
             // 沿用 core 的正数贡献判定，不允许用 0 值卡凑张数。
             for(auto total:totals) {
@@ -2098,10 +2142,22 @@ bool DuelSession::sumSelectionValid(int serial,const QVariantList& choices) cons
                 if(b>0 && total+b<=target) next.insert(total+b);
             }
             totals=next;
+        } else {
+            const qint64 low=b?qMin(a,b):a;
+            minimum+=low;maximum+=qMax(a,b);smallest=qMin(smallest,low);
         }
     }
     // 超过目标模式同 core：足够且不能多选一张无必要的素材。
-    return request_["sumMode"].toInt()==0?totals.contains(target):maximum>=target && minimum-smallest<target;
+    if(!exact)return !cards.isEmpty() && maximum>=target && minimum-smallest<target;
+    const bool valid=!cards.isEmpty() && count>=least && totals.contains(target);
+    if(preview) {
+        const auto extra=sumExtensions(options,used,totals,target,least-count,most-count);
+        QVariantList visible;
+        for(int i=0;i<options.size();++i)if(used[i] || extra[i])visible.append(options[i]);
+        *preview={{"options",visible},{"valid",valid},{"complete",valid && extra.none()}};
+        if(totals.size()==1)preview->insert("total",*totals.cbegin());
+    }
+    return valid;
 }
 bool DuelSession::tributeSelectionValid(int serial,const QVariantList& choices) const {
     if(requestMessage_!=20 || request_.isEmpty() || serial!=serial_
@@ -2119,27 +2175,26 @@ bool DuelSession::tributeSelectionValid(int serial,const QVariantList& choices) 
     return false;
 }
 bool DuelSession::materialSelectionComplete(int serial,const QVariantList& choices) const {
+    if(requestMessage_==23 && request_["sumMode"].toInt()==0)
+        return exactSumSelection(serial,choices).value("complete").toBool();
     const bool tribute=requestMessage_==20;
     if(!(tribute?tributeSelectionValid(serial,choices):sumSelectionValid(serial,choices))) return false;
     const int remaining=request_["max"].toInt()-int(choices.size());
     if(remaining<=0) return true;
     const auto options=request_["options"].toList();QSet<int> used;
     for(const auto& choice:choices) used.insert(choice.toInt());
-    if(!tribute && request_["sumMode"].toInt()!=0) {
+    if(!tribute) {
         // 已经满足“至少”时，再加卡只会提高最低贡献；检查是否仍有合法追加。
         for(int i=0;i<options.size();++i) if(!used.contains(i)) {
             auto next=choices;next.append(i);if(sumSelectionValid(serial,next)) return false;
         }
         return true;
     }
-    const qint64 low=tribute?request_["tributeMin"].toLongLong():request_["sumTarget"].toLongLong();
-    const qint64 high=tribute?request_["tributeMax"].toLongLong():low;
-    const auto values=[tribute](const QVariant& card) {
-        const auto data=card.toMap();const quint32 value=data["sumValue"].toUInt();
-        return tribute?QVector<qint64>{1,data["tribute"].toInt()}
-            :QVector<qint64>{value&0x80000000u?value&0x7fffffffu:value&0xffffu,value&0x80000000u?0u:value>>16};
+    const qint64 low=request_["tributeMin"].toLongLong(),high=request_["tributeMax"].toLongLong();
+    const auto values=[](const QVariant& card) {
+        return std::array<qint64,2>{1,card.toMap().value("tribute").toInt()};
     };
-    auto cards=tribute?QVariantList{}:request_["requiredCards"].toList();
+    QVariantList cards;
     for(const auto& choice:choices) cards.append(options[choice.toInt()]);
     QSet<qint64> totals{0};
     for(const auto& card:cards) {

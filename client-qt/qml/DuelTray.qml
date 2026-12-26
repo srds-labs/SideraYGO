@@ -80,7 +80,7 @@ Control {
         // 只读，按宿主上的素材顺序显示，不能借浏览提交当前选卡。
         if(overlay)return cards.map((card,sequence)=>({card,sequence,actions:[],group:2}))
         if(browsing)return pileEntries
-        const list=controller.galleryOptions
+        const list=controller.exactSum?.options ?? controller.galleryOptions
         // 只折叠我方主卡组中位置明确且不重复的普通检索候选。保留每一张的原始响应序号。
         if(request.message!==15 || request.materialHint || !list.length
             || !list.every(o=>o.location===1 && o.relativePlayer===0 && o.code>0 && o.sequence>=0)
@@ -95,7 +95,7 @@ Control {
     }
     readonly property bool sortRequest: selecting && request.message === 25
     readonly property bool iterative: selecting && request.message === 26
-    readonly property bool materials: selecting && !sortRequest && (iterative || !!request.materialHint)
+    readonly property bool materials: selecting && !sortRequest && (iterative || !!request.materialHint || !!controller.exactSum)
     // 保留每个委托与响应索引的对应关系，仅重排显示位置。分次选材每次会收到新索引。
     readonly property var materialLayout: {
         if (!materials) return null
@@ -137,6 +137,8 @@ Control {
     }
     readonly property string title: browsing
         ? (player ? "对方" : "我方") + ({1:"主卡组",16:"墓地",32:"除外",128:"超量素材",64:extra ? "额外卡组" : "表侧额外"})[location]
+        : controller.sumProgress ? ((request.title || "").split("\n").slice(0,-1).join(" ")
+            .replace(/^请选择要(.+)的卡$/, "$1") || "选择卡片")
         : controller.galleryTitle || sourceName || request.title || (controller.actionRequest ? "选择操作" : "选择卡片")
     readonly property string identity: cards.map(c => c.instance).join("/")
     readonly property int chosenCount: iterative ? (materialLayout?.count || 0) : controller.selected.length
@@ -370,9 +372,11 @@ Control {
                 ToolTip.text: text
             }
             Label {
-                width: parent.width
+                width: parent.width - 2*x
+                x: tray.selecting && tray.controller.sumProgress ? 6 : 0
                 horizontalAlignment: Text.AlignHCenter
-                text: tray.iterative ? "已选 " + tray.chosenCount + " 张" : tray.selecting ? tray.chosenCount + " / " + tray.limit
+                text: tray.selecting && tray.controller.sumProgress ? tray.controller.sumProgress
+                    : tray.iterative ? "已选 " + tray.chosenCount + " 张" : tray.selecting ? tray.chosenCount + " / " + tray.limit
                     : (tray.mainDeck ? tray.remaining.size ?? 0 : tray.entries.length) + " 张"
                 color: tray.accent; font.pixelSize: 26; font.bold: true
                 fontSizeMode: Text.HorizontalFit; minimumPixelSize: 18
@@ -383,6 +387,7 @@ Control {
                 readonly property string error: tray.browsing ? "" : tray.controller.session.error || ""
                 text: tray.remaining.uncertain ? "仅列可能剩余的卡" : error || (tray.pending ? "临时查看" : !tray.selecting ? ""
                     : tray.request.requiredCards?.length ? "必选 " + tray.request.requiredCards.map(c=>c.label).join("、")
+                    : tray.controller.sumProgress ? "已选 "+tray.chosenCount+" / "+tray.limit+" 张"
                     : tray.sortRequest ? "依次点选" : tray.sourceName
                     ? "选择 " + (tray.request.min === tray.limit ? tray.limit : tray.request.min + "–" + tray.limit) + " 张" : "")
                 visible: !!text
