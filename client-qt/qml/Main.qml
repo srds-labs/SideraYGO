@@ -713,8 +713,9 @@ ApplicationWindow {
                         opacity: window.homeOpacity
                         enabled: window.homeInput
                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                        anchors.leftMargin: 24; anchors.rightMargin: 24; anchors.topMargin: 19
-                        height: 42; z: 8
+                        anchors.margins: -12
+                        sideInset: homeLadder.inset + 12
+                        height: 76; z: 8
                         editEnabled: window.deckAvailable
                         replayEnabled: !window.session.active && !client.engine.busy && !client.mycard.busy
                         searchEnabled: client.cardCount > 0
@@ -760,7 +761,8 @@ ApplicationWindow {
                         }
                         readonly property real closedSourceY:tabletopRig.y+duelField.y+sourceDepth(480)*duelStage.sceneScale
                         readonly property real closedBottom:closedSourceY-Math.max(18,26*duelStage.sceneScale)
-                        readonly property real headerBottom:homeHeader.y+homeHeader.height
+                        // 固定合盖投影上沿，避免顶栏内容或登录状态改变卡片大小。
+                        readonly property real headerBottom: 65
                         readonly property real closedWidth:Math.min(470,duelStage.width*0.46)
                         readonly property real openWidth:Math.min(620,practiceDeckPicker.width*0.72)
                         readonly property bool besideAccount:(duelStage.width-duelStage.roomReserve-closedWidth)/2
@@ -826,22 +828,23 @@ ApplicationWindow {
                         opacity: duelStage.roomSlide
                         transform: Translate { x: 38 * (1 - duelStage.roomSlide) }
                     }
-                    ColumnLayout {
-                        transformOrigin: Item.Bottom
-                        scale: window.sizes.home / 100
-                        id:practiceActions;objectName:"practicePreparation";visible:window.preparingPractice && !window.session.inLobby && !window.networkDuel && opacity>0;z:6
-                        opacity:window.homeOpacity;enabled:window.homeInput
-                        transform:Translate {y:14*(1-window.homeOpacity)}
-                        anchors.horizontalCenter:parent.horizontalCenter
-                        anchors.bottom:parent.bottom;anchors.bottomMargin:26
-                        width:Math.min(1074,parent.width-32);spacing:8
-                        RowLayout {
-                            Layout.fillWidth:true;spacing:12;uniformCellSizes:true
-                            HomeActionButton {objectName:"practiceRandomStart";text:"随机起手练习";Layout.fillWidth:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:client.restartPractice()}
-                            HomeActionButton {objectName:"practiceCustomStart";symbol:1;text:"自定义起手练习";Layout.fillWidth:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:practiceOpening.open()}
-                            HomeActionButton {objectName:"homeConnect";symbol:2;text:"自定义联机";Layout.fillWidth:true;available:!client.mycard.busy;onClicked:connectionDialog.open()}
-                            HomeActionButton {objectName:"homeMatch";symbol:3;text:"MyCard竞技匹配";Layout.fillWidth:true;available:!client.mycard.busy;onClicked:mycardDialog.openMatch()}
-                        }
+                    RowLayout {
+                        id: practiceActions
+                        objectName: "practicePreparation"
+                        visible: window.preparingPractice && !window.session.inLobby && !window.networkDuel && opacity > 0
+                        opacity: window.homeOpacity
+                        enabled: window.homeInput
+                        z: 6
+                        transform: Translate { y: 14 * (1 - window.homeOpacity) }
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                        x: homeLadder.inset + homeLadder.rail + 18
+                        width: parent.width - 2 * x
+                        spacing: 0
+                        uniformCellSizes: true
+                        HomeActionButton {objectName:"practiceRandomStart";text:"随机起手练习";Layout.fillWidth:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:client.restartPractice()}
+                        HomeActionButton {objectName:"practiceCustomStart";symbol:1;text:"自定义起手练习";Layout.fillWidth:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:practiceOpening.open()}
+                        HomeActionButton {objectName:"homeConnect";symbol:2;text:"自定义联机";Layout.fillWidth:true;available:!client.mycard.busy;onClicked:connectionDialog.open()}
+                        HomeActionButton {objectName:"homeMatch";symbol:3;text:"MyCard竞技匹配";Layout.fillWidth:true;available:!client.mycard.busy;onClicked:mycardDialog.openMatch()}
                     }
                     DuelStatusPanel {
                         id: fieldStatus; objectName: "fieldStatusPanel"
@@ -852,7 +855,7 @@ ApplicationWindow {
                         onSurrenderRequested: surrenderDialog.open()
                         parent: window.preparingPractice ? duelStage : activityPanel
                         maximumHeight: activityPanel.height * 0.35
-                        // 字标经过账号卡的位置后再显出头像和昵称。
+                        // 开屏字标接近顶部时显出账号信息。
                         opacity: window.preparingPractice
                             ? window.homeOpacity * Math.max(0, 1 - (1 - workspace.startupProgress) * 16)
                             : homeTransition.panels
@@ -863,18 +866,16 @@ ApplicationWindow {
                         account:client.mycard
                         onAccountClicked:mycardDialog.openProfile()
                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                        anchors.leftMargin: window.preparingPractice
-                              ? (!window.inRoom ? parent.width-homeLadder.inset-homeLadder.rail : 24) : 0
-                        anchors.rightMargin: window.preparingPractice ? 10 : 0
-                        anchors.topMargin: window.preparingPractice ? 74 : 0; z: 5
+                        anchors.leftMargin: window.preparingPractice ? homeLadder.inset : 0
+                        anchors.rightMargin: window.preparingPractice ? parent.width - homeLadder.inset - homeLadder.rail : 0
+                        anchors.topMargin: window.preparingPractice ? homeHeader.y + (homeHeader.height - height) / 2 : 0
+                        z: window.preparingPractice ? 9 : 5
                         info: intermission.idle ? {ownName:window.session.info.ownName,opponentName:window.session.info.opponentName} : window.session.info
                         live: client.liveMode && !intermission.idle
                         avatarLookupEnabled: window.avatarLookupEnabled
                         videoPortraits: window.videoRendering ? window.videoPortraits : []
                         // 按本局昵称复用已加载的头像，换视角不重新请求，退出录像后释放。
                         replayMode: !window.videoRendering && (window.session.replayMode || window.session.takeoverMode)
-                        homeScale: window.preparingPractice && !window.inRoom
-                            ? homeLadder.rail / (accountLoggedIn ? 232 : 184) : window.sizes.hud / Theme.homeSizes.hud
                     }
                     // 练习起手由牌堆飞入。手牌栏直接用镜头到位后的布局，落下后不再随桌面上移。
                     Item { id: practiceHands; anchors.fill: tabletopRig; z: 2 }

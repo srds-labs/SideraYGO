@@ -39,7 +39,7 @@ Item {
     readonly property real designHeight: scoreHeight + surrenderHeight
     property real maximumHeight: Infinity
     readonly property real hudScale: Math.min(width / 280, maximumHeight / designHeight)
-    implicitHeight: homeProfile ? (accountLoggedIn ? 68 : 48) * homeScale : designHeight * hudScale
+    implicitHeight: homeProfile ? 48 * homeScale : designHeight * hudScale
     height: implicitHeight
     FontLoader { id: numberFont; source: "art/Oxanium.ttf" }
     readonly property bool lifeBusy: own.counting || other.counting
@@ -149,7 +149,7 @@ Item {
             }
         }
         objectName: "playerFrame-" + relativePlayer
-        width: status.homeProfile ? (status.accountLoggedIn ? 232 : 184) * unit : status.width / 2
+        width: status.homeProfile ? Math.min(status.width, 285 * unit) : status.width / 2
         height: status.homeProfile ? status.height : status.scoreHeight * unit
         // 两条进度条外侧留 10，内侧留 6，所有读数共用进度条中线。
         readonly property real columnCenter: width / 2 + (opponent ? -2 : 2) * unit
@@ -169,16 +169,16 @@ Item {
         Rectangle {
             visible: status.homeProfile
             anchors.fill: parent; radius: Theme.glassRadius * player.unit
-            color: playerHover.hovered ? Theme.buttonHover : "#b40f223e"
+            color: playerHover.hovered ? Theme.buttonHover : "transparent"
             border.color: "transparent"
         }
         Item {
             id: portrait
             objectName: "playerPortrait-" + player.relativePlayer
             readonly property real imageRadius: status.homeProfile ? 0 : 12 * player.unit
-            width: status.homeProfile ? (status.accountLoggedIn ? 48 : 36) * player.unit : 58 * player.unit
+            width: status.homeProfile ? (status.accountLoggedIn ? 42 : 36) * player.unit : 58 * player.unit
             height: width
-            x: status.homeProfile ? 7 * player.unit : player.columnCenter - width / 2
+            x: status.homeProfile ? 3 * player.unit : player.columnCenter - width / 2
             y: status.homeProfile ? (parent.height-height)/2 : 15 * player.unit
             Rectangle {
                 visible: !status.homeProfile
@@ -187,6 +187,12 @@ Item {
                 color: Qt.alpha(player.accent, player.current ? 0.22 : 0.06)
                 border.width: player.current ? 2 * player.unit : 1
                 border.color: Qt.alpha(player.accent, player.current ? 1 : 0.50)
+            }
+            Rectangle {
+                visible: status.homeProfile && status.accountLoggedIn
+                anchors.fill: parent
+                radius: 5 * player.unit
+                color: "#b0183354"; border.color: "#8c97cef6"
             }
             AccountAvatar {
                 id: avatar
@@ -197,6 +203,13 @@ Item {
                 sharedSource: player.loginEntry ? "art/mycard-icon.png" : player.videoPortrait
                 replayCache: player.portraitCache
                 lookupEnabled: player.avatarLookup
+            }
+            Rectangle {
+                visible: status.homeProfile && status.accountLoggedIn
+                anchors.right: parent.right; anchors.rightMargin: -player.unit
+                anchors.bottom: parent.bottom
+                width: 10 * player.unit; height: width; radius: width / 2
+                color: "#65f6d2"; border.color: "#102340"; border.width: 2 * player.unit
             }
             Rectangle {
                 visible: !status.homeProfile && player.first
@@ -340,23 +353,33 @@ Item {
         }
         Column {
             visible: status.homeProfile
-            anchors.left: portrait.right; anchors.leftMargin: 10 * player.unit
-            anchors.right: parent.right; anchors.rightMargin: 8 * player.unit
+            anchors.left: portrait.right; anchors.leftMargin: (player.width < 240 * player.unit ? 8 : 13) * player.unit
+            anchors.right: parent.right; anchors.rightMargin: 2 * player.unit
             anchors.verticalCenter: parent.verticalCenter
             spacing: 3 * player.unit
-            Text {
-                objectName: "homeAccountName"
-                width: parent.width; elide: Text.ElideRight
-                text: player.playerName; textFormat: Text.PlainText
-                font.family: status.uiFontFamily; font.bold: true
-                font.pixelSize: (status.accountLoggedIn ? 15 : 14) * player.unit
-                color: Theme.text
+            Row {
+                spacing: 8 * player.unit
+                Text {
+                    objectName: "homeAccountName"
+                    width: Math.min(implicitWidth, parent.parent.width - (status.accountLoggedIn ? 19 * player.unit : 0))
+                    elide: Text.ElideRight
+                    text: player.playerName; textFormat: Text.PlainText
+                    font.family: status.uiFontFamily; font.bold: true
+                    font.pixelSize: (status.accountLoggedIn ? 16 : 15) * player.unit
+                    color: Theme.text
+                }
+                Text {
+                    visible: status.accountLoggedIn
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "⌄"; color: "#9cbadc"
+                    font.pixelSize: 14 * player.unit
+                }
             }
             Row {
                 id: profileMetrics
                 visible: status.accountLoggedIn
                 width: parent.width
-                spacing: 4 * player.unit
+                spacing: (width < 180 * player.unit ? 3 : 8) * player.unit
                 Repeater {
                     model: ["D.P " + (rating.available ? Math.round(rating.points) : "—"),
                             "排名 " + (rating.rank > 0 ? rating.rank : "—"),
@@ -366,8 +389,8 @@ Item {
                         required property int index
                         objectName: index === 0 ? "homePoints" : "homeAccountMetric-" + (index - 1)
                         width: (profileMetrics.width - 2 * profileMetrics.spacing) * (index === 2 ? 0.36 : 0.32)
-                        text: modelData; color: Theme.own
-                        font.family: status.uiFontFamily; font.pixelSize: 11 * player.unit
+                        text: modelData; color: index === 0 ? "#8ee3ff" : "#b5cee6"
+                        font.family: status.uiFontFamily; font.pixelSize: 12 * player.unit
                         fontSizeMode: Text.HorizontalFit; minimumPixelSize: 7
                     }
                 }

@@ -23,6 +23,13 @@ private slots:
                 const int rank=(n-1)*10+i+1;
                 const auto link=QStringLiteral("https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127");
                 QJsonObject deck{{"name","Blue"},{"links",QJsonArray{"bad",link}}};
+                if(rank==1) {
+                    deck["name"]=QStringLiteral("鹰身女郎");
+                    deck["categories"]=QJsonArray{
+                        QJsonObject{{"label",QStringLiteral("鹰身")},{"image","/mc/api/art/101307008"}},
+                        QJsonObject{{"label",QStringLiteral("亚马逊")},{"image","/mc/api/art/101307007"}}};
+                }
+                if(rank==2)deck["name"]=QStringLiteral("亚马逊");
                 players.append(QJsonObject{{"rank",rank},{"score",1700-rank},{"player",QString("Player%1").arg(rank)},
                                            {"deck",rank==4?QJsonObject{}:deck}});
             }
@@ -33,6 +40,9 @@ private slots:
         QCOMPARE(players.size(),20);
         QVERIFY(!ladder.setRanking(page(1),page(1)));
         QCOMPARE(ladder.players(),players);
+        QCOMPARE(players.at(0).toMap()["art"].toList(),QVariantList({101307007u,101307008u,17101624u,76812113u,84539520u}));
+        QCOMPARE(players.at(1).toMap()["art"].toList(),QVariantList{QVariant(84539520u)});
+        QVERIFY(players.at(2).toMap()["art"].toList().isEmpty());
         QVERIFY(players.at(3).toMap()["link"].toString().isEmpty());
         auto link=players.at(10).toMap()["link"].toString();
         auto deck=DeckDocument::sharedList(link);
@@ -56,6 +66,55 @@ private slots:
         QTRY_COMPARE(ladder.games().size(),2);
         QVERIFY(!ladder.matches("b","Player1","q"));
         QVERIFY(ladder.matches("d","Player4","Player3"));
+    }
+    void visibleRoomRatings() {
+        Ladder ladder;
+        QJsonArray rooms;
+        for(int i=0;i<6;++i) {
+            rooms.append(QJsonObject{{"id",QString::number(i)},{"arena","athletic"},
+                {"options",QJsonObject{{"no_watch",false}}},
+                {"users",QJsonArray{QJsonObject{{"username",QString("A%1").arg(i)},{"position",0}},
+                                    QJsonObject{{"username",QString("B%1").arg(i)},{"position",1}}}}});
+        }
+        QVERIFY(ladder.updateRooms({{"event","init"},{"data",rooms}}));
+        QCOMPARE(ladder.missingRatings().size(),10);
+        QVERIFY(!ladder.missingRatings().contains("A5"));
+        const QJsonObject top{{"username","A5"},{"pt",1713.8},{"athletic_win",6},{"athletic_lose",3},{"athletic_draw",1}};
+        QVERIFY(ladder.setArenaRanking({top}));
+        QVERIFY(!ladder.setArenaRanking({top,top}));
+        auto side=[&](int room,int player) {
+            return ladder.games().at(room).toMap()["sides"].toList().at(player).toMap();
+        };
+        QCOMPARE(side(0,0)["name"].toString(),QString("A5"));
+        QCOMPARE(side(0,0)["rank"].toInt(),1);
+        QCOMPARE(side(0,0)["score"].toInt(),1714);
+        QCOMPARE(side(0,0)["wr"].toDouble(),60.);
+        QCOMPARE(ladder.missingRatings().size(),9);
+        QVERIFY(!ladder.missingRatings().contains("A4"));
+        QVERIFY(!ladder.missingRatings().contains("A5"));
+        QVERIFY(ladder.missingRatings().contains("B5"));
+        const QJsonObject profile{{"pt",1397},{"arena_rank",289},{"athletic_win",0},{"athletic_lose",5},{"athletic_draw",1}};
+        ladder.setArenaRating("A3",profile);
+        ladder.setArenaRating("B5",{{"pt",1000},{"arena_rank",0}});
+        ladder.setArenaRating("B0",{{"pt",1300},{"arena_rank",490},{"athletic_win",1}});
+        QTRY_COMPARE(side(4,0)["rank"].toInt(),289);
+        QCOMPARE(side(4,0)["score"].toInt(),1397);
+        QVERIFY(side(4,0).contains("wr"));
+        QCOMPARE(side(4,0)["wr"].toDouble(),0.);
+        QVERIFY(!side(0,1).contains("score"));
+        QVERIFY(!side(1,1).contains("wr"));
+        QCOMPARE(ladder.missingRatings().size(),6);
+
+        // 同一个房号换了对手，之前发出的查询不能给新玩家填分数。
+        auto replacement=rooms.at(0).toObject();
+        replacement["users"]=QJsonArray{QJsonObject{{"username","Other"},{"position",0}},
+                                        QJsonObject{{"username","A3"},{"position",1}}};
+        QVERIFY(ladder.updateRooms({{"event","update"},{"data",replacement}}));
+        ladder.setArenaRating("A0",profile);
+        QTRY_COMPARE(side(1,0)["name"].toString(),QString("Other"));
+        QVERIFY(!side(1,0).contains("rank"));
+        QCOMPARE(side(1,1)["rank"].toInt(),289);
+        QVERIFY(!ladder.missingRatings().contains("A3"));
     }
     void savedLoginSurvivesRestartAndLogoutClearsIt() {
 #ifndef Q_OS_WIN

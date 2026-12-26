@@ -745,7 +745,9 @@ Item {
             const original=ladder.feed, list=item("ladderWatchList")
             const players=Array.from({length:20},(_,i)=>({player:"对战玩家"+i,rank:i+1,score:1650-i,art:[89631139],
                 filename:"白龙 - 玩家"+i,deck:"白龙",link:"https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127"}))
-            const games=Array.from({length:4},(_,i)=>({id:"r"+i,priority:i,sides:[{name:"北极星"+i,score:1650-i},{name:"银河"+i}]}))
+            const games=Array.from({length:6},(_,i)=>({id:"r"+i,priority:i,sides:[
+                {name:"北极星"+i,score:1650-i,rank:125+i,wr:i===0?0:67.4},{name:"银河"+i}
+            ]}))
             const fixture={players:players,games:games,rankStatus:"",roomStatus:"",setActive:()=>{},retry:()=>{}}
             testDriver.useTemporaryReplayLibrary(true)
             try{
@@ -754,7 +756,14 @@ Item {
                 for(let size of [[1100,760],[1440,940],[2560,1440],[2560,1370]]){
                     ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
                     const left=item("rankingPanel"),right=item("watchPanel")
-                    verify(left.y+left.height<ladder.height-95)
+                    fuzzyCompare(left.y+left.height,ladder.height-14,0.01)
+                    compare(left.y,right.y);compare(left.height,right.height)
+                    const actions=item("practicePreparation"), logo=item("homeLogo"), profile=item("playerFrame-0")
+                    fuzzyCompare(logo.mapToItem(ladder,logo.width/2,0).x,ladder.width/2,1)
+                    verify(profile.mapToItem(ladder,0,profile.height).y<left.y)
+                    verify(logo.mapToItem(ladder,logo.width,0).x<item("homeEdit").mapToItem(ladder,0,0).x)
+                    verify(actions.x>left.x+left.width && actions.x+actions.width<right.x)
+                    fuzzyCompare(actions.y+actions.height,left.y+left.height,1)
                     verify(left.x+left.width+1000*item("duelStage").sceneScale<=right.x)
                     verify(item("rankingTrophy").visible)
                     verify(item("rankEntry9").visible)
@@ -763,12 +772,32 @@ Item {
                     verify(item("rankUnit9").visible)
                     verify(item("watchUnit2-0").visible)
                     verify(!item("watchUnit2-1").visible)
-                    verify(item("watchGame2").visible)
-                    verify(!findChild(ladder,"watchGame3"))
+                    verify(item("watchGame4").visible)
+                    verify(!findChild(ladder,"watchGame5"))
+                    compare(item("watchRank4-0").text,"#129")
+                    compare(item("watchRate0-0").text,"胜率 0.0%")
+                    compare(item("watchRate4-0").text,"胜率 67.4%")
+                    compare(item("watchRate4-1").text,"胜率 —")
+                    if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/ladder-"+size.join("x")+".png")
                 }
+                // 首页最后一场整行可点，访客先进入登录，仍能返回查看全部房间。
+                const login=item("mycardDialog")
+                let selected=""
+                const pick=game=>{selected=game.id}
+                ladder.watchRequested.connect(pick)
+                try {
+                    verify(!client.mycard.loggedIn)
+                    mouseClick(item("watchGame4"))
+                    compare(selected,"r4")
+                    tryCompare(login,"opened",true)
+                } finally {
+                    ladder.watchRequested.disconnect(pick)
+                    login.close()
+                }
+                tryCompare(login,"visible",false)
                 mouseClick(item("allGames"));tryCompare(list,"opened",true)
                 const search=findChild(list.contentItem,"watchSearch"), matches=findChild(list.contentItem,"watchMatches")
-                compare(matches.count,4);search.text="银河2";compare(matches.count,1)
+                compare(matches.count,6);search.text="银河2";compare(matches.count,1)
                 list.close();tryCompare(list,"visible",false)
                 mouseClick(item("rankPage1"));compare(ladder.page,1)
                 const home=client.deckEditor
@@ -1537,9 +1566,9 @@ Item {
             for(const size of profileSizes) {
                 ui.width=size[0];ui.height=size[1];wait(100)
                 const guest=playerGeometry()
-                // 首页账号卡与天梯侧栏等宽，登录前后分别按原有宽高比缩放。
+                // 登录前后共用顶栏的同一块位置，不能挤动投影和排行榜。
                 const rail=item("homeLadder").rail
-                fuzzyCompare(guest.width,rail,0.01);fuzzyCompare(guest.height,48*rail/184,0.01)
+                fuzzyCompare(guest.width,rail,0.01);fuzzyCompare(guest.height,48,0.01)
                 const hud=item("fieldStatusPanel")
                 hud.accountLoggedIn=true
                 hud.accountUsername="星海旅人"
@@ -1547,8 +1576,8 @@ Item {
                 const rating=item("playerRating-0")
                 rating.points=1540;rating.rank=328;rating.winRate=62
                 const loggedIn=playerGeometry()
-                fuzzyCompare(loggedIn.width,rail,0.01);fuzzyCompare(loggedIn.height,68*rail/232,0.01)
-                fuzzyCompare(loggedIn.avatar,48*rail/232,0.01)
+                fuzzyCompare(loggedIn.width,rail,0.01);fuzzyCompare(loggedIn.height,guest.height,0.01)
+                fuzzyCompare(loggedIn.avatar,42,0.01)
                 verify(item("homePoints").visible)
                 if(captureDirectory){wait(60);grabImage(ui.contentItem).save(captureDirectory+"/home-profile-"+size[0]+".png")}
                 hud.accountUsername=Qt.binding(()=>client.mycard.username)
@@ -1556,14 +1585,14 @@ Item {
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/home-"+size[0]+".png")
                 const stage=item("duelStage"),point=prep.mapToItem(stage,0,0)
                 const end=prep.mapToItem(stage,prep.width,prep.height)
-                fuzzyCompare(prep.scale,0.81,0.001)
-                fuzzyCompare(end.x-point.x,870,1)
-                fuzzyCompare(end.y-point.y,72,1)
+                fuzzyCompare(point.x,rail+item("homeLadder").inset+18,1)
+                fuzzyCompare(end.x,stage.width-point.x,1)
+                fuzzyCompare(end.y-point.y,82,1)
                 fuzzyCompare(ui.uiScale,Math.min(size[0]/1100,size[1]/760,Math.min(size[0]/1280,size[1]/940)*1.2),0.0001)
                 fuzzyCompare(hud.height,guest.height,0.01,"退出登录后恢复访客卡片高度")
                 verify(point.x>=0 && end.x<=stage.width)
                 verify(end.y<=stage.height && point.y>stage.height*0.65)
-                fuzzyCompare(stage.height-end.y,26,1)
+                fuzzyCompare(stage.height-end.y,14,1)
                 compare(box.y,500)
                 const buttons=[random,custom,connect,match]
                 for(let i=0;i<buttons.length;++i) {

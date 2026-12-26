@@ -1,4 +1,6 @@
 #pragma once
+#include <QCache>
+#include <QDeadlineTimer>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QTimer>
@@ -26,6 +28,9 @@ public:
     Q_INVOKABLE void setActive(bool active);
     Q_INVOKABLE void retry();
     bool setRanking(const QJsonObject& first,const QJsonObject& second);
+    bool setArenaRanking(const QJsonArray& list);
+    void setArenaRating(const QString& name,const QJsonObject& data);
+    QStringList missingRatings() const;
     bool updateRooms(const QJsonObject& event);
 signals:
     void playersChanged();
@@ -34,15 +39,20 @@ private:
     void refresh();
     void connectRooms();
     void publish();
+    void queueRatings();
+    void fetchRating();
+    struct Rating { QVariantMap fields; QDeadlineTimer expires; };
     bool active_=false,allowed_=false,loading_=false,initialized_=false;
     int retryDelay_=3000;
     RoomStream* stream_=nullptr;
-    QTimer refreshTimer_,reconnect_,publishTimer_,watchdog_;
+    QTimer refreshTimer_,reconnect_,publishTimer_,watchdog_,ratingTimer_;
     QElapsedTimer age_;
     QNetworkAccessManager network_;
     QMap<QString,QJsonObject> rooms_;
     QVariantList players_,games_;
     QHash<QString,QVariantMap> scores_,top100_;
+    QCache<QString,Rating> ratings_{128};
+    QHash<QString,QNetworkReply*> pendingRatings_;
     QString rankStatus_=QStringLiteral("正在加载排行…");
     QString roomStatus_=QStringLiteral("正在获取对局…");
 };
