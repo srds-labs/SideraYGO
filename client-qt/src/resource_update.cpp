@@ -23,6 +23,7 @@
 #include <QUrlQuery>
 #include <QUuid>
 #include <QXmlStreamReader>
+#include <algorithm>
 #include <stdexcept>
 #include <memory>
 #include <archive.h>
@@ -102,8 +103,8 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStri
                    std::function<void(qint64)> onBytes = {},const QUrl& alternate = {}) {
     QElapsedTimer requestTime;requestTime.start();
     // 目录很小，可快速切换官方节点。正式版清单约 2.5 MB，单独限制无数据时间和总时间。
-    const int metadataDeadlineMs=url.path()=="/apps.json"?8000:
-        url.path().contains("/checksums/ygopro/")?90000:25000;
+    const bool baseManifest=!output && body.isEmpty() && url.path().contains("/checksums/ygopro/");
+    const int metadataDeadlineMs=url.path()=="/apps.json"?8000:baseManifest?180000:25000;
     const auto offset=output?output->pos():0;
     bool resume=offset>0;
     for (int redirect=0; redirect<5; ++redirect) {
@@ -114,7 +115,7 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStri
         if(output)req.setRawHeader("Accept-Encoding","identity");
         if(resume)req.setRawHeader("Range","bytes="+QByteArray::number(offset)+"-");
         // 包请求自行记录无数据超时，避免将 Qt 的所有 OperationCanceledError 都归为超时。
-        if(!output)req.setTransferTimeout(qMin(20000,metadataDeadlineMs));
+        if(!output && !baseManifest)req.setTransferTimeout(qMin(20000,metadataDeadlineMs));
         if(!body.isEmpty())req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
         QElapsedTimer elapsed;elapsed.start();
         auto reply = body.isEmpty() ? network.get(req) : network.post(req,body);
@@ -162,7 +163,13 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStri
         };
         QObject::connect(reply,&QIODevice::readyRead,&loop,drain);
         QObject::connect(reply,&QNetworkReply::finished,&loop,&QEventLoop::quit);
-        QObject::connect(&cancel,&QTimer::timeout,&loop,[&]{if(QThread::currentThread()->isInterruptionRequested())reply->abort();});
+        QObject::connect(&cancel,&QTimer::timeout,&loop,[&]{
+            if(QThread::currentThread()->isInterruptionRequested()){reply->abort();return;}
+            // 大清单不支持断点。首字节仍限 20 秒，收到正文后允许短暂断流，
+            // 只按实际收到的数据重置等待时间，避免 Qt 中途取消后从零重来。
+            if(baseManifest && problem.isEmpty() && elapsed.elapsed()-lastByte >= (firstByte<0?20000:45000))
+                reject("manifest-idle",QStringLiteral("检查资源服务器超时。"));
+        });
         QObject::connect(&deadline,&QTimer::timeout,&loop,[&]{
             if(output)reject("idle-timeout",QStringLiteral("下载资源时网络超时。"));
             else reject("deadline",QStringLiteral("检查资源服务器超时。"));
@@ -685,7 +692,34 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
     if(previous==destination && changed.isEmpty())return;
     QList<ResourcePackage> packages;
     if(!changed.isEmpty()) {
-        if(!initial || changed.size()<manifest.size()) {
+        const auto fullList=[&] {
+            QList<ResourcePackage> list;
+            metadata(network,QUrl(api("metalinks",module,version)),8*1024*1024,label+QStringLiteral("下载信息"),{},&list);
+            return list;
+        };
+        const bool mixed=initial && changed.size()<manifest.size();
+        QList<ResourcePackage> full;
+        // MyCard 只命中部分文件时，增量包的名字与玩家已下载的整包不同。
+        // 整包全部在本地才优先使用；缺包、损坏或整包清单不可用仍可请求增量。
+        if(mixed && !QDir(home_+"/downloads").entryList({"*.tar.zst","*.part"},QDir::Files).isEmpty()) {
+            try {
+                full=fullList();
+                const auto available=[&](const ResourcePackage& p) {
+                    const auto cached=[&](const QString& name) {
+                        const auto path=home_+"/downloads/"+name;
+                        if(QFileInfo(path).size()!=p.size)return false;
+                        rejectLinks(path);
+                        return digest(path)==p.sha256;
+                    };
+                    return cached(p.name) || cached(QString::fromLatin1(p.sha256)+".part");
+                };
+                if(std::all_of(full.cbegin(),full.cend(),available))packages=full;
+            } catch(const std::exception&) {
+                // 缓存只是可选来源，不阻塞增量修复。
+                checkCancelled();
+            }
+        }
+        if(packages.isEmpty() && (!initial || mixed)) {
             try {
                 packages=readPackageLinks(fetch(network,QUrl(api("update",module,version)),8*1024*1024,nullptr,
                     QJsonDocument(changed).toJson(QJsonDocument::Compact)),&requestTrace);
@@ -695,7 +729,7 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
                 // 增量创建请求不重发，首装允许退回官方整包。
             }
         }
-        if(packages.isEmpty())metadata(network,QUrl(api("metalinks",module,version)),8*1024*1024,label+QStringLiteral("下载信息"),{},&packages);
+        if(packages.isEmpty())packages=full.isEmpty()?fullList():full;
     }
     // 主动修复时，完整且未改变的快照在上面直接返回，不额外复制整份资源。
     if(!previous.isEmpty())for(auto it=manifest.cbegin();it!=manifest.cend();++it) {

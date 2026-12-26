@@ -101,11 +101,13 @@ public:
     int status=206;
     QByteArray responseRange="bytes 3-5/6",payload="def";
     QList<QByteArray> requested;
+    QList<int> transferLimits;
     QString fastHost;
     bool interrupted=false;
 protected:
     QNetworkReply* createRequest(Operation,const QNetworkRequest& request,QIODevice*) override {
         requested.append(request.rawHeader("Range"));
+        transferLimits.append(request.transferTimeout());
         if(status==416 && requested.last().isEmpty())
             return new RangeReply(request,this,200,{},payload,1);
         const int delay=fastHost.isEmpty() || request.url().host()==fastHost?1:100;
@@ -268,6 +270,55 @@ private slots:
         QCOMPARE(fixed.readAll(),QByteArray("strings.conf1"));
         QCOMPARE(u.firstDelta,QByteArray("[\"strings.conf\"]"));
         QCOMPARE(u.downloads,1);
+    }
+    void mixedInstallUsesCompleteCacheBeforeDelta_data() {
+        QTest::addColumn<bool>("valid");
+        QTest::addColumn<bool>("partial");
+        QTest::newRow("complete")<<true<<false;
+        QTest::newRow("complete-part")<<true<<true;
+        QTest::newRow("wrong-digest")<<false<<false;
+    }
+    void mixedInstallUsesCompleteCacheBeforeDelta() {
+        QFETCH(bool,valid);QFETCH(bool,partial);
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        QVERIFY(QFile::remove(t.path()+"/ygopro/strings.conf"));
+        QVERIFY(QDir().mkpath(u.home()+"/downloads"));
+        const auto pack=sidera::parseResourcePackages(u.metalink).first();
+        const auto name=partial?QString::fromLatin1(pack.sha256)+".part":pack.name;
+        QFile cached(u.home()+"/downloads/"+name);QVERIFY(cached.open(QIODevice::WriteOnly));
+        auto bytes=u.archive;if(!valid)bytes[0]=char(bytes[0]^1);
+        QCOMPARE(cached.write(bytes),bytes.size());cached.close();
+        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.firstDelta,valid?QByteArray():QByteArray("[\"strings.conf\"]"));
+        QCOMPARE(u.downloads,valid?0:1);
+        QVERIFY(QFileInfo::exists(u.resultRoot+"/strings.conf"));
+    }
+    void verifiedArchiveOpenFailure_data() {
+        QTest::addColumn<bool>("temporary");
+        QTest::newRow("recovers")<<true;
+        QTest::newRow("reports-stage")<<false;
+    }
+    void verifiedArchiveOpenFailure() {
+        QFETCH(bool,temporary);
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        const auto path=u.home()+"/downloads/"+sidera::parseResourcePackages(u.metalink).first().name;
+        const auto held=path+".held";
+        bool moved=false;
+        // 在摘要通过后暂时移走文件，模拟解包组件无法再次打开它。
+        connect(&u,&sidera::ResourceUpdate::progress,this,[&](const QString& text,double) {
+            if(moved || !text.startsWith("正在解包正式版资源"))return;
+            moved=QFile::rename(path,held);
+            if(temporary && moved)QTimer::singleShot(200,this,[path,held]{QFile::rename(held,path);});
+        },Qt::DirectConnection);
+        execute(u);QVERIFY(moved);
+        if(!temporary) {
+            QVERIFY(!u.succeeded);QVERIFY(sidera::activeResourceRoot(u.home()).isEmpty());
+            QVERIFY(u.requestTrace.join(' ').contains("extract verified=1 reason=open attempt=4"));
+            QVERIFY(!u.requestTrace.join(' ').contains(t.path()));
+            QVERIFY(QFile::rename(held,path));execute(u);
+        }
+        QVERIFY2(u.succeeded,qPrintable(u.error));QCOMPARE(u.downloads,1);
     }
     void localDeltaUnavailableUsesFullList() {
         QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
@@ -499,6 +550,14 @@ private slots:
         QVERIFY(update.requestTrace.last().contains("sapi.moecube.com:444 HTTP=201"));
         QVERIFY(!update.requestTrace.join(' ').contains("private"));
         QVERIFY(!update.requestTrace.join(' ').contains("/release/"));
+    }
+    void onlyBaseManifestUsesProgressBasedTimeout() {
+        QTemporaryDir temp;RequestProbe update(temp.path());RangeNetwork network;network.status=200;
+        for(const auto path:{"checksums/ygopro/1.036.2-20","checksums/ygopro-super-pre/30.21","metalinks/ygopro/1.036.2-20"}){
+            const auto url=QUrl(QStringLiteral("https://sapi.moecube.com/release/update/")+path);
+            QCOMPARE(update.fetch(network,url,1024),network.payload);
+        }
+        QCOMPARE(network.transferLimits,QList<int>({0,20000,20000}));
     }
     void metadataHasTotalDeadlineEvenWithContinuousTraffic() {
         QTemporaryDir temp;RequestProbe update(temp.path());TrickleNetwork network;QElapsedTimer elapsed;elapsed.start();QString error;
