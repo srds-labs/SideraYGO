@@ -388,6 +388,8 @@ private:
     QTimer timeout_;
     QTimer presentationTimer_;
     bool waitingForLanding_=false;
+    bool livePlayer() const { return !practiceMode_ && !replayMode_ && !observer(); }
+    bool ownClockRunning() const { return timePlayer_>=0 && livePlayer() && timePlayer_==state_.perspectivePlayer; }
     void startPresentationTimer(int duration,bool moving);
     QTimer clockTimer_;
     bool canWarnInactivity() const;

@@ -303,7 +303,9 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 发动时单独公开另一张手牌，卡片移到场地中央，金色边缘亮起再收回，只有发动卡进入连锁。练习和联机中，我方展示已知手牌用 320 毫秒，其中中央停留 128 毫秒。对方展示、观战和原速录像保留 680 毫秒。用 `activationRevealUsesInstancesAndDeclarationWindow` 检查同名实例、录像倍速和普通确认，用 `test_zHandActivationAndReveal` 检查双方视角的时长、翻面和落点。练习可用「能朋克 鹿角仙符」发动并展示「能朋克 世阿弥」，检查洗手牌后能继续选卡。
 
-快速模式下跨区移卡为 167 毫秒。普通手牌确认区分已展示的我方手牌和需要向玩家展示的牌面。前者在手牌行按实例短暂亮起，无需再等待。后者保留展示时间，同批手牌同时展示。用 `handConfirmationDoesNotBlockOwnRevealedCard`、`test_handPulseDoesNotHideOrBlock`、`test_strikeFollowsCurveToTarget` 检查时序和攻击落点。
+联机对战只有一套节奏。动画时长和下一条消息的等待分开计算，例如单张飞牌显示 167 毫秒，下一条消息的固定等待为 66 毫秒。收到我方计时包后立即确认，取消当前演出等待并按原顺序处理场面和询问，分包到来的动作也不再排队等动画。询问需要的卡直接落到可选状态，骰子和卡片提示可在上方继续展示。手动确认公开卡仍须点选。观战、练习和录像各自沿用原有调度。用网络测试 `ownClockPreemptsQueuedAnimations` 核对分包、批量移动和自动答复，用界面测试 `TimedInput::test_answerDuringPresentation` 核对剩 5 秒时能直接响应和选择翻开的第二张卡。
+
+跨区移卡为 167 毫秒。普通手牌确认区分已展示的我方手牌和需要向玩家展示的牌面。前者在手牌行按实例短暂亮起，无需再等待。后者保留展示时间，同批手牌同时展示。用 `handConfirmationDoesNotBlockOwnRevealedCard`、`test_handPulseDoesNotHideOrBlock`、`test_strikeFollowsCurveToTarget` 检查时序和攻击落点。
 
 录像双方手牌使用与实战我方相同的正面展示和洗牌动效。收到 `MSG_SHUFFLE_HAND` 时只平移换位的已知卡图，未知卡仍显示卡背。手牌正面展示不改写 `publicHand` 或公开卡片列表。用 `replayHandsReorderFaceUpFromEitherView`、`liveOpponentHandStillShufflesConcealed` 和 `checkOwnHandShuffle` 检查洗牌。用 `test_zzzReplayHandsStayVisible` 核对抽牌、盖放、切换视角和悬停详情，对照 `replay-hands-0.png` 和 `replay-hands-1.png`。
 

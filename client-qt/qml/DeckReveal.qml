@@ -41,6 +41,11 @@ Item {
     readonly property bool choosing: matching && !controller.pileView.opened && !controller.chainExpanded
     visible: active && !controller.pileView.opened && !controller.chainExpanded && !controller.suspended
     enabled: choosing && !moving && controller.gallerySerial===request.serial
+    // 联机选卡/排序到达时直接落在可读的正面，不能在扣时中等待逐张翻完。
+    onChoosingChanged: {
+        if(choosing && opening.running && !controller.session.practiceMode && !controller.session.replayMode)
+            opening.complete()
+    }
     onRequestChanged: {
         if(!active || request.serial===undefined)return
         Qt.callLater(()=>{if(active && request.serial!==undefined && !matching)clear()})

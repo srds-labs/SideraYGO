@@ -1386,6 +1386,8 @@ ApplicationWindow {
         anchors.fill: parent; z: 50
         presentationCenter: workspace.fieldCenter
         lifeBusy: fieldStatus.lifeBusy
+        inputRequest: !window.session.replayMode && !window.session.observer && !window.session.practiceMode
+            && !window.session.request.localOnly ? window.session.request : null
         noticeHost: null
         centerOccupied: sky.settingsOpen || duelInteraction.promptOpen || duelInteraction.promptRequested || responseDialog.visible || sideWaiting.visible
             || duelResult.visible || surrenderDialog.visible || duelLogDialog.visible || homeCardSearch.visible || seriesDialog.visible
@@ -1885,9 +1887,10 @@ ApplicationWindow {
         objectName: "openingDuel"
         session: window.session
         effectResult: duelAnimations.gestureResult
-        opacity: window.closingPractice || (effectResult || effectPending) && duelAnimations.centerOccupied && !handlesRequest ? 0 : 1
+        readonly property bool raised: !!effectResult && !handlesRequest && duelAnimations.answering
+        opacity: window.closingPractice || (effectResult || effectPending) && duelAnimations.centerOccupied && !handlesRequest && !raised ? 0 : 1
         x: workspace.fieldCenter.x-width/2
-        y: workspace.fieldCenter.y-height/2
+        y: (raised ? duelAnimations.resultY : workspace.fieldCenter.y)-height/2
         z: 102
     }
     ResponseDialog {

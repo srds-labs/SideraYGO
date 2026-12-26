@@ -1011,7 +1011,9 @@ private slots:
         QTest::qWait(100);QCOMPARE(s.state().turn,0); // 等双方抽牌结束，再进入回合提示。
         QTRY_COMPARE(s.state().turn,1);
         peer->write(wire::packet(1,draw(0,89631139))+wire::packet(1,draw(1,0)));
-        QTRY_COMPARE(times.size(),12);QVERIFY(times[11]-times[10]>=140);
+        QTRY_COMPARE(times.size(),12);
+        // 单张仍飞完整 167 ms，下一条消息只等 4 帧。
+        QVERIFY(times[11]-times[10]>=65 && times[11]-times[10]<110);
         QCOMPARE(durations[10],167);QCOMPARE(durations[11],167);
     }
     void fieldCuesAndTargetsScaleWithReplay() {
@@ -1070,7 +1072,9 @@ private slots:
         peer->write(wire::packet(1,hint)+wire::packet(1,hint));
         QTRY_COMPARE(animations.size(),1);QCOMPARE(animations[0][0].toMap()["duration"].toInt(),500);
         QTest::qWait(60);QCOMPARE(animations.size(),1);
-        QTRY_COMPARE(animations.size(),2);QVERIFY(times[1]-times[0]>=490);
+        QTRY_COMPARE(animations.size(),2);
+        QCOMPARE(animations[1][0].toMap()["duration"].toInt(),500);
+        QVERIFY(times[1]-times[0]>=175 && times[1]-times[0]<260);
     }
     void saveNamedReplaysToLibrary() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
@@ -3507,6 +3511,46 @@ private slots:
         QTRY_COMPARE(s.state().phase,4);
         QVERIFY(s.active());
     }
+    void ownClockPreemptsQueuedAnimations() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester","",false));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(0)+wire::packet(1,start()));QTRY_VERIFY(s.state().started);
+        s.setPresentationEnabled(true);s.setChainMode(2);
+        QSignalSpy sent(&s,&DuelSession::packetSent),events(&s,&DuelSession::animationRequested);
+        const auto timed=wire::packet(0x18,QByteArray::fromHex("00000500"));
+        const auto quick=wire::packet(1,QByteArray::fromHex("10000000")+QByteArray(8,'\0'));
+        // 先播阶段，再分包收到计时。已在排队的抽牌及下一阶段仍要按序更新。
+        peer->write(wire::packet(1,QByteArray::fromHex("290200")));
+        QTRY_COMPARE(events.size(),1);
+        s.setAnimationBusy(true);
+        peer->write(wire::packet(1,draw(0,89631139))+wire::packet(1,QByteArray::fromHex("290400"))+timed+quick);
+        QTRY_COMPARE_WITH_TIMEOUT(s.request()["message"].toInt(),16,120);
+        QCOMPARE(s.info()["ownTime"].toInt(),5);
+        QCOMPARE(s.info()["timePlayer"].toInt(),0);
+        QCOMPARE(s.state().phase,4);QCOMPARE(s.state().handSize(0),1);
+        QCOMPARE(events.size(),3);QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.first()[0].toInt(),0x15);
+        const int serial=s.request()["serial"].toInt();
+        QVERIFY(s.answer(serial,{0}));QVERIFY(!s.answer(serial,{0}));
+        QCOMPARE(sent.size(),2);QCOMPARE(sent.last()[0].toInt(),1);
+        QCOMPARE(s.info()["timePlayer"].toInt(),-1);
+        // 已经确认计时时，后到的一批移动不能再挂起队列，也不能吞掉下一次自动答复。
+        peer->write(timed);QTRY_COMPARE(sent.size(),3);
+        QByteArray batch;
+        for(int i=0;i<3;++i)batch+=wire::packet(1,move(0,1,38-i,0,16,i,1,89631139));
+        peer->write(batch+wire::packet(1,QByteArray::fromHex("1300a3a9570501")));
+        QTRY_COMPARE_WITH_TIMEOUT(sent.size(),4,120);
+        QCOMPARE(sent.last()[0].toInt(),1);QCOMPARE(sent.last()[1].toByteArray(),wire::integer(1));
+        QCOMPARE(s.state().zoneSize(0,16),3);
+        QCOMPARE(s.info()["timePlayer"].toInt(),-1);
+        s.setAnimationBusy(false);
+        peer->write(wire::packet(0x18,QByteArray::fromHex("01000500"))
+            +wire::packet(1,QByteArray::fromHex("290800"))+wire::packet(1,QByteArray::fromHex("290001")));
+        QTRY_COMPARE(s.state().phase,8);
+        QCOMPARE(sent.size(),4);
+        QTRY_COMPARE(s.state().phase,256);
+    }
     void phasePrecedesQuickResponse() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester","",false));
@@ -3540,8 +3584,9 @@ private slots:
         QCOMPARE(times.size(),2);
         QCOMPARE(first["duration"].toInt(),480);
         QCOMPARE(second["duration"].toInt(),480);
-        QVERIFY(times[1]-times[0]>=470);
-        QVERIFY(promptTime-times[1]>=470);
+        // 无计时包时仍留一段可读的入场时间，动画尾段不延迟操作。
+        QVERIFY(times[1]-times[0]>=175 && times[1]-times[0]<260);
+        QVERIFY(promptTime-times[1]>=175 && promptTime-times[1]<260);
         QVERIFY(s.answer(s.request()["serial"].toInt(),{0}));
         events.clear();
         peer->write(wire::packet(1,QByteArray::fromHex("290800"))

@@ -63,6 +63,22 @@ Item {
     signal practiceCollected()
     signal sideCollected()
     property bool centerOccupied: false
+    property var inputRequest: null
+    readonly property bool answering: inputRequest?.serial !== undefined
+    onInputRequestChanged: if(inputRequest?.serial !== undefined) prepareInput(inputRequest.options || [])
+    // 询问到来时，把结果留在问题上方，牌桌中央交给输入。读完前不再跳回中央。
+    readonly property real resultY: height*0.095
+    function prepareInput(options) {
+        dismissPhase()
+        if (!flights.length) return
+        const ids=new Set(options.map(o=>o.instance).filter(id=>id>0))
+        for (const f of flights.slice()) {
+            if (f.motion==="showCard" || f.motion==="dice") f.raised=true
+            // 只把本次可选的实例交还给牌桌。目标提示、原地光效和其他飞牌继续。
+            if (ids.has(f.instance) && ["move","position","shuffleHand","shuffleSet","appear","peek","reveal"].includes(f.motion))
+                finish(f)
+        }
+    }
     property real phaseUnit: 1
     readonly property bool phaseVisible: banner.phase && banner.visible
     function dismissPhase() { if (banner.phase) banner.clear() }
@@ -392,6 +408,9 @@ Item {
         if(banner.phase && ["showCard","rps","dice","reveal","attack"].includes(event.kind))banner.clear()
         if(event.kind === "showCard") {
             if(!event.card || !event.card.code) return
+            // 连续发动时只让最新一张居中，前一张保留在上方读完。
+            if(!client.session.observer && !client.session.replayMode && !client.session.practiceMode)
+                for(const old of flights)if(old.motion==="showCard")old.raised=true
             const show=showCardComponent.createObject(animationSurface,{card:displayCard(event.card),style:event.style || "activate",
                 handActivation:!!event.handActivation,opponentHand:event.from?.player===1,
                 number:event.number || 0,duration:event.duration || 500})
@@ -953,6 +972,8 @@ Item {
         Item {
             id: show
             objectName: "effectCardDisplay"
+            readonly property string motion: "showCard"
+            property bool raised: false
             property bool handActivation:false
             property bool opponentHand:false
             readonly property bool releasingHand:handActivation && progress>=0.78
@@ -975,7 +996,8 @@ Item {
             readonly property alias presentation:presentation
             width: height*177/254; height: handActivation ? animationSurface.handDisplayHeight : animationSurface.showCardHeight
             x: animationSurface.presentationCenter.x-width/2
-            y: animationSurface.presentationCenter.y-height/2
+            y: (raised ? animationSurface.resultY : animationSurface.presentationCenter.y)-height/2
+            scale: raised ? 0.48 : 1
             Item {
                 id:presentation
                 width:parent.width;height:parent.height
@@ -1047,9 +1069,11 @@ Item {
     Component {
         id: diceComponent
         DiceRoll {
+            property bool raised: false
             x: animationSurface.presentationCenter.x-width/2
-            y: animationSurface.presentationCenter.y-height/2
-            visible: !animationSurface.centerOccupied
+            y: (raised ? animationSurface.resultY : animationSurface.presentationCenter.y)-height/2
+            scale: raised ? 0.76 : 1
+            visible: !animationSurface.centerOccupied || (raised && animationSurface.answering)
             z: 10
             onFinished: animationSurface.finish(this)
         }
@@ -1240,11 +1264,13 @@ Item {
         objectName: "duelBanner"
         parent: animationSurface.noticeHost || animationSurface
         docked: !!animationSurface.noticeHost
-        center: animationSurface.noticeHost ? Qt.point(parent.width/2,parent.height/2) : animationSurface.presentationCenter
+        readonly property bool raised: animationSurface.answering && !phase && !result && !opening
+        center: animationSurface.noticeHost ? Qt.point(parent.width/2,parent.height/2)
+            : raised ? Qt.point(animationSurface.presentationCenter.x,animationSurface.resultY) : animationSurface.presentationCenter
         maximumWidth: animationSurface.noticeHost ? parent.parent.width-48 : animationSurface.width-24
         maximumHeight: animationSurface.noticeHost ? parent.height-12 : animationSurface.height
         visible: opacity>0 && !occupied
-        occupied: animationSurface.centerOccupied
+        occupied: animationSurface.centerOccupied && !raised
         phaseUnit: animationSurface.phaseUnit
     }
 }
