@@ -5,6 +5,7 @@ import QtQuick.Effects
 
 Dialog {
     id: dialog
+    closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     // 中心点使用弹窗父项坐标。大窗口放不下时只沿越界的轴平移。
     property point presentationCenter: parent ? Qt.point(parent.width / 2, parent.height / 2) : Qt.point(0, 0)
     x: presentationCenter.x - width / 2
@@ -68,22 +69,6 @@ Dialog {
             x: 18; y: dialog.confirmation ? 17 : 12; width: parent.width - 36
             text: dialog.title; color: Theme.text; font.pixelSize: Theme.titleFont; font.weight: Font.DemiBold
             wrapMode: Text.Wrap
-        }
-    }
-    property bool rightClickEnabled: false
-    property var rightClickTarget: null
-    signal rightClicked()
-    // 覆盖完整弹框，包括标题和内边距；只接收右键，左键仍交给原控件。
-    MouseArea {
-        parent: dialog.contentItem ? dialog.contentItem.parent : null
-        anchors.fill: parent; z: 10000
-        enabled: dialog.visible && dialog.rightClickEnabled
-        acceptedButtons: Qt.RightButton
-        property var pressedTarget
-        onPressed: pressedTarget = dialog.rightClickTarget ? dialog.rightClickTarget() : null
-        onClicked: {
-            if (!dialog.rightClickTarget || (pressedTarget !== null && pressedTarget === dialog.rightClickTarget()))
-                dialog.rightClicked()
         }
     }
     enter: Transition {

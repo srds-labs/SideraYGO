@@ -28,13 +28,12 @@ Popup {
     focus: true
     modal: true
     dim: false
-    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
     onOpened: { presetsGrid.forceLayout(); query.forceActiveFocus() }
     onClosed: {query.clear(); problem=""}
     background: AstralGlass { floating: true; tintOpacity: 0.97; border.color: Theme.glassGlint }
     contentItem: ColumnLayout {
         spacing: 10
-        TapHandler { acceptedButtons: Qt.RightButton; onTapped: picker.close() }
         RowLayout {
             Label { text: "添加卡片"; color: Theme.text; font.pixelSize: 19; font.bold: true; Layout.fillWidth: true }
             IconAction { text:"关闭"; symbol:"close"; iconSize:17; onClicked: picker.close() }

@@ -13,8 +13,6 @@ AnimatedDialog {
     inlineHeading: true
     width: Math.min(mentions.length ? 840 : 510, parent.width - 32)
     height: Math.min(630, parent.height - 32, mentions.length ? 580 : Math.max(380, 86 + (preview.item?.detailHeight || 0)))
-    rightClickEnabled: true
-    onRightClicked: back()
 
     // 查卡和对局共用一扇预览窗，不改变原卡和场上效果状态。
     property Item origin: null

@@ -36,7 +36,7 @@ AnimatedDialog {
     onPendingChanged: { if (pending) open(); else close() }
     onAccepted: session.confirmResult()
     modal: !session.practiceMode
-    closePolicy: modal ? Popup.NoAutoClose : Popup.CloseOnPressOutside
+    closePolicy: modal || parent?.Window.window?.windowDisplay?.dismissOnPress === false ? Popup.NoAutoClose : Popup.CloseOnPressOutside
     focus: true
     header: null
     width: Math.min(finalMatch ? 516 : 432, parent.width - 32)

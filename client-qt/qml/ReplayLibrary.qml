@@ -60,8 +60,6 @@ AnimatedDialog {
     }
     inlineHeading: true
     modal: true
-    rightClickEnabled: true
-    onRightClicked: close()
     signal saveRequested()
     signal deckRequested()
     property var deckDocument: null
@@ -184,8 +182,6 @@ AnimatedDialog {
         width: Math.min(492, parent.width - 32)
         modal: true
         focus: true
-        rightClickEnabled: true
-        onRightClicked: close()
         property string detail: ""
         property string reason: ""
         property bool expanded: false
@@ -300,8 +296,6 @@ AnimatedDialog {
         width: 448
         modal: true
         focus: true
-        rightClickEnabled: true
-        onRightClicked: close()
         property var targetRecord: ({})
         title: "重命名录像"
 

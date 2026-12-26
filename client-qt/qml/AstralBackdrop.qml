@@ -69,8 +69,6 @@ Item {
         width: 548
         modal: true
         focus: true
-        rightClickEnabled: true
-        onRightClicked: close()
         contentItem: ColumnLayout {
             spacing: 18
             ReleaseNotes {
@@ -291,8 +289,6 @@ Item {
         objectName:"appearanceDialog"
         title: sky.home ? "设置" : "对局设置"
         focus: true
-        rightClickEnabled: true
-        onRightClicked: close()
         parent:Overlay.overlay;modal:true;width:660
         IconAction {
             parent: settings.header; anchors.right: parent.right; anchors.rightMargin: 8; y: 6

@@ -10,6 +10,8 @@ ApplicationWindow {
     width: 1440
     height: 940
     readonly property var windowDisplay: client.createWindowDisplay(window)
+    // Qt 的 CloseOnPressOutside 也会响应右键。只有左键按下时才允许点外部收起。
+    readonly property int popupPolicy: Popup.CloseOnEscape | (windowDisplay.dismissOnPress ? Popup.CloseOnPressOutside : 0)
     minimumWidth: windowDisplay.minimum.width
     minimumHeight: windowDisplay.minimum.height
     visible: true
@@ -408,11 +410,6 @@ ApplicationWindow {
         readonly property bool expanded: notes.length > 0
         confirmation: !expanded
         closePolicy: Popup.NoAutoClose
-        rightClickEnabled: !busy
-        onRightClicked: {
-            if (manual) manual = false
-            else window.clientUpdater.dismiss()
-        }
         title: pausing ? "正在暂停下载…" : paused ? "下载已暂停" : failed ? "更新未完成" : busy ? "正在更新 Sidera YGO" : expanded
             ? "发现新版本  ·  Build " + window.clientUpdater.build : "发现新版本"
         width: expanded ? 548 : 442
@@ -1519,7 +1516,7 @@ ApplicationWindow {
     AnimatedDialog {
         id:soundSettings;objectName:"soundSettings"
         presentationCenter:workspace.dialogCenter;title:"音效方案"
-        width:466;height:270;modal:true;rightClickEnabled:true;onRightClicked:close()
+        width:466;height:270;modal:true
         ColumnLayout {
             anchors.fill:parent;spacing:10
             RowLayout {
@@ -1561,7 +1558,7 @@ ApplicationWindow {
         id: duelLogDialog; objectName: "duelLogDialog"
         presentationCenter: workspace.dialogCenter; title: "对局记录"
         width: Math.min(680, workspace.width - 64); height: Math.min(570, workspace.height - 80)
-        modal: true; rightClickEnabled: true; onRightClicked: close()
+        modal: true
         ColumnLayout {
             anchors.fill: parent; spacing: 8
             RowLayout {
@@ -1747,7 +1744,6 @@ ApplicationWindow {
         id: exitDialog; objectName: "exitDialog"; presentationCenter: workspace.dialogCenter; z: 3000
         confirmation: !window.exitDeck.hasUnsavedDraft && !window.session.unsavedReplayCount && !window.videoExport?.busy
         title: "退出游戏？"; width: 376; modal: true; closePolicy: Popup.NoAutoClose
-        rightClickEnabled: true; onRightClicked: close()
         ColumnLayout {
             width: parent.width; spacing: 16
             Label { horizontalAlignment: exitDialog.confirmation ? Text.AlignHCenter : Text.AlignLeft; text: "对局仍在进行，退出会断开连接。"; visible: window.unfinishedDuel; color: Theme.secondary; font.pixelSize: 15; Layout.fillWidth: true; wrapMode: Text.Wrap }
@@ -1791,7 +1787,7 @@ ApplicationWindow {
     AnimatedDialog {
         confirmation: true
         id: surrenderDialog; objectName: "surrenderDialog"; presentationCenter: workspace.dialogCenter; width: 320; title: "确认投降？"
-        modal: true; focus: true; closePolicy: Popup.CloseOnEscape; rightClickEnabled: true; onRightClicked: close()
+        modal: true; focus: true; closePolicy: Popup.CloseOnEscape
         ColumnLayout {
             width: parent.width; spacing: 16
             Label { Layout.alignment: Qt.AlignHCenter; text: "投降将结束本局对战。"; color: Theme.secondary; font.pixelSize: 15 }
@@ -1887,8 +1883,8 @@ ApplicationWindow {
         onPressed: pressedTarget = clickTarget()
         onClicked: mouse => {
             if (pressedTarget === null || pressedTarget !== clickTarget()) return
-            if(practiceDeckPicker.visible)practiceDeckPicker.close()
-            else if(!duelInteraction.promptOpen && responseDialog.visible && responseDialog.rightClickEnabled)responseDialog.rightClicked()
+            if(practiceDeckPicker.visible)return
+            if(!duelInteraction.promptOpen && responseDialog.visible && responseDialog.rightClickEnabled)responseDialog.rightClicked()
             else if(replayControls.visible && replayControls.atClipBoundary(rightClickArea,mouse.x,mouse.y))
                 replayControls.resetRange()
             else duelInteraction.cancelOrFinish()

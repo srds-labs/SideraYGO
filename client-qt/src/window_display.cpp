@@ -1,11 +1,14 @@
 #include "window_display.h"
+#include <QCoreApplication>
 #include <QKeyEvent>
+#include <QMouseEvent>
 #include <QSettings>
 #include <QTimer>
 
 namespace sidera {
 WindowDisplay::WindowDisplay(QWindow* window) : QObject(window), window_(window) {
-    window->installEventFilter(this);
+    // 先于 Qt Quick Overlay 的窗口过滤器更新外部点击策略，不吞掉对局或组卡的按键。
+    QCoreApplication::instance()->installEventFilter(this);
     connect(window, &QWindow::screenChanged, this, &WindowDisplay::watch);
     watch(window->screen());
 }
@@ -110,7 +113,17 @@ void WindowDisplay::restore() {
     }
 }
 
-bool WindowDisplay::eventFilter(QObject*, QEvent* event) {
+bool WindowDisplay::eventFilter(QObject* receiver, QEvent* event) {
+    if (receiver != window_) return false;
+    if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick
+            || event->type() == QEvent::TouchBegin) {
+        const bool dismiss = event->type() == QEvent::TouchBegin
+            || static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton;
+        if (dismissOnPress_ != dismiss) {
+            dismissOnPress_ = dismiss;
+            emit dismissOnPressChanged();
+        }
+    }
     if (event->type() == QEvent::DevicePixelRatioChange) refresh();
     if (event->type() != QEvent::KeyPress) return false;
     const auto* key = static_cast<QKeyEvent*>(event);

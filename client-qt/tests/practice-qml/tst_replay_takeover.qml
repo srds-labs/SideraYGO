@@ -26,6 +26,8 @@ Item {
             mouseClick(top)
             verify(tray.mainDeck)
             mouseClick(top,4,4,Qt.RightButton)
+            verify(tray.opened)
+            mouseClick(item("duelStage"),36,50)
             tryCompare(tray,"opened",false)
             compare(client.session.request.serial,serial)
         }

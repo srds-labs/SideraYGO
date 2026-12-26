@@ -10,8 +10,10 @@ class WindowDisplay final : public QObject {
     Q_PROPERTY(QSize usable READ usable NOTIFY metricsChanged)
     Q_PROPERTY(QSize minimum READ minimum NOTIFY metricsChanged)
     Q_PROPERTY(qreal ratio READ ratio NOTIFY metricsChanged)
+    Q_PROPERTY(bool dismissOnPress READ dismissOnPress NOTIFY dismissOnPressChanged)
 public:
     explicit WindowDisplay(QWindow* window);
+    bool dismissOnPress() const { return dismissOnPress_; }
     QSize usable() const;
     QSize minimum() const;
     qreal ratio() const { return window_->devicePixelRatio(); }
@@ -20,6 +22,7 @@ public:
     void restore();
 signals:
     void metricsChanged();
+    void dismissOnPressChanged();
 private:
     void watch(QScreen* screen);
     void refresh();
@@ -29,6 +32,7 @@ private:
     QPointer<QScreen> screen_;
     QMargins borders_;
     QRect normal_;
+    bool dismissOnPress_ = true;
     bool maximize_ = true;
     bool persist_ = false;
 };

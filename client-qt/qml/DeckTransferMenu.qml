@@ -84,6 +84,7 @@ IconAction {
 
     Popup {
         id: menu
+        closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
         objectName: "deckTransferMenu"
         property bool entering: false
         property string problem: ""
@@ -119,11 +120,6 @@ IconAction {
         contentItem: FocusScope {
             focus: true
             Keys.onEscapePressed: menu.back()
-            MouseArea {
-                anchors.fill: parent; z: 1
-                acceptedButtons: Qt.RightButton
-                onClicked: menu.back()
-            }
             Column {
                 id: entries
                 visible: !menu.entering

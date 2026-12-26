@@ -16,6 +16,15 @@ Item {
         }
     }
     property var interaction: null
+    // 使用实际透视后的牌区命中范围，浏览时允许直接切换牌堆，但不能触发牌上的操作。
+    function browseTarget(item, x, y) {
+        for (let i = 0; i < pileZones.count; ++i) {
+            const slot = pileZones.itemAt(i)
+            if (slot?.visible && slot.browsable && slot.contains(slot.mapFromItem(item, x, y)))
+                return slot.modelData
+        }
+        return null
+    }
     property int phase: 0
     readonly property alias countdown: countdown
     property int turnPlayer: 0

@@ -20,8 +20,6 @@ AnimatedDialog {
     height: Math.min(browsing ? browseHeight : searchable && !matches.length ? 140 : 580, parent.height - 32)
     // 展开结果时固定输入框，清空后回到原处。
     y: presentationCenter.y - Math.min(parent.height - 32, searchable ? Math.max(580,browseHeight) : 580) / 2
-    rightClickEnabled: true
-    onRightClicked: close()
     property bool searchable: false
     signal seriesRequested(string name, int code)
     property var matches: []

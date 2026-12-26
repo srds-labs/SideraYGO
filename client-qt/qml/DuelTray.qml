@@ -581,7 +581,7 @@ Control {
             id: actions
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             anchors.rightMargin: tray.controller.chainInset ? tray.spare : tray.spare/2
-            width: tray.browsing && tray.extraGrid && !tray.pending ? 76 : 116
+            width: tray.reveal && tray.request.autoDismiss ? 12 : tray.browsing && tray.extraGrid && !tray.pending ? 76 : 116
             spacing: 7
             // 提前确认出现或收起时，取消和清空仍留在原位。
             topPadding: tray.selecting && !tray.iterative && tray.request.min < tray.limit && !primaryAction.visible
@@ -593,7 +593,7 @@ Control {
                 font.pixelSize: 18; font.weight: Font.DemiBold
                 primary: !tray.browsing && !tray.sortRequest
                 readonly property bool finish: tray.iterative && tray.request.finishable === true
-                visible: tray.browsing || tray.reveal || tray.sortRequest || finish
+                visible: tray.browsing || (tray.reveal && !tray.request.autoDismiss) || tray.sortRequest || finish
                     || (tray.selecting && tray.controller.canFinishEarly)
                 enabled: tray.browsing || tray.reveal || finish || (tray.sortRequest ? !!tray.chosenCount : tray.controller.canConfirm)
                 text: tray.pending ? "返回选卡" : tray.browsing ? "收起" : tray.reveal ? "确定"

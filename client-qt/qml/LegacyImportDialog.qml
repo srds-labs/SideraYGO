@@ -21,8 +21,6 @@ AnimatedDialog {
     modal: true
     focus: true
     closePolicy: transfer.copying ? Popup.NoAutoClose : Popup.CloseOnEscape
-    rightClickEnabled: !transfer.copying
-    onRightClicked: close()
     onAboutToHide: transfer.dismiss()
     onSuggestChanged: if (suggest) Qt.callLater(showSuggestion)
     function showSuggestion() {

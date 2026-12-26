@@ -154,7 +154,7 @@ Rectangle {
             symbol: room.session.observer ? "swap" : "view"; caption: true
             objectName: "roomRole"
             text: !room.session.observer ? "转为观战" : room.full ? "座位已满" : "成为决斗者"
-            primary: room.session.observer; implicitHeight: 44; font.pixelSize: 15
+            primary: room.session.observer && !room.session.host; implicitHeight: 44; font.pixelSize: 15
             Layout.preferredWidth: room.session.observer ? implicitWidth : Math.min(110, room.width * 0.28)
             Layout.alignment: Qt.AlignHCenter
             enabled: !room.session.readyPending && !(room.session.observer && room.full)
@@ -174,7 +174,7 @@ Rectangle {
         }
         RoomButton {
             objectName: "roomStart"; text: "开始对战"; primary: true
-            visible: room.session.host && !room.session.observer
+            visible: room.session.host
             enabled: visible && room.canStart && !room.session.readyPending
             onClicked: room.session.startDuel()
         }

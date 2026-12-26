@@ -100,7 +100,22 @@ AnimatedDialog {
     modal: false
     onAboutToShow: client.playUiSound(request.localOnly ? "info" : "question")
     closePolicy: Popup.NoAutoClose
-    rightClickEnabled: requestSerial >= 0 && requestSerial === incomingRequest.serial
+    property var rightClickTarget: null
+    signal rightClicked()
+    // 覆盖完整弹框，包括标题和内边距；只接收右键，左键仍交给原控件。
+    MouseArea {
+        parent: dialog.contentItem ? dialog.contentItem.parent : null
+        anchors.fill: parent; z: 10000
+        enabled: dialog.visible && dialog.rightClickEnabled
+        acceptedButtons: Qt.RightButton
+        property var pressedTarget
+        onPressed: pressedTarget = dialog.rightClickTarget ? dialog.rightClickTarget() : null
+        onClicked: {
+            if (!dialog.rightClickTarget || (pressedTarget !== null && pressedTarget === dialog.rightClickTarget()))
+                dialog.rightClicked()
+        }
+    }
+    property bool rightClickEnabled: requestSerial >= 0 && requestSerial === incomingRequest.serial
         && (effectQuestion || counterPicks.length>0 || selected.length>0 || request.cancelable === true)
     onRightClicked: {
         if(requestSerial !== request.serial)return

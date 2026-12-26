@@ -76,7 +76,7 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.AllButtons
-        onClicked: intro.finished()
+        onClicked: mouse => { if (mouse.button === Qt.LeftButton) intro.finished() }
         onWheel: event => event.accepted = true
     }
     Shortcut {

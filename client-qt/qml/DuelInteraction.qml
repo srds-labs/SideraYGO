@@ -436,18 +436,20 @@ Item {
     }
     function cancelOrFinish() {
         if(effectPicker.visible) {effectPicker.reject();return}
-        if(cardMenu.visible) {cardMenu.close();return}
-        if(chainExpanded) { chainExpanded=false; return }
-        if(pileTray.visible) { pileTray.close(); return }
+        // 右键只处理当前操作，不能关掉浏览层或回答被它挡住的问题。
+        if(cardMenu.visible || chainExpanded || pileTray.visible) return
         if(request.message === 12 || request.message === 13) { session.answer(request.serial, [1]); return }
         if(chainRequest) {
-            if(cardGallery.visible){cardGallery.close();return}
-            if(classic && declineOption && !chainAsking) { acceptedSerial=null; return }
+            if(cardGallery.visible && (pendingGallery || !declineOption))return
+            if(classic && declineOption && !chainAsking) {
+                acceptedSerial=null
+                cardGallery.close()
+                return
+            }
             declineChain()
             return
         }
         if(commandRequest) {
-            cardGallery.close()
             if(request.summonPending)cancelSelection()
             return
         }
@@ -560,6 +562,42 @@ Item {
         }
     }
     Component.onCompleted: Qt.callLater(syncRequest)
+    // 只拦牌桌。第一次点击收起列表，不能同时发动、选中场上的卡或跳阶段。
+    MouseArea {
+        id: outsideTray
+        objectName: "outsideTray"
+        parent: interaction.stage
+        anchors.fill: parent
+        z: 23
+        readonly property var tray: pileTray.visible ? pileTray
+            : cardGallery.visible && (interaction.pendingGallery || interaction.commandRequest || interaction.chainRequest)
+                ? cardGallery : null
+        visible: !!tray && !interaction.suspended && !interaction.chainExpanded
+        acceptedButtons: Qt.LeftButton
+        property var pressTray
+        property var pressSerial
+        property var pressZone
+        function zoneAt(x, y) {
+            return interaction.playField?.browseTarget?.(outsideTray, x, y) ?? null
+        }
+        onPressed: mouse => {
+            if (tray.contains(tray.mapFromItem(outsideTray, mouse.x, mouse.y))) {
+                mouse.accepted = false
+                return
+            }
+            pressTray = tray
+            pressSerial = interaction.request.serial
+            pressZone = zoneAt(mouse.x, mouse.y)
+        }
+        onClicked: mouse => {
+            if (!tray || tray !== pressTray || pressSerial !== interaction.request.serial
+                    || tray.contains(tray.mapFromItem(outsideTray, mouse.x, mouse.y))) return
+            const zone = zoneAt(mouse.x, mouse.y)
+            if (zone?.key !== pressZone?.key) return
+            if (zone) interaction.browseZone(zone.player, zone.location)
+            else tray.close()
+        }
+    }
     component BottomTray: DuelTray {
         parent: interaction.trayHost
         controller: interaction
@@ -815,14 +853,9 @@ Item {
         background: DuelPromptGlass { id: menuGlass; dense: true }
         x: Math.max(8, Math.min(interaction.width-width-8, interaction.menuOrigin.x-width/2))
         y: Math.max(8, Math.min(interaction.height-implicitHeight-8, interaction.menuOrigin.y-implicitHeight-10))
-        closePolicy: Popup.CloseOnPressOutside
+        closePolicy: interaction.Window.window?.windowDisplay?.dismissOnPress === false ? Popup.NoAutoClose : Popup.CloseOnPressOutside
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
         exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
-        MouseArea {
-            parent: cardMenu.contentItem.parent; anchors.fill: parent; z: 10000
-            acceptedButtons: Qt.RightButton
-            onClicked: cardMenu.close()
-        }
         contentItem: Column {
             spacing: 2
             Repeater {

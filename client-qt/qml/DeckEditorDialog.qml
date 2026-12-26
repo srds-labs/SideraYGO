@@ -167,6 +167,8 @@ FocusScope {
         }
     }
     component Choice: ComboBox {
+        popup.closePolicy: Window.window?.windowDisplay?.dismissOnPress === false ? Popup.CloseOnEscape
+            : Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         id: choice
         Layout.fillWidth: true
         Layout.minimumWidth: 0
@@ -316,6 +318,7 @@ FocusScope {
                 ToolTip.text: dialog.title + "\n" + (dialog.editor.fileTimes.created ? "创建 " + dialog.editor.fileTimes.created + "\n" : "")
                             + "修改 " + (dialog.editor.fileTimes.modified || "")
                 popup: Popup {
+                    closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
                     y: deckList.height + 6
                     width: Math.max(440, deckList.width)
                     height: 64 + 44 * Math.max(1, Math.min(9, deckList.count))
@@ -700,8 +703,6 @@ FocusScope {
         objectName: "deckLibraryDialog"
         width: 420; modal: true; focus: true
         title: deleting ? "删除卡组？" : renaming ? "重命名卡组" : dialog.unsavedRank ? "保存到本地" : "另存为新卡组"
-        rightClickEnabled: true
-        onRightClicked: close()
         property string operation
         readonly property bool deleting: operation === "delete"
         readonly property bool renaming: operation === "rename"

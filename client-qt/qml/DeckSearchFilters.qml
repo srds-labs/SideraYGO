@@ -455,6 +455,7 @@ ColumnLayout {
         }
     }
     Popup {
+        closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
         id: racePopup
         objectName: "deckRacePopup"
         y: raceRow.y + raceRow.height + 5

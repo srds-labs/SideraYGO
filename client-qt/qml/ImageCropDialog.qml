@@ -18,8 +18,6 @@ AnimatedDialog {
     parent: Overlay.overlay
     modal: true
     width: Math.max(388, frameHeight * aspectRatio + leftPadding + rightPadding)
-    rightClickEnabled: true
-    onRightClicked: reject()
     onClosed: path = ""
     signal changeFile()
     property string path

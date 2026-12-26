@@ -15,8 +15,6 @@ AnimatedDialog {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    rightClickEnabled: true
-    onRightClicked: close()
 
     readonly property color accent: Theme.accent(Window.window)
     property bool practice: false

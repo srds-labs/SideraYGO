@@ -939,8 +939,14 @@ void DuelSession::playMessageSound(const QByteArray& message) {
 QString DuelSession::name(quint32 code) const {return cardName?cardName(code):QString::number(code);}
 void DuelSession::publishNotice(const QString& title,const QVariantList& cards) {
     clearRequest();requestMessage_=cards.isEmpty()?2:31;responseOpcode_=1;
-    publishRequest(title,{option(QStringLiteral("确定"),{})});
-    request_["localOnly"]=true;request_["revealedCards"]=cards;emit requestChanged();
+    const bool autoDismiss=observer() && !practiceMode_ && !replayMode_ && !cards.isEmpty();
+    const int noticeSerial=serial_;
+    publishRequest(title,{option(QStringLiteral("确定"),{})},1,1,false,"single",
+        {{"localOnly",true},{"revealedCards",cards},{"autoDismiss",autoDismiss}});
+    // 只在实时观战中展示片刻。回看、离房或新一局会使旧序号失效，不能确认后来的请求。
+    if(autoDismiss)QTimer::singleShot(1500,this,[this,noticeSerial] {
+        if(serial_==noticeSerial && request_.value("autoDismiss").toBool())answer(noticeSerial,{0});
+    });
 }
 QString DuelSession::desc(quint32 code) const {
     const auto text=description?description(code):QString();

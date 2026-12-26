@@ -103,6 +103,8 @@ Item {
                     if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/remaining-"+w+".png")
                 }
                 mouseClick(tile,4,4,Qt.RightButton)
+                verify(tray.opened)
+                mouseClick(item("duelStage"),36,50)
                 tryCompare(tray,"opened",false)
                 compare(client.session.request.serial,serial)
             } finally {
@@ -555,6 +557,53 @@ Item {
                 picker.close();dialog.close()
                 ui.width=originalSize[0];ui.height=originalSize[1]
             }
+        }
+        function test_observerHostStartsWhenBothReady(){
+            client.enableHome()
+            const session=client.session,start=item("roomStart")
+            try {
+                testDriver.startSideLobby()
+                tryCompare(session,"inLobby",true)
+                testDriver.showRoomSeats()
+                tryCompare(session,"host",true)
+                mouseClick(item("roomRole"))
+                testDriver.roomPacket(0x21,"08")
+                tryVerify(()=>!session.players[0].name)
+                testDriver.roomPacket(0x13,"17")
+                tryVerify(()=>session.host && session.observer)
+                verify(start.visible && !start.enabled && !item("roomReady").visible)
+                testDriver.showRoomSeats()
+                testDriver.roomPacket(0x13,"17")
+                tryVerify(()=>session.host && session.observer && !!session.players[0].name)
+                testDriver.roomPacket(0x21,"09")
+                tryVerify(()=>start.visible && start.enabled)
+                packets.clear()
+                mouseClick(start)
+                compare(packets.signalArguments.map(args=>args[0]),[0x25])
+                testDriver.roomPacket(0x13,"07")
+                tryVerify(()=>!session.host && !start.visible)
+            } finally { session.leave() }
+        }
+        function test_observerPublicCardsAdvance(){
+            client.enableHome()
+            const session=client.session,ctl=item("duelInteraction")
+            try {
+                testDriver.startSideLobby()
+                tryCompare(session,"inLobby",true)
+                testDriver.roomPacket(0x13,"07")
+                tryCompare(session,"observer",true)
+                testDriver.sideTransition(true)
+                testDriver.sendFixtureMessage("041005401f0000401f000028000f0028000f00")
+                tryVerify(()=>session.inDuel && session.info.started && !item("homeTransition").entering)
+                packets.clear()
+                testDriver.sendFixtureMessage("1f000001af23de00000000")
+                testDriver.sendFixtureMessage("2800")
+                tryVerify(()=>ctl.gallery.visible && ctl.revealRequest)
+                verify(!findChild(ctl.gallery,"trayPrimary").visible)
+                compare(ctl.gallery.entries[0].code,14558127)
+                tryVerify(()=>!ctl.gallery.visible && session.info.turn===1,3000)
+                compare(packets.count,0)
+            } finally { session.leave() }
         }
         function test_spectatorTimeline(){
             client.enableHome()
@@ -1418,6 +1467,10 @@ Item {
                 compare(client.cardInfo(client.scene.opponentHand[2].code).name,"灵王的波动")
                 compare(client.scene.ownHand.map(c=>c.code),initial)
                 mouseClick(picker.contentItem,4,4,Qt.RightButton)
+                verify(picker.opened)
+                mouseClick(ui.contentItem,8,8,Qt.RightButton)
+                verify(picker.opened)
+                mouseClick(ui.contentItem,8,8)
                 tryCompare(picker,"visible",false)
                 const upper=item("card-"+client.scene.opponentHand[0].instance)
                 compare(upper.knownBackAmount,0)
@@ -1479,7 +1532,9 @@ Item {
             for(const size of profileSizes) {
                 ui.width=size[0];ui.height=size[1];wait(100)
                 const guest=playerGeometry()
-                compare(guest.width,184);compare(guest.height,48)
+                // 首页账号卡与天梯侧栏等宽，登录前后分别按原有宽高比缩放。
+                const rail=item("homeLadder").rail
+                fuzzyCompare(guest.width,rail,0.01);fuzzyCompare(guest.height,48*rail/184,0.01)
                 const hud=item("fieldStatusPanel")
                 hud.accountLoggedIn=true
                 hud.accountUsername="星海旅人"
@@ -1487,7 +1542,8 @@ Item {
                 const rating=item("playerRating-0")
                 rating.points=1540;rating.rank=328;rating.winRate=62
                 const loggedIn=playerGeometry()
-                compare(loggedIn.width,232);compare(loggedIn.height,68);compare(loggedIn.avatar,48)
+                fuzzyCompare(loggedIn.width,rail,0.01);fuzzyCompare(loggedIn.height,68*rail/232,0.01)
+                fuzzyCompare(loggedIn.avatar,48*rail/232,0.01)
                 verify(item("homePoints").visible)
                 if(captureDirectory){wait(60);grabImage(ui.contentItem).save(captureDirectory+"/home-profile-"+size[0]+".png")}
                 hud.accountUsername=Qt.binding(()=>client.mycard.username)
@@ -1499,7 +1555,7 @@ Item {
                 fuzzyCompare(end.x-point.x,870,1)
                 fuzzyCompare(end.y-point.y,72,1)
                 fuzzyCompare(ui.uiScale,Math.min(size[0]/1100,size[1]/760,Math.min(size[0]/1280,size[1]/940)*1.2),0.0001)
-                fuzzyCompare(hud.height,48,0.01,"首页账号卡保持独立尺寸")
+                fuzzyCompare(hud.height,guest.height,0.01,"退出登录后恢复访客卡片高度")
                 verify(point.x>=0 && end.x<=stage.width)
                 verify(end.y<=stage.height && point.y>stage.height*0.65)
                 fuzzyCompare(stage.height-end.y,26,1)
@@ -1682,6 +1738,8 @@ Item {
             const hoveredChoice=findChild(picker.contentItem,"practiceDeckChoice-0")
             mouseMove(hoveredChoice,hoveredChoice.width/2,hoveredChoice.height/2);wait(120)
             mouseClick(hoveredChoice,hoveredChoice.width/2,hoveredChoice.height/2,Qt.RightButton)
+            verify(picker.opened)
+            mouseClick(item("deckBoxPickerClose"))
             if(captureDirectory){wait(150);grabImage(ui.contentItem).save(captureDirectory+"/deck-closing.png")}
             tryCompare(picker,"visible",false);compare(String(client.deckEditor.file),originalFile)
             compare(JSON.stringify(client.deckEditor.data),originalData);verify(prep.visible)
@@ -1825,7 +1883,7 @@ Item {
                 tryCompare(ctl.menu,"opened",true)
                 compare(session.request.serial,question.serial)
                 verify(!cue.visible)
-                ctl.cancelOrFinish()
+                mouseClick(item("duelStage"),36,50)
                 tryCompare(ctl.menu,"visible",false)
                 verify(!cue.visible)
                 ctl.cancelOrFinish()
@@ -2340,7 +2398,7 @@ Item {
                 tryCompare(control.menu,"opened",true)
                 verify(!item("chainQuestion").visible && session.request.serial===serial)
                 const shortcut=control.menuOptions[0].index
-                control.cancelOrFinish()
+                mouseClick(item("duelStage"),36,50)
                 tryCompare(control.menu,"visible",false)
                 verify(!item("chainQuestion").visible)
                 control.cancelOrFinish()

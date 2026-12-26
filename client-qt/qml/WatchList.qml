@@ -14,8 +14,6 @@ AnimatedDialog {
     width:Math.min(820,parent.width-40)
     height:Math.min(626,parent.height-40)
     title:"天梯观战  ·  MyCard 竞技"
-    rightClickEnabled:true
-    onRightClicked:close()
     onClosed:{search.clear();rankedOnly=false}
     component LabelText: Text {
         color:Theme.text;textFormat:Text.PlainText;font.pixelSize:16

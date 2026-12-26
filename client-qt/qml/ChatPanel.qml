@@ -175,7 +175,8 @@ Item {
         x: emoteButton.width + sendButton.width - width / panel.contentScale
         y: - (height + 8) / panel.contentScale
         focus: true
-        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+        closePolicy: panel.Window.window?.windowDisplay?.dismissOnPress === false ? Popup.CloseOnEscape
+            : Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: AstralGlass { floating: true }
         contentItem: Item {
             Repeater {

@@ -347,6 +347,7 @@ Item {
     }
     Popup {
         id: shortcuts
+        closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
         objectName: "deckShortcutPopup"
         x: helpButton.x
         y: grid.heading

@@ -4125,6 +4125,45 @@ private slots:
         s.apply(QByteArray::fromHex("060010")); // 空墓地更新没有查询记录。
         QCOMPARE(s.scene()["ownGrave"].toList().size(),0);
     }
+    void spectatorRevealsNeverNeedInput() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"watcher","",true));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        const auto reveal=wire::packet(1,QByteArray::fromHex("1f000001af23de00000000"));
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))+reveal+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        QVERIFY(s.request().isEmpty()); // 进房同步跳过旧弹窗
+        QSignalSpy sent(&s,&DuelSession::packetSent);
+        peer->write(reveal+wire::packet(1,QByteArray::fromHex("2800")));
+        QTRY_VERIFY(s.request()["autoDismiss"].toBool());
+        QCOMPARE(s.state().turn,0);
+        s.seekWatch(0);
+        QVERIFY(s.request().isEmpty());
+        s.watchLatest();
+        QCOMPARE(s.state().turn,1);
+        peer->write(reveal+wire::packet(1,QByteArray::fromHex("2801")));
+        QTRY_VERIFY(s.request()["localOnly"].toBool());
+        QTRY_COMPARE_WITH_TIMEOUT(s.state().turn,2,3000);
+        QVERIFY(s.request().isEmpty());
+        QCOMPARE(sent.size(),0);
+    }
+    void duelistStillConfirmsPublicCards() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"player",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(0)+wire::packet(0x15)+wire::packet(1,start())
+            +wire::packet(1,QByteArray::fromHex("1f000001af23de00000000"))
+            +wire::packet(1,QByteArray::fromHex("2800")));
+        QTRY_VERIFY(s.request()["localOnly"].toBool());
+        QVERIFY(!s.request()["autoDismiss"].toBool());
+        QCOMPARE(s.state().turn,0);
+        QSignalSpy sent(&s,&DuelSession::packetSent);
+        QVERIFY(s.answer(s.request()["serial"].toInt(),{0}));
+        QTRY_COMPARE(s.state().turn,1);
+        QCOMPARE(sent.size(),0);
+    }
     void spectatorStartsLiveAndRewinds() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
         DuelSession s;
