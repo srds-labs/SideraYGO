@@ -72,6 +72,8 @@ try {
         $inputs.build -ne $BuildNumber -or $inputs.runId -ne "$RunId" -or
         $inputs.sourceSha256 -ne (Get-FileHash "$out/source-$BuildNumber.zip").Hash -or
         $inputs.installerSha256 -ne (Get-FileHash "$out/SideraYGO-Setup.exe").Hash -or
+        $manifest.installer.sha256 -ne $inputs.installerSha256 -or
+        $manifest.installer.size -ne (Get-Item "$out/SideraYGO-Setup.exe").Length -or
         $inputs.manifestPayloadSha256 -ne [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)) -or
         $manifest.format -cne 'SideraYGO-win-x64-1' -or $manifest.build -ne $BuildNumber -or $manifest.notes -cne $notes) {
         throw '拒绝签署演练包、版本或内容不匹配的候选'

@@ -47,6 +47,10 @@ $meta.runId = $env:GITHUB_RUN_ID
 $meta.rehearsal = $Rehearsal.IsPresent
 $meta.hotfixTests = $HotfixTests
 $meta.installerSha256 = (Get-FileHash "$target/SideraYGO-Setup.exe").Hash
+# 完整安装包生成后才有最终摘要。将其写入同一份待签名载荷，旧助手忽略新增字段。
+$payload = Get-Content -Raw "$target/manifest.bin" | ConvertFrom-Json -AsHashtable
+$payload.installer = @{ size=(Get-Item "$target/SideraYGO-Setup.exe").Length; sha256=$meta.installerSha256 }
+[IO.File]::WriteAllText("$target/manifest.bin",($payload | ConvertTo-Json -Compress -Depth 8))
 $meta.manifestPayloadSha256 = (Get-FileHash "$target/manifest.bin").Hash
 [IO.File]::WriteAllText("$target/inputs.json",($meta | ConvertTo-Json -Depth 8))
 [IO.Compression.ZipFile]::CreateFromDirectory($target,"$root/build/candidate.zip")

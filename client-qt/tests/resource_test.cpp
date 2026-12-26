@@ -51,6 +51,7 @@ class RequestProbe : public sidera::ResourceUpdate {
 public:
     using ResourceUpdate::ResourceUpdate;
     using ResourceUpdate::fetch;
+    using ResourceUpdate::alternate_;
 };
 
 class RangeReply final : public QNetworkReply {
@@ -82,6 +83,19 @@ protected:
     }
 };
 
+class SlowNetwork final : public QNetworkAccessManager {
+protected:
+    QNetworkReply* createRequest(Operation,const QNetworkRequest& request,QIODevice*) override {
+        if(request.url().host()=="cdncf.moecube.com") {
+            auto* reply=new TrickleReply(request,this);
+            QTimer::singleShot(11000,reply,&QNetworkReply::abort);
+            return reply;
+        }
+        const auto range=request.rawHeader("Range").mid(6);
+        return new RangeReply(request,this,206,"bytes "+range+"/2097152",QByteArray(128*1024,'x'),10);
+    }
+};
+
 class RangeNetwork final : public QNetworkAccessManager {
 public:
     int status=206;
@@ -103,6 +117,8 @@ class FixtureUpdate:public sidera::ResourceUpdate {
 public:
     using ResourceUpdate::ResourceUpdate;
     QByteArray checksums,extraChecksums,archive,metalink,lastChanges;
+    QByteArray firstDelta;
+    bool deltaUnavailable=false;
     bool baseUnavailable=false,primaryUnavailable=false;
     QStringList catalogHosts;
     bool primaryApiDown=false,primaryPackageDown=false;
@@ -128,6 +144,10 @@ protected:
             basePorts.append(url.port(443));
             if(primaryApiDown && url.port(443)==443)throw std::runtime_error("blocked port");
             if(baseUnavailable)throw std::runtime_error("base timeout");
+        }
+        if(url.path().contains("/update/update/ygopro/")) {
+            firstDelta=body;
+            if(deltaUnavailable)throw std::runtime_error("no delta endpoint");
         }
         if(url.path().contains("metalinks/ygopro/")) {
             linkPorts.append(url.port(443));
@@ -225,6 +245,58 @@ class ResourceTest:public QObject {
     }
     void execute(FixtureUpdate& update) {QSignalSpy finished(&update,&QThread::finished);update.start();QVERIFY(finished.wait(30000));update.wait();}
 private slots:
+    void firstInstallReusesOnlyVerifiedLocalFiles() {
+        QTemporaryDir t;QVERIFY(t.isValid());
+        FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        u.setLocalLibrary(t.path());
+        execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.basePorts.size(),1);
+        QCOMPARE(u.linkPorts.size(),0);
+        QCOMPARE(u.extraRequests,1); // 旧版录像脚本仍取指定版本
+        QVERIFY(!QFileInfo::exists(sidera::activeSuperPreRoot(u.home())+"/expansions/loader.exe"));
+        QVERIFY(QFileInfo::exists(t.path()+"/ygopro/expansions/loader.exe"));
+    }
+    void localMismatchFallsBackWithoutModifyingSource() {
+        QTemporaryDir t;QVERIFY(t.isValid());
+        FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        QFile old(t.path()+"/ygopro/strings.conf");QVERIFY(old.open(QIODevice::WriteOnly));old.write("old");old.close();
+        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QVERIFY(old.open(QIODevice::ReadOnly));QCOMPARE(old.readAll(),QByteArray("old"));
+        QFile fixed(u.resultRoot+"/strings.conf");QVERIFY(fixed.open(QIODevice::ReadOnly));
+        QCOMPARE(fixed.readAll(),QByteArray("strings.conf1"));
+        QCOMPARE(u.firstDelta,QByteArray("[\"strings.conf\"]"));
+        QCOMPARE(u.downloads,1);
+    }
+    void localDeltaUnavailableUsesFullList() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        QVERIFY(QFile::remove(t.path()+"/ygopro/pics/123.jpg"));
+        u.deltaUnavailable=true;
+        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.firstDelta,QByteArray("[\"pics/123.jpg\"]"));
+        QCOMPARE(u.linkPorts.size(),1);
+        QVERIFY(QFileInfo::exists(u.resultRoot+"/pics/123.jpg"));
+    }
+    void verifiedLibraryArchiveCanSkipNetwork() {
+        QTemporaryDir t;QVERIFY(t.isValid());
+        FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().mkpath(t.path()+"/downloading"));
+        const auto package=sidera::parseResourcePackages(u.metalink).first();
+        QVERIFY(QFile::copy(t.path()+"/fixture.tar.zst",t.path()+"/downloading/"+package.name));
+        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.downloads,0);
+        QVERIFY(QFileInfo::exists(u.home()+"/downloads/"+package.name));
+    }
+    void slowTransferSwitchesOnlyAfterVerifiedFasterSample() {
+        QTemporaryDir temp;RequestProbe update(temp.path());SlowNetwork network;
+        update.alternate_=QUrl("https://cdntx.moecube.com/fixture.tar.zst");
+        QFile file(temp.filePath("test.part"));QVERIFY(file.open(QIODevice::ReadWrite));
+        QVERIFY_EXCEPTION_THROWN(update.fetch(network,QUrl("https://cdncf.moecube.com/fixture.tar.zst"),2097152,&file),std::runtime_error);
+        QVERIFY(file.size()>0);
+        QVERIFY2(update.requestTrace.last().contains("reason=faster-mirror"),qPrintable(update.requestTrace.last()));
+    }
     void fasterNodeWins() {
         RangeNetwork network;
         network.payload=QByteArray(256*1024,'x');

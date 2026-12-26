@@ -196,6 +196,23 @@ private slots:
         }});action.start(150);
         QVERIFY(sidera::prepareResources(*qGuiApp,temp.path(),false,false,false,&update).root.isEmpty());QVERIFY(failed);QVERIFY(!canUseExisting);
     }
+    void verifiedArchiveOpenFailureKeepsDownload() {
+        QTemporaryDir temp;UnavailableUpdate update(temp.path());
+        update.failure=QStringLiteral("无法读取资源包。");
+        update.requestTrace={"extract verified=1 reason=open attempt=4"};
+        QString displayed,retry;
+        QTimer::singleShot(350,this,[&] {
+            if(auto* window=startupWindow()){
+                if(auto* status=window->findChild<QObject*>("resourceStatus"))displayed=status->property("text").toString();
+                if(auto* button=window->findChild<QObject*>("resourceRetry"))retry=button->property("text").toString();
+                const auto captures=qEnvironmentVariable("YGO_TEST_CAPTURE_DIR");
+                if(!captures.isEmpty())window->grabWindow().save(captures+"/resource-open.png");
+                QMetaObject::invokeMethod(window,"quitRequested");
+            }
+        });
+        QVERIFY(sidera::prepareResources(*qGuiApp,temp.path(),false,false,false,&update).root.isEmpty());
+        QVERIFY(displayed.contains("校验通过"));QCOMPARE(retry,QStringLiteral("继续解包"));
+    }
     void firstInstallIdentifiesFailedManifest() {
         QTemporaryDir temp;UnavailableUpdate update(temp.path());
         update.failure=QStringLiteral("暂时无法获取正式版资源清单，请稍后重试。");

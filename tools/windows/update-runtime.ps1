@@ -1,6 +1,6 @@
 ﻿#requires -Version 5.1
 # Windows 内置 PowerShell 后台运行。只处理程序版本目录，绝不访问游戏资源目录。
-param([switch]$CheckOnly, [int]$ExpectedBuild, [string]$PauseFile)
+param([switch]$CheckOnly, [int]$ExpectedBuild, [string]$PauseFile, [int]$WaitForClient)
 
 function Test-ReleasePaused {
     if ($PauseFile -and [IO.File]::Exists($PauseFile)) {
@@ -96,6 +96,8 @@ function Read-ReleaseComponent([string]$Relative,[long]$Size,$Transfer) {
     } finally { if ($partial) { $partial.Dispose() } }
 }
 
+function New-TransferTimer { return [Diagnostics.Stopwatch]::StartNew() }
+
 function Receive-ReleaseBytes([string]$Relative,[long]$Size,$Transfer,$Partial) {
     Test-ReleasePaused
     $bytes = [byte[]]::new($Size)
@@ -114,7 +116,7 @@ function Receive-ReleaseBytes([string]$Relative,[long]$Size,$Transfer,$Partial) 
         $Transfer.route = Select-ReleaseRoute $sites $Relative $Size
         if (!$Transfer.route) { $Transfer.route = 'download-jp' }
     }
-    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $timer = New-TransferTimer
     $lastReport = 0L
     $retested = $false
     $http = New-ReleaseHttp 10000
@@ -137,7 +139,10 @@ function Receive-ReleaseBytes([string]$Relative,[long]$Size,$Transfer,$Partial) 
                     $read = $stream.ReadAsync($buffer,0,[int][Math]::Min(65536L,$Size - $cursor))
                     if (!$read.Wait(10000) -or !$read.Result) { throw '程序包传输中断' }
                     [Array]::Copy($buffer,0L,$bytes,$cursor,[long]$read.Result)
-                    if ($Partial) { $Partial.Write($buffer,0,$read.Result) }
+                    if ($Partial) {
+                        try { $Partial.Write($buffer,0,$read.Result) }
+                        catch { $Transfer.writeFailed = $true; throw }
+                    }
                     $cursor += $read.Result
                     $now = $timer.ElapsedMilliseconds
                     Test-ReleasePaused
@@ -145,11 +150,13 @@ function Receive-ReleaseBytes([string]$Relative,[long]$Size,$Transfer,$Partial) 
                         Send-ReleaseProgress 0 ($Transfer.done + $cursor) $Transfer.total
                         $lastReport = $now
                     }
-                    if (!$attempt -and !$retested -and $now - $since -ge 6000 -and $Size - $cursor -gt 128KB) {
+                    if (($attempt -eq 0 -or ($attempt -eq 1 -and $Transfer.installer)) -and !$retested -and $now - $since -ge 6000 -and $Size - $cursor -gt 128KB) {
                         $speed = ($cursor - $base) * 1000 / ($now - $since)
                         $since = $now
                         $base = $cursor
                         if ($speed -lt 96KB) {
+                            # 有签名完整包时，分别实测两条线路。慢速也保留当前断点。
+                            if ($Transfer.installer) { throw [Net.WebException]::new('组件下载过慢') }
                             $retested = $true
                             # 备线需在原速度的 1.5 倍所需时间内完成样本。
                             $budget = [int][Math]::Min(4500.0,128KB * 1000 / (1.5 * $speed))
@@ -163,6 +170,11 @@ function Receive-ReleaseBytes([string]$Relative,[long]$Size,$Transfer,$Partial) 
                 if ($cursor -eq $Size) { return ,$bytes }
             } catch {
                 Test-ReleasePaused
+                if ($Transfer.writeFailed) { throw }
+                if ($Transfer.installer -and $attempt -eq 1) {
+                    $Transfer.useInstaller = $true
+                    throw
+                }
                 if ($attempt -eq 2) { throw }
                 $Transfer.route = $other
             } finally {
@@ -320,6 +332,160 @@ function Copy-ReleaseComponent($Component,[string]$Program,[string]$Stage,[int]$
     }
 }
 
+function Test-RegisteredInstall([string]$Install) {
+    if ([IO.Path]::GetFileName($Install) -ne 'sideraygo-portable') { return $false }
+    $parent = [IO.Path]::GetDirectoryName($Install)
+    if ([IO.Path]::GetFileName($parent) -ne 'build') { return $false }
+    $root = [IO.Path]::GetDirectoryName($parent)
+    $registered = [Microsoft.Win32.Registry]::GetValue(
+        'HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Uninstall\SideraYGO','InstallLocation','')
+    return $registered -eq $root -and [IO.File]::Exists("$root\SideraYGO.exe")
+}
+
+function Test-InstallerMetadata($Release) {
+    return $Release.gitee -ceq 'xyk_one/SideraYGO' -and $Release.installer.sha256 -match '\A[a-f0-9]{64}\z' -and
+        $Release.installer.size -match '\A[1-9][0-9]{0,8}\z' -and [long]$Release.installer.size -le 256MB
+}
+
+function Open-InstallerResponse($Http,[int]$Build) {
+    $url = [uri]"https://gitee.com/xyk_one/SideraYGO/releases/download/build-$Build/SideraYGO-Setup-Build-$Build.exe"
+    for ($attempt=0; $attempt -lt 6; $attempt++) {
+        Test-ReleasePaused
+        if ($url.Scheme -ne 'https' -or !$url.IsDefaultPort -or $url.UserInfo -or
+            $url.Host -notin @('gitee.com','foruda.gitee.com')) { throw '安装包下载地址无效' }
+        $reply = $Http.GetAsync($url,[Net.Http.HttpCompletionOption]::ResponseHeadersRead).GetAwaiter().GetResult()
+        if ([int]$reply.StatusCode -eq 200) { return $reply }
+        try {
+            if ([int]$reply.StatusCode -notin @(301,302,303,307,308) -or !$reply.Headers.Location) { throw '安装包下载失败' }
+            $url = [uri]::new($url,$reply.Headers.Location)
+        } finally { $reply.Dispose() }
+    }
+    throw '安装包重定向过多'
+}
+
+function Save-ReleaseInstaller([string]$Cache,$Release,[byte[]]$Response) {
+    if (!(Test-InstallerMetadata $Release)) { throw '安装包信息无效' }
+    $size = [long]$Release.installer.size
+    $build = [int]$Release.build
+    $exe = "$Cache\setup-$build.exe"
+    $feed = "$Cache\setup-$build.json"
+    foreach ($file in @($Cache,$exe,$feed)) { Assert-ReleasePath $file }
+    [Console]::Out.WriteLine('SIDERA_FULL')
+    Send-ReleaseProgress 0 0 $size
+    if (![IO.File]::Exists($exe) -or ([IO.FileInfo]$exe).Length -ne $size -or (Get-ReleaseHash $exe) -ne $Release.installer.sha256) {
+        $part = "$Cache\$([guid]::NewGuid().ToString('N')).tmp"
+        $http = New-ReleaseHttp 20000
+        $reply = $null
+        try {
+            $reply = Open-InstallerResponse $http $build
+            if ($null -ne $reply.Content.Headers.ContentLength -and $reply.Content.Headers.ContentLength -ne $size) { throw '安装包大小不符' }
+            $inputStream = $reply.Content.ReadAsStreamAsync().GetAwaiter().GetResult()
+            $outputStream = [IO.File]::Open($part,'CreateNew','Write','None')
+            try {
+                $buffer = [byte[]]::new(65536)
+                $timer = [Diagnostics.Stopwatch]::StartNew()
+                $reported = $received = 0L
+                while ($true) {
+                    Test-ReleasePaused
+                    $read = $inputStream.ReadAsync($buffer,0,$buffer.Length)
+                    if (!$read.Wait(20000)) { throw '安装包下载超时' }
+                    if (!$read.Result) { break }
+                    $received += $read.Result
+                    if ($received -gt $size) { throw '安装包超出大小限制' }
+                    $outputStream.Write($buffer,0,$read.Result)
+                    if ($timer.ElapsedMilliseconds - $reported -ge 100) {
+                        Send-ReleaseProgress 0 $received $size
+                        $reported = $timer.ElapsedMilliseconds
+                    }
+                }
+            } finally { $outputStream.Dispose() }
+            Test-ReleasePaused
+            if ($received -ne $size -or (Get-ReleaseHash $part) -ne $Release.installer.sha256) { throw '安装包校验失败' }
+            [IO.File]::Delete($exe)
+            [IO.File]::Move($part,$exe)
+        } finally {
+            if ($reply) { $reply.Dispose() }
+            $http.Dispose()
+            [IO.File]::Delete($part)
+        }
+    }
+    Test-ReleasePaused
+    Send-ReleaseProgress 0 $size $size
+    Send-ReleaseProgress 1
+    [IO.File]::Delete($feed)
+    $file = [IO.File]::Open($feed,'CreateNew','Write','None')
+    try { $file.Write($Response,0,$Response.Length) } finally { $file.Dispose() }
+}
+
+function Start-SilentInstaller([string]$Exe) {
+    $info = [Diagnostics.ProcessStartInfo]::new($Exe,'/S')
+    $info.UseShellExecute = $false
+    $info.WorkingDirectory = [IO.Path]::GetDirectoryName($Exe)
+    $process = [Diagnostics.Process]::Start($info)
+    try {
+        $process.WaitForExit()
+        if ($process.ExitCode -ne 0) { throw '安装未完成' }
+    } finally { $process.Dispose() }
+}
+
+function Install-CachedRelease([string]$Program,[int]$Build) {
+    $version = [IO.Path]::GetFileName($Program)
+    $install = [IO.Path]::GetDirectoryName([IO.Path]::GetDirectoryName($Program))
+    if ($version -cnotmatch '^[a-f0-9]{32}$' -or $Program -ne "$install\versions\$version" -or
+        !(Test-RegisteredInstall $install)) { throw '安装位置已改变' }
+    $cache = "$install\.update-cache"
+    $feed = "$cache\setup-$Build.json"
+    $exe = "$cache\setup-$Build.exe"
+    for ($path=$Program; $path; $path=[IO.Path]::GetDirectoryName($path)) { Assert-ReleasePath $path }
+    foreach ($file in @($cache,$feed,$exe,"$Program\release.json","$install\current.txt")) { Assert-ReleasePath $file }
+    if ([IO.File]::ReadAllText("$install\current.txt").Trim() -cne $version -or
+        ([IO.FileInfo]$feed).Length -gt 2MB) { throw '安装版本已改变' }
+    $state = [IO.File]::ReadAllText("$Program\release.json") | ConvertFrom-Json
+    $release = Read-SignedRelease $state ([IO.File]::ReadAllBytes($feed))
+    if (!(Test-InstallerMetadata $release) -or $Build -ne $release.build -or [int]$state.build -ge $Build) { throw '目标版本不匹配' }
+    # 等待首页安全退出后再次验签。保持只读句柄直至安装器退出，阻止校验后替换。
+    $guard = [IO.File]::Open($exe,'Open','Read','Read')
+    try {
+        if ($guard.Length -ne $release.installer.size -or (Get-ReleaseHash $exe) -ne $release.installer.sha256) { throw '安装包校验失败' }
+        Start-SilentInstaller $exe
+    } finally { $guard.Dispose() }
+    $next = [IO.File]::ReadAllText("$install\current.txt").Trim()
+    if ($next -cnotmatch '^[a-f0-9]{32}$' -or $next -ceq $version) { throw '未切换版本' }
+    $new = "$install\versions\$next"
+    if (([IO.File]::ReadAllText("$new\release.json") | ConvertFrom-Json).build -ne $Build) { throw '目标版本未安装' }
+    try { Test-ReleaseStartup $new }
+    catch {
+        # 只有指针仍然指向刚装好的版本时才回退。
+        $lock = [IO.File]::Open("$install\.release.lock",'OpenOrCreate','ReadWrite','None')
+        try {
+            if ([IO.File]::ReadAllText("$install\current.txt").Trim() -ceq $next) {
+                $rollback = "$cache\$([guid]::NewGuid().ToString('N')).tmp"
+                [IO.File]::WriteAllText($rollback,$version)
+                [IO.File]::Replace($rollback,"$install\current.txt","$cache\$next.previous")
+            }
+        } finally { $lock.Dispose() }
+        throw
+    }
+    [IO.File]::Delete($exe)
+    [IO.File]::Delete($feed)
+}
+
+function Read-SignedRelease($State,[byte[]]$Response) {
+    $envelope = [Text.Encoding]::UTF8.GetString($response) | ConvertFrom-Json
+    $bytes = [Convert]::FromBase64String($envelope.manifest)
+    $signature = [Convert]::FromBase64String($envelope.signature)
+    $key = [Security.Cryptography.RSA]::Create()
+    try {
+        $key.FromXmlString($state.publicKey)
+        if ($key.KeySize -lt 2048 -or -not $key.VerifyData($bytes,$signature,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
+            throw '客户端更新签名无效'
+        }
+    } finally { $key.Dispose() }
+    $release = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
+    if ($release.format -cne 'SideraYGO-win-x64-1' -or $release.build -notmatch '^[1-9][0-9]*$') { throw '发行清单格式无效' }
+    return $release
+}
+
 function Install-ClientRelease([string]$Program, [switch]$CheckOnly, [int]$ExpectedBuild) {
     $version = [IO.Path]::GetFileName($Program)
     $versions = [IO.Path]::GetDirectoryName($Program)
@@ -334,18 +500,7 @@ function Install-ClientRelease([string]$Program, [switch]$CheckOnly, [int]$Expec
         if ([int]$state.build -lt 1) { throw '本地发行版本无效' }
         $response = Read-ReleaseAsset 'sidera-win-x64.json' 2MB
         if ($null -eq $response) { return }
-        $envelope = [Text.Encoding]::UTF8.GetString($response) | ConvertFrom-Json
-        $bytes = [Convert]::FromBase64String($envelope.manifest)
-        $signature = [Convert]::FromBase64String($envelope.signature)
-        $key = [Security.Cryptography.RSA]::Create()
-        try {
-            $key.FromXmlString($state.publicKey)
-            if ($key.KeySize -lt 2048 -or -not $key.VerifyData($bytes,$signature,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)) {
-                throw '客户端更新签名无效'
-            }
-        } finally { $key.Dispose() }
-        $release = [Text.Encoding]::UTF8.GetString($bytes) | ConvertFrom-Json
-        if ($release.format -cne 'SideraYGO-win-x64-1' -or $release.build -notmatch '^[1-9][0-9]*$') { throw '发行清单格式无效' }
+        $release = Read-SignedRelease $state $response
         $build = [int]$release.build
         if ($build -le [int]$state.build) { return }
 
@@ -389,9 +544,18 @@ function Install-ClientRelease([string]$Program, [switch]$CheckOnly, [int]$Expec
             Assert-ReleasePath $transfer.cache
             [void][IO.Directory]::CreateDirectory($transfer.cache)
             Send-ReleaseProgress 0 0 $transfer.total
-            $changed = @(foreach ($component in $release.components) {
-                Copy-ReleaseComponent $component $Program $stage $build $transfer
-            })
+            $transfer.installer = $ExpectedBuild -eq $build -and (Test-InstallerMetadata $release) -and (Test-RegisteredInstall $install)
+            try {
+                $changed = @(foreach ($component in $release.components) {
+                    Copy-ReleaseComponent $component $Program $stage $build $transfer
+                })
+            } catch {
+                if (!$transfer.useInstaller) { throw }
+                Test-ReleasePaused
+                Save-ReleaseInstaller $transfer.cache $release $response
+                Write-Output "SIDERA_SETUP=$build"
+                return
+            }
             Test-ReleasePaused
             Send-ReleaseProgress 1
             foreach ($component in $release.components) {
@@ -450,6 +614,20 @@ function Install-ClientRelease([string]$Program, [switch]$CheckOnly, [int]$Expec
 }
 
 if ($MyInvocation.InvocationName -ne '.') {
+    if ($WaitForClient -gt 0 -and $ExpectedBuild -gt 0) {
+        $client = Get-Process -Id $WaitForClient -ErrorAction SilentlyContinue
+        if ($client -and !$client.WaitForExit(60000)) { exit 1 }
+        $root = [IO.Path]::GetFullPath("$PSScriptRoot\..\..\..\..")
+        try { Install-CachedRelease $PSScriptRoot $ExpectedBuild }
+        catch { Write-Warning '完整包安装未完成。' }
+        if (Test-RegisteredInstall "$root\build\sideraygo-portable") {
+            $start = [Diagnostics.ProcessStartInfo]::new("$root\SideraYGO.exe")
+            $start.WorkingDirectory = $root
+            $start.UseShellExecute = $false
+            [void][Diagnostics.Process]::Start($start)
+        }
+        return
+    }
     try { Install-ClientRelease $PSScriptRoot -CheckOnly:($CheckOnly -or !$ExpectedBuild) -ExpectedBuild $ExpectedBuild }
     catch [OperationCanceledException] {
         if (!$PauseFile -or ![IO.File]::Exists($PauseFile)) { exit 1 }

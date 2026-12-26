@@ -15,6 +15,7 @@ Item {
         property string mirror: ""
         function pause() { phase = "pausing" }
         property string installedNotes: ""
+        property bool fullInstaller: false
         property int updateStep: 0
         property real receivedBytes: 0
         property real totalBytes: 0
@@ -36,6 +37,40 @@ Item {
     TestCase {
         name: "ResourcePrompt"
         when: windowShown
+        function test_autoInstallerWhileBusy() {
+            client.enableHome()
+            const dialog = findChild(ui,"clientUpdateNotice")
+            const initial = updater.restarts
+            ui.clientUpdater=updater
+            try {
+                updater.phase="installing"
+                updater.receivedBytes=24800000
+                updater.totalBytes=40000000
+                tryCompare(dialog,"opened",true)
+                wait(200)
+                if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory+"/component.png")
+                updater.fullInstaller=true
+                updater.receivedBytes=12000000
+                updater.totalBytes=46612389
+                tryCompare(dialog,"title","正在使用完整安装包更新")
+                compare(findChild(dialog.contentItem,"clientUpdatePercent").text,"25%")
+                wait(200)
+                if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory+"/automatic.png")
+                verify(testDriver.startFastReplayFixture())
+                updater.phase="ready"
+                wait(120)
+                compare(updater.restarts,initial)
+                client.session.leave()
+                tryCompare(updater,"restarts",initial+1)
+                tryCompare(dialog,"visible",false)
+            } finally {
+                updater.fullInstaller=false
+                updater.phase=""
+                updater.restarts=initial
+                updater.receivedBytes=updater.totalBytes=0
+                ui.clientUpdater=null
+            }
+        }
         function test_manualClientUpdate() {
             client.enableHome()
             ui.clientUpdater=updater

@@ -343,7 +343,7 @@ int main(int argc, char* argv[]) {
         // 等待资源任务退出，再释放独占锁，避免新窗口误报游戏正在运行。
         resourceSession->unlock();
         if (!clientRelease.launchUpdated())
-            return startupFailure(QStringLiteral("更新已完成，请重新打开 Sidera YGO。"));
+            return startupFailure(QStringLiteral("无法自动重启，请重新打开 Sidera YGO。"));
     }
     return exitCode;
 }

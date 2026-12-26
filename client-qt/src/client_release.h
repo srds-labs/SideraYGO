@@ -15,6 +15,7 @@ class ClientRelease final : public QObject {
     Q_PROPERTY(QString mirror READ mirror NOTIFY changed)
     Q_PROPERTY(QString notes READ notes NOTIFY changed)
     Q_PROPERTY(QString installedNotes READ installedNotes CONSTANT)
+    Q_PROPERTY(bool fullInstaller MEMBER fullInstaller_ NOTIFY progressChanged)
     Q_PROPERTY(int updateStep MEMBER step_ NOTIFY progressChanged)
     Q_PROPERTY(qint64 receivedBytes MEMBER received_ NOTIFY progressChanged)
     Q_PROPERTY(qint64 totalBytes MEMBER total_ NOTIFY progressChanged)
@@ -56,6 +57,7 @@ private:
     int deferred_ = 0;
     bool automatic_ = false;
     int build_ = 0;
+    bool fullInstaller_ = false;
     bool restart_ = false;
 };
 }

@@ -32,6 +32,7 @@ class ResourceUpdate : public QThread {
     Q_OBJECT
 public:
     explicit ResourceUpdate(QString home, bool verifyInstalled = false, QObject* parent = nullptr);
+    void setLocalLibrary(const QString& directory) { library_=directory; }
     QString home() const { return home_; }
     QString resultRoot, error;
     bool succeeded = false;
@@ -52,6 +53,7 @@ signals:
     void packState(int current,int completed);
     void waitingForPackage(const QString& label);
 protected:
+    QUrl alternate_;
     void run() override;
     virtual QByteArray fetch(QNetworkAccessManager& network, const QUrl& url, qint64 limit,
                              QIODevice* output = nullptr, const QByteArray& body = {},
@@ -64,7 +66,7 @@ private:
     void install(QNetworkAccessManager& network, const QString& module, const QString& version,
                  const QByteArray& checksums, const QString& previous, const QString& destination,
                  const QString& label, bool scriptsOnly = false);
-    QString home_;
+    QString home_,library_;
     bool verifyInstalled_;
     bool prepareForUse_=false;
 };

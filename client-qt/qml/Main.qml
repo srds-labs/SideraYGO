@@ -392,7 +392,7 @@ ApplicationWindow {
     readonly property bool applyClient: clientUpdateIdle && window.clientPhase === "ready"
     onApplyClientChanged: if (applyClient) Qt.callLater(function() {
         if (!workspace.applyClient) return
-        if (window.engineUpdateReady && client.engine.applyEngineUpdate()) window.clientUpdater.dismiss()
+        if (!window.clientUpdater?.fullInstaller && window.engineUpdateReady && client.engine.applyEngineUpdate()) window.clientUpdater.dismiss()
         else window.clientUpdater.restart()
     })
     AnimatedDialog {
@@ -413,7 +413,7 @@ ApplicationWindow {
         readonly property bool expanded: notes.length > 0
         confirmation: !expanded
         closePolicy: Popup.NoAutoClose
-        title: pausing ? "正在暂停下载…" : paused ? "下载已暂停" : failed ? "更新未完成" : busy ? "正在更新 Sidera YGO" : expanded
+        title: pausing ? "正在暂停下载…" : paused ? "下载已暂停" : failed ? "更新未完成" : busy ? (window.clientUpdater?.fullInstaller ? "正在使用完整安装包更新" : "正在更新 Sidera YGO") : expanded
             ? "发现新版本  ·  Build " + window.clientUpdater.build : "发现新版本"
         width: expanded ? 548 : 442
         contentItem: ColumnLayout {

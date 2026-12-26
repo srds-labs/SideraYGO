@@ -82,6 +82,7 @@ void ClientRelease::run(bool checkOnly) {
     }
     helper_.setArguments(args);
     output_.clear();
+    fullInstaller_=false;
     step_ = received_ = total_ = 0;
     emit progressChanged();
     setPhase(checkOnly ? "checking" : "installing");
@@ -97,8 +98,15 @@ void ClientRelease::readOutput() {
     for (auto begin = start; ; ) {
         const auto end = output_.indexOf('\n', begin);
         if (end < 0) break;
-        const auto match = progress.match(QString::fromLatin1(output_.mid(begin, end - begin)).trimmed());
+        const auto line=QString::fromLatin1(output_.mid(begin, end - begin)).trimmed();
         begin = end + 1;
+        if(line=="SIDERA_FULL" && !step_ && !fullInstaller_) {
+            fullInstaller_=true;
+            received_=total_=0;
+            emit progressChanged();
+            continue;
+        }
+        const auto match = progress.match(line);
         if (!match.hasMatch()) continue;
         const auto step = match.captured(1).toInt();
         const auto done = match.captured(2).toLongLong();
@@ -119,7 +127,7 @@ void ClientRelease::completed(bool successful) {
     readOutput();
     const auto output = QString::fromLatin1(output_).trimmed();
     // 助手可输出维护日志，只接受最后一行的明确结果。无更新也是正常退出。
-    static const QRegularExpression result(R"((?:^|\n)SIDERA_(AVAILABLE|READY)=([1-9][0-9]*)$)");
+    static const QRegularExpression result(R"((?:^|\n)SIDERA_(AVAILABLE|READY|SETUP)=([1-9][0-9]*)$)");
     if (!checking && successful && output.section('\n', -1) == "SIDERA_PAUSED") {
         setPhase("paused");
         return;
@@ -144,7 +152,7 @@ void ClientRelease::completed(bool successful) {
             setPhase("available");
             return;
         }
-        if (!checking && target == build_) {
+        if (!checking && target == build_ && (match.captured(1)=="SETUP")==fullInstaller_) {
             setPhase("ready");
             return;
         }
@@ -182,6 +190,19 @@ bool ClientRelease::launchUpdated() const {
     QDir root(helper_.workingDirectory());
     if (!root.cdUp() || root.dirName() != "versions" || !root.cdUp()
         || root.dirName() != "sideraygo-portable" || !root.cdUp() || !root.cdUp()) return false;
+    if(fullInstaller_) {
+        // 安装器会检查会话锁。由独立助手等待旧进程退出，再复验并安装。
+        QProcess installer;
+        installer.setProgram(helper_.program());
+        installer.setWorkingDirectory(helper_.workingDirectory());
+        installer.setArguments({"-NoLogo","-NoProfile","-NonInteractive","-WindowStyle","Hidden",
+            "-File",QDir::toNativeSeparators(helper_.workingDirectory()+"/update-runtime.ps1"),
+            "-ExpectedBuild",QString::number(build_),"-WaitForClient",QString::number(QCoreApplication::applicationPid())});
+#ifdef Q_OS_WIN
+        installer.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args){args->flags|=CREATE_NO_WINDOW;});
+#endif
+        return installer.startDetached();
+    }
     return QProcess::startDetached(root.filePath("SideraYGO.exe"), {}, root.absolutePath());
 }
 }

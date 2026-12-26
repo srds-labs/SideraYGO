@@ -59,6 +59,29 @@ QByteArray digest(const QString& path) {
     while (!file.atEnd()) { checkCancelled(); const auto bytes=file.read(1024*1024); if(bytes.isEmpty() && file.error()!=QFile::NoError)fail(QStringLiteral("读取资源失败：")+path); hash.addData(bytes); }
     return hash.result().toHex();
 }
+// 只复制清单内的普通文件，来源不可用时继续走官方源。写入的副本还会逐文件校验。
+bool copyVerified(const QString& source,const QString& target,const QByteArray& expected,qint64 size=-1) {
+    const QFileInfo info(source);
+    if(!info.isFile() || info.size()>(size<0?512LL*1024*1024:size) || (size>=0 && info.size()!=size))return false;
+    try {rejectLinks(source);} catch(const std::exception&){return false;}
+    QFile file(source);
+    if(!file.open(QIODevice::ReadOnly))return false;
+    if(!QDir().mkpath(QFileInfo(target).path()))fail(QStringLiteral("无法创建资源目录。"));
+    QSaveFile out(target);
+    if(!out.open(QIODevice::WriteOnly))fail(QStringLiteral("无法写入资源文件。"));
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    qint64 bytes=0;
+    while(!file.atEnd()){
+        checkCancelled();
+        const auto chunk=file.read(256*1024);
+        if(chunk.isEmpty() || (bytes+=chunk.size())>info.size())return false;
+        hash.addData(chunk);
+        if(out.write(chunk)!=chunk.size())fail(QStringLiteral("磁盘写入失败。"));
+    }
+    if(bytes!=info.size() || file.error()!=QFileDevice::NoError || hash.result().toHex()!=expected)return false;
+    if(!out.commit())fail(QStringLiteral("无法保存资源文件。"));
+    return true;
+}
 void writeAtomic(const QString& path, const QByteArray& bytes) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) fail(QStringLiteral("无法保存资源状态：") + path);
@@ -76,7 +99,7 @@ bool matchesRange(QNetworkReply* reply,qint64 first,qint64 last,qint64 total) {
 // 响应体大小、重定向域名、超时及用户取消均在下载期间检查，不能在读完整包后才限制。
 QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStringList& trace,
                    QIODevice* output = nullptr, const QByteArray& body = {},
-                   std::function<void(qint64)> onBytes = {}) {
+                   std::function<void(qint64)> onBytes = {},const QUrl& alternate = {}) {
     QElapsedTimer requestTime;requestTime.start();
     // 目录很小，可快速切换官方节点。正式版清单约 2.5 MB，单独限制无数据时间和总时间。
     const int metadataDeadlineMs=url.path()=="/apps.json"?8000:
@@ -144,8 +167,44 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStri
             if(output)reject("idle-timeout",QStringLiteral("下载资源时网络超时。"));
             else reject("deadline",QStringLiteral("检查资源服务器超时。"));
         });
+        // 下载中途降速时，保持原请求运行，用另一条官方线路实测相同包的有效区间。
+        QTimer sampleTimer;
+        std::unique_ptr<QNetworkReply> probe;
+        qint64 sampleBytes=0,sampleAt=0;
+        constexpr qint64 sampleSize=128*1024;
+        if(output && officialUrl(alternate)) {
+            QObject::connect(&sampleTimer,&QTimer::timeout,&loop,[&]{
+                const auto now=elapsed.elapsed();
+                const auto speed=(received-sampleBytes)*1000/qMax<qint64>(1,now-sampleAt);
+                sampleBytes=received;sampleAt=now;
+                const auto first=start+received;
+                if(probe || speed>=96*1024 || first<=offset || limit-first<1024*1024)return;
+                const auto last=first+sampleSize-1;
+                auto test=downloadRequest(alternate);
+                test.setRawHeader("Range","bytes="+QByteArray::number(first)+"-"+QByteArray::number(last));
+                test.setRawHeader("Accept-Encoding","identity");
+                test.setTransferTimeout(4500);
+                probe.reset(network.get(test));probe->setReadBufferSize(sampleSize+1);
+                QObject::connect(probe.get(),&QNetworkReply::metaDataChanged,&loop,[&]{
+                    if(probe->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()!=206)probe->abort();
+                });
+                QObject::connect(probe.get(),&QNetworkReply::finished,&loop,[&,first,last,now,speed]{
+                    const auto duration=qMax<qint64>(1,elapsed.elapsed()-now);
+                    if(!reply->isFinished() && duration<=4500 && limit-start-received>sampleSize &&
+                       probe->error()==QNetworkReply::NoError && probe->bytesAvailable()==sampleSize &&
+                       probe->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt()==206 &&
+                       matchesRange(probe.get(),first,last,limit) &&
+                       sampleSize*1000/duration>qMax(speed,(start+received-first)*1000/duration)*3/2)
+                        reject("faster-mirror",QStringLiteral("正在切换下载线路。"));
+                });
+                QTimer::singleShot(4500,probe.get(),[&]{if(probe && !probe->isFinished())probe->abort();});
+                QTimer::singleShot(30000,&loop,[&]{probe.reset();});
+            });
+            sampleTimer.start(6000);
+        }
         deadline.start(output?packageIdleMs:qMax(1,metadataDeadlineMs-int(requestTime.elapsed())));
-        cancel.start();if(!reply->isFinished())loop.exec();drain();cancel.stop();deadline.stop();
+        cancel.start();if(!reply->isFinished())loop.exec();drain();cancel.stop();deadline.stop();sampleTimer.stop();
+        if(probe){QObject::disconnect(probe.get(),nullptr,&loop,nullptr);probe.reset();}
         const auto status=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const auto next=reply->attribute(QNetworkRequest::RedirectionTargetAttribute).toUrl();
         const bool validResponse=accepted(status);
@@ -174,7 +233,7 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStri
         if(output)line+=QStringLiteral(" offset=%1 total=%2 h2=%3").arg(resume?offset:0).arg(limit).arg(http2);
         trace.append(line);
         if(trace.size()>4)trace.removeFirst();
-        if(reason=="idle-timeout")throw DownloadInterrupted(problem.toUtf8().constData());
+        if(reason=="idle-timeout" || reason=="faster-mirror")throw DownloadInterrupted(problem.toUtf8().constData());
         if(!problem.isEmpty())fail(problem);
         if(status>=300 && status<400 && !next.isEmpty()){url=url.resolved(next);continue;}
         if(status==416 && resume){resume=false;continue;}
@@ -198,11 +257,10 @@ void extractPackage(const QString& archivePath,const QString& destination,const 
 #endif
     if(opened!=ARCHIVE_OK)fail(QStringLiteral("无法读取资源包。"));
     QSet<QString> seen;archive_entry* entry=nullptr;qint64 total=0;int count=0;
-    QElapsedTimer elapsed;elapsed.start();
     for(;;){
         checkCancelled();const int next=archive_read_next_header(reader.get(),&entry);if(next==ARCHIVE_EOF)break;
         if(next!=ARCHIVE_OK)fail(QStringLiteral("资源包目录损坏或编码无效。"));
-        if(++count>100000 || elapsed.elapsed()>300000)fail(QStringLiteral("资源包条目过多或解包超时。"));
+        if(++count>100000)fail(QStringLiteral("资源包条目过多。"));
         const auto raw=archive_entry_pathname_utf8(entry);if(!raw)fail(QStringLiteral("资源包路径编码无效。"));
         const QByteArray utf8(raw);QString name=QString::fromUtf8(utf8);if(name.toUtf8()!=utf8)fail(QStringLiteral("资源包路径不是 UTF-8。"));
         while(name.startsWith("./"))name.remove(0,2);if(name.endsWith('/'))name.chop(1);
@@ -459,7 +517,7 @@ QString resourceHomeForRuntime(const QString& applicationDirectory) {
 }
 ResourceUpdate::ResourceUpdate(QString home,bool verifyInstalled,QObject* parent):QThread(parent),home_(QDir(home).absolutePath()),verifyInstalled_(verifyInstalled){}
 QByteArray ResourceUpdate::fetch(QNetworkAccessManager& network,const QUrl& url,qint64 limit,QIODevice* output,const QByteArray& body,std::function<void(qint64)> onBytes) {
-    return request(network,url,limit,requestTrace,output,body,onBytes);
+    return request(network,url,limit,requestTrace,output,body,onBytes,alternate_);
 }
 QByteArray ResourceUpdate::metadata(QNetworkAccessManager& network,const QUrl& url,qint64 limit,
                                     const QString& label,const QUrl& mirror,QList<ResourcePackage>* packages) {
@@ -489,6 +547,7 @@ QByteArray ResourceUpdate::metadata(QNetworkAccessManager& network,const QUrl& u
 void ResourceUpdate::download(QNetworkAccessManager& network,const ResourcePackage& package,const QString& archive,
                               const QString& label,qint64 completed,qint64 total) {
     if(QFileInfo(archive).size()==package.size && digest(archive)==package.sha256)return;
+    if(!library_.isEmpty() && copyVerified(library_+"/downloading/"+package.name,archive,package.sha256,package.size))return;
     // 按清单摘要区分断点，同一个包切换节点或重启后都可以复用。
     const auto partial=home_+"/downloads/"+QString::fromLatin1(package.sha256)+".part";
     rejectLinks(partial);
@@ -502,9 +561,23 @@ void ResourceUpdate::download(QNetworkAccessManager& network,const ResourcePacka
         if(!file.flush())fail(QStringLiteral("无法保存下载包。"));
         return digest(partial)==package.sha256;
     };
+    QElapsedTimer rateTimer;rateTimer.start();
+    qint64 lastSize=file.size(),rate=0;
     const auto report=[&](qint64 n) {
+        if(rateTimer.elapsed()>=1000) {
+            rate=qMax<qint64>(0,n-lastSize)*1000/rateTimer.restart();
+            lastSize=n;
+        }
+        const auto remaining=total-completed-n;
+        QString speed;
+        if(rate>0 && remaining>0) {
+            const auto secs=(remaining+rate-1)/rate;
+            speed=QStringLiteral("  ·  %1  ·  约剩 %2").arg(rate<1048576?
+                QString::number(qMax<qint64>(1,rate/1024))+" KB/s":QString::number(rate/1048576.0,'f',1)+" MB/s",
+                secs<60?QString::number(secs)+" 秒":QString::number((secs+59)/60)+" 分钟");
+        }
         emit progress(QStringLiteral("正在下载%1  %2 / %3 MB").arg(label)
-            .arg((completed+n)/1048576.0,0,'f',1).arg(total/1048576.0,0,'f',1),
+            .arg((completed+n)/1048576.0,0,'f',1).arg(total/1048576.0,0,'f',1)+speed,
             double(completed+n)/qMax<qint64>(1,total));
     };
     if(!verified()) {
@@ -521,9 +594,10 @@ void ResourceUpdate::download(QNetworkAccessManager& network,const ResourcePacka
             const auto offset=file.size();
             if(!file.seek(offset))fail(QStringLiteral("无法定位下载缓存。"));
             if(++attempt>1)emit waitingForPackage(label);
-            if(offset)report(offset);
+            if(offset && attempt==1)report(offset);
             bool retryable=true;
             try {
+                alternate_=sources.value(0);
                 fetch(network,source,package.size,&file,{},report);
                 error=QStringLiteral("网络传输中断，请稍后重试。");
             } catch(const DownloadInterrupted& e) {
@@ -574,34 +648,88 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
     if(scriptsOnly && (!manifest.contains("expansions/script/procedure.lua") ||
         !manifest.contains("expansions/script/c572850.lua") || !manifest.contains("expansions/script/c94977269.lua")))
         fail(QStringLiteral("录像兼容脚本清单不完整。"));
-    // 仅新清单、缺少关键文件或主动修复时核对本地摘要。
+    // 先复用上次完成但尚未激活的快照，其次只读 MyCard 默认目录。
+    const bool initial=previous.isEmpty() && !scriptsOnly;
+    QStringList roots;
+    if(initial && QFileInfo(destination).isDir()) {
+        // 上次可能在安装超先行包前退出。完整快照校验通过后直接使用，避免重试时重复占盘。
+        bool intact=true;
+        for(auto it=manifest.cbegin();it!=manifest.cend();++it) {
+            checkCancelled();
+            const auto path=destination+"/"+it.key();rejectLinks(path);
+            if(!QFileInfo(path).isFile() || digest(path)!=it.value()){intact=false;break;}
+        }
+        if(intact && QFileInfo(destination+"/manifest.sha256").isFile()) {
+            rejectLinks(destination+"/manifest.sha256");
+            if(digest(destination+"/manifest.sha256")==QFileInfo(destination).fileName().toLatin1())return;
+        }
+        roots.append(destination);
+    }
+    if(initial && !library_.isEmpty() && QFileInfo(library_+"/ygopro").isDir())roots.append(library_+"/ygopro");
+    QTemporaryDir stage(home_+"/.staging-XXXXXX");if(!stage.isValid())fail(QStringLiteral("无法创建资源暂存目录。"));
     QJsonArray changed;QSet<QString> changedNames;int checked=0;
     for(auto it=manifest.cbegin();it!=manifest.cend();++it){
-        checkCancelled();const auto file=previous+"/"+it.key();if(!previous.isEmpty())rejectLinks(file);
-        if(previous.isEmpty() || !QFileInfo::exists(file) || digest(file)!=it.value()){changed.append(it.key());changedNames.insert(it.key());}
+        checkCancelled();
+        const auto target=stage.path()+"/"+it.key();
+        bool reused=false;
+        if(!previous.isEmpty()) {
+            const auto file=previous+"/"+it.key();rejectLinks(file);
+            reused=QFileInfo::exists(file) && digest(file)==it.value();
+        }
+        for(const auto& root:roots) {
+            if(copyVerified(root+"/"+it.key(),target,it.value())){reused=true;break;}
+        }
+        if(!reused){changed.append(it.key());changedNames.insert(it.key());}
         if(++checked%100==0)emit progress(QStringLiteral("正在核对资源 %1 / %2").arg(checked).arg(manifest.size()),double(checked)/manifest.size());
     }
-    if(previous==destination && changed.isEmpty()){return;}
-    // 完整初始化与增量修复都使用官方返回的同一份包清单及摘要。
-    const bool full=previous.isEmpty() && !scriptsOnly;
+    if(previous==destination && changed.isEmpty())return;
     QList<ResourcePackage> packages;
     if(!changed.isEmpty()) {
-        const QUrl endpoint(api(full?"metalinks":"update",module,version));
-        if(full)metadata(network,endpoint,8*1024*1024,label+QStringLiteral("下载信息"),{},&packages);
-        else packages=readPackageLinks(fetch(network,endpoint,8*1024*1024,nullptr,
-            QJsonDocument(changed).toJson(QJsonDocument::Compact)),&requestTrace);
+        if(!initial || changed.size()<manifest.size()) {
+            try {
+                packages=readPackageLinks(fetch(network,QUrl(api("update",module,version)),8*1024*1024,nullptr,
+                    QJsonDocument(changed).toJson(QJsonDocument::Compact)),&requestTrace);
+            } catch(const std::exception&) {
+                checkCancelled();
+                if(!initial)throw;
+                // 增量创建请求不重发，首装允许退回官方整包。
+            }
+        }
+        if(packages.isEmpty())metadata(network,QUrl(api("metalinks",module,version)),8*1024*1024,label+QStringLiteral("下载信息"),{},&packages);
     }
-    QTemporaryDir stage(home_+"/.staging-XXXXXX");if(!stage.isValid())fail(QStringLiteral("无法创建资源暂存目录。"));
-    for(auto it=manifest.cbegin();it!=manifest.cend();++it){
-        if(changedNames.contains(it.key()))continue;checkCancelled();const auto target=stage.path()+"/"+it.key();
-        if(!QDir().mkpath(QFileInfo(target).path()) || !QFile::copy(previous+"/"+it.key(),target))fail(QStringLiteral("无法准备未变更资源。"));
+    // 主动修复时，完整且未改变的快照在上面直接返回，不额外复制整份资源。
+    if(!previous.isEmpty())for(auto it=manifest.cbegin();it!=manifest.cend();++it) {
+        checkCancelled();
+        if(changedNames.contains(it.key()))continue;
+        const auto target=stage.path()+"/"+it.key();
+        rejectLinks(previous+"/"+it.key());
+        if(!QDir().mkpath(QFileInfo(target).path()) || !QFile::copy(previous+"/"+it.key(),target))
+            fail(QStringLiteral("无法准备未变更资源。"));
     }
     qint64 total=0,completed=0;for(const auto& p:packages)total+=p.size;
     for(const auto& package:packages){
         checkCancelled();const auto archive=home_+"/downloads/"+package.name;rejectLinks(archive);
         download(network,package,archive,label,completed,total);
-        completed+=package.size;emit progress(QStringLiteral("正在验证并解包资源…"),-1);
-        extractPackage(archive,stage.path(),manifest,changedNames);
+        completed+=package.size;emit progress(QStringLiteral("正在解包%1…").arg(label),-1);
+        for(int attempt=1;;++attempt) {
+            try {
+                extractPackage(archive,stage.path(),manifest,changedNames);
+                break;
+            } catch(const std::exception& e) {
+                checkCancelled();
+                const auto message=QString::fromUtf8(e.what());
+                const bool open=message==QStringLiteral("无法读取资源包。");
+                if(open && attempt<4){
+                    for(int wait=0;wait<attempt*5;++wait){checkCancelled();QThread::msleep(100);}
+                    continue;
+                }
+                const auto reason=open?"open":message.contains("校验")?"checksum":
+                    message.contains("路径")?"path":message.contains("写入") || message.contains("保存")?"write":"archive";
+                requestTrace.append(QStringLiteral("extract verified=1 reason=%1 attempt=%2 size=%3").arg(reason).arg(attempt).arg(package.size));
+                while(requestTrace.size()>4)requestTrace.removeFirst();
+                throw;
+            }
+        }
     }
     emit progress(QStringLiteral("正在校验资源完整性…"),-1);checked=0;
     for(auto it=manifest.cbegin();it!=manifest.cend();++it){checkCancelled();const auto file=stage.path()+"/"+it.key();rejectLinks(file);if(digest(file)!=it.value())fail(QStringLiteral("资源文件校验失败：")+it.key());if(++checked%100==0)emit progress(QStringLiteral("正在校验资源 %1 / %2").arg(checked).arg(manifest.size()),double(checked)/manifest.size());}

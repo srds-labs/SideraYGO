@@ -32,7 +32,9 @@ ApplicationWindow {
         if (/下载清单|下载包名称|下载包缺少/.test(statusText))return "下载信息不完整，请稍后重试。"
         if (/创建资源目录|保存资源状态/.test(statusText))return "无法保存游戏资源，请检查安装目录的写入权限。"
         if (/磁盘|空间|写入|不可写|暂存目录|保存下载/.test(statusText))return "请检查目录写入权限和磁盘剩余空间后重试。"
-        if (/解包|解压|资源包|校验/.test(statusText))return "资源包不完整或无法解包，请重新下载。"
+        if (/无法读取资源包/.test(statusText))return "资源包已校验通过。请关闭占用文件的程序，再继续解包。"
+        if (/资源包 SHA-256/.test(statusText))return "资源包校验失败，请重试下载。"
+        if (/解包|解压|资源包|校验/.test(statusText))return "资源准备失败，请复制诊断并反馈。"
         if (/连接|网络|HTTP|超时/.test(statusText))return "无法连接资源服务器，请检查网络后重试。"
         if (/另一版本决斗核心/.test(statusText))return "请先更新 Sidera 客户端。"
         if (/另一个 Sidera/.test(statusText))return "请等待另一个窗口更新完成后重试。"
@@ -63,7 +65,7 @@ ApplicationWindow {
             fillMode: Image.PreserveAspectFit; mipmap: true
         }
         Text {
-            text: startup.startupError ? "无法启动游戏" : startup.failed ? "资源下载未完成" : "正在准备游戏资源"
+            text: startup.startupError ? "无法启动游戏" : startup.failed ? (startup.statusText.includes("无法读取资源包") ? "暂时无法打开资源包" : "资源准备未完成") : "正在准备游戏资源"
             color: "#edf3ff"; font.pixelSize: 23; font.bold: true
         }
         RowLayout {
@@ -133,7 +135,7 @@ ApplicationWindow {
             }
             Item { Layout.fillWidth: true }
             Action { text: startup.startupError ? "关闭" : startup.failed ? "退出" : "取消"; onClicked: startup.quitRequested() }
-            Action { objectName: "resourceRetry"; visible: startup.failed; primary: true; text: "重试"; onClicked: startup.retryRequested() }
+            Action { objectName: "resourceRetry"; visible: startup.failed; primary: true; implicitWidth: 102; text: startup.statusText.includes("无法读取资源包") ? "继续解包" : "重试"; onClicked: startup.retryRequested() }
         }
     }
 }
