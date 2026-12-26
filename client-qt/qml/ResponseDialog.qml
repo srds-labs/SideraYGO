@@ -115,7 +115,10 @@ AnimatedDialog {
                 dialog.rightClicked()
         }
     }
-    property bool rightClickEnabled: requestSerial >= 0 && requestSerial === incomingRequest.serial
+    // 淡出时 request 仍是旧文案，requestSerial 可能已切到下一道场地询问。
+    readonly property bool currentPrompt: !covered && autoOpen && requestSerial >= 0
+        && requestSerial === incomingRequest.serial && request.serial === requestSerial
+    property bool rightClickEnabled: currentPrompt
         && (effectQuestion || counterPicks.length>0 || selected.length>0 || request.cancelable === true)
     onRightClicked: {
         if(requestSerial !== request.serial)return
@@ -158,8 +161,7 @@ AnimatedDialog {
     }
     // 临时查看卡堆只切换可见性，不重置已选种族、宣言输入或滚动位置。
     function syncVisibility() {
-        if (!covered && autoOpen && requestSerial>=0 && requestSerial===incomingRequest.serial && request.serial===requestSerial)
-            open()
+        if (currentPrompt) open()
         else close()
     }
     onCoveredChanged: {

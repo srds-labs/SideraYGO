@@ -1856,13 +1856,12 @@ ApplicationWindow {
         objectName: "rightClickArea"
         anchors.fill:parent;z:101;enabled:!deckEditorDialog.visible && !sky.settingsOpen
         acceptedButtons: Qt.RightButton
-        // 询问到达后可能还在播动画。等首帧显示再计时，同一询问收放菜单不重新计时。
+        // 请求可能先于画面到达。首帧显示后即可右键回答，不再额外等待。
         readonly property var serial: duelInteraction.request.serial
-        readonly property bool dialogShown: responseDialog.visible && responseDialog.requestSerial === serial
+        readonly property bool dialogShown: responseDialog.visible && responseDialog.currentPrompt
         readonly property bool asking: duelInteraction.chainPromptVisible
             || (dialogShown && (responseDialog.effectQuestion || responseDialog.request.cancelable === true))
         property var shownSerial
-        property double shownAt: 0
         onSerialChanged: shownSerial = undefined
         readonly property bool awaitingFrame: asking && shownSerial !== serial
         onAwaitingFrameChanged: if (awaitingFrame) window.update()
@@ -1870,21 +1869,21 @@ ApplicationWindow {
             target: rightClickArea.awaitingFrame ? window : null
             function onFrameSwapped() {
                 if (!rightClickArea.awaitingFrame) return
-                rightClickArea.shownAt = Date.now()
                 rightClickArea.shownSerial = rightClickArea.serial
             }
         }
-        // null 表示丢弃这次按下。按住跨过保护期或换了问题，松开时也不补交。
-        function clickTarget(now = Date.now()) {
+        // 首帧之前按下的右键不补交，换了询问或操作也不沿用上一次按下。
+        function clickTarget() {
             if (duelInteraction.chainExpanded || (duelInteraction.promptOpen && !duelInteraction.questionBelowPile))
                 return "back-" + serial
             if (dialogShown && (responseDialog.counterPicks.length || responseDialog.selected.length))
                 return "undo-" + serial
             if (duelInteraction.chainAsking || [12, 13].includes(duelInteraction.request.message)
                     || (dialogShown && responseDialog.request.cancelable)) {
-                if (!asking || shownSerial !== serial || now - shownAt < 120) return null
+                if (!asking || shownSerial !== serial) return null
+                return duelInteraction.questionBelowPile ? "pile-" + serial : serial
             }
-            return duelInteraction.questionBelowPile ? "pile-" + serial : (serial ?? -1)
+            return "action-" + serial
         }
         property var pressedTarget
         onPressed: pressedTarget = clickTarget()
