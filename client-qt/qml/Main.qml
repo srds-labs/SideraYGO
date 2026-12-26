@@ -678,12 +678,12 @@ ApplicationWindow {
                     clip: !window.preparingPractice && !homeTransition.moving
                     SpectatorBar {
                         session: window.session
-                        visible: window.spectating && session.watchAvailable && !window.videoRendering
+                        visible: window.spectating && !window.videoRendering
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: 8
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(parent.width-46,880)
-                        height: 96
+                        width: Math.min(parent.width-24,880)
+                        height: session.watchAvailable ? 82 : 54
                         z: 100
                     }
                     HomeLadder {
@@ -1080,16 +1080,6 @@ ApplicationWindow {
                             && !openingDuel.visible && !responseDialog.visible && !duelAnimations.presentationBusy
                         anchors.centerIn: parent
                     }
-                    IconAction {
-                        parent: railControls; z: 6; opacity: homeTransition.hands
-                        anchors.right: parent.right
-                        anchors.verticalCenter: parent.verticalCenter
-                        objectName: "exitSpectator"
-                        symbol: "exit-practice"; text: "退出观战"; caption: true
-                        onClicked: window.session.leave()
-                        height: handTimingControls.buttonHeight; width: height * 2.5
-                        font.pixelSize: Math.round(height * 0.37); iconSize: Math.round(height * 0.5)
-                    }
                 }
                 Item {
                     id:reserve
@@ -1187,16 +1177,9 @@ ApplicationWindow {
                     visible: !activityPanel.showSideCards
                     z: -1
                 }
-                Item {
-                    id: railControls
-                    visible: !activityPanel.showSideCards && window.spectating
-                    y: fieldStatus.y + fieldStatus.height
-                    width: parent.width
-                    height: visible ? handTimingControls.buttonHeight : 0
-                }
                 ColumnLayout {
                     visible: !activityPanel.showSideCards
-                    anchors.top: railControls.bottom; anchors.topMargin: 10
+                    anchors.top: parent.top; anchors.topMargin: fieldStatus.y + fieldStatus.height + 10
                     anchors.bottom: communication.top; anchors.bottomMargin: 10
                     width: parent.width
                     spacing: 6

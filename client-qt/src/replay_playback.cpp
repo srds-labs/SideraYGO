@@ -199,6 +199,7 @@ void DuelSession::setAnimationBusy(bool busy) {
         presentationTimer_.start(0);
     }
     // 步间计时已到时由动画结束通知续播，避免高速播放每步额外轮询一帧。
+    if(!busy && watch_.playing && watch_.waitingForFrame)watch_.tick.start(0);
     if(!busy && replayPlaying_ && videoDelay_<0 && !replayTimer_.isActive())replayTimer_.start(0);
 }
 void DuelSession::scheduleReplayStep(int ms) {
@@ -227,6 +228,17 @@ int DuelSession::advanceVideoStep() {
     stepReplay();
     return error_.isEmpty()?videoDelay_:-1;
 }
+int DuelSession::replayGap(const QByteArray& message,int next) {
+    const int kind=quint8(message[0]);
+    // 同一叠内的排序刷新仍保留原步号，整组回收后不为每张再停一次。
+    int gap=kind==50 && message.size()==17 && message[6]==1 && message[10]==1 && message[5]==message[9] ? 0 : 160;
+    // 盖放动作已经落地，紧随的公开直接在原位翻牌。
+    if(kind==54 && next==31)gap=0;
+    else if(kind==70)gap=340; // 发动及入链轨迹
+    else if(kind==75 || kind==76)gap=380; // 无效结果
+    else if(kind==61 || kind==63 || kind==65 || kind==71)gap=80; // 前一动作已演出
+    return gap;
+}
 void DuelSession::stepReplay() {
     if(!replayMode_)return;
     replayTimer_.stop();
@@ -244,13 +256,8 @@ void DuelSession::stepReplay() {
         const auto& message=step.first();const int kind=quint8(message[0]);
         syncReplayChat();
         updateEvent(message);playMessageSound(message);emit stateChanged();
-        // 同一叠内的排序刷新仍保留原步号，整组回收后不为每张再停一次。
-        int gap=kind==50 && message.size()==17 && message[6]==1 && message[10]==1 && message[5]==message[9] ? 0 : 160;
-        // 盖放动作已经落地，紧随的公开直接在原位翻牌。
-        if(kind==54 && replayPosition_<replayLength() && replaySteps_[replayPosition_].frames.first()[0]==31)gap=0;
-        else if(kind==70)gap=340; // 发动及入链轨迹
-        else if(kind==75 || kind==76)gap=380; // 无效结果
-        else if(kind==61 || kind==63 || kind==65 || kind==71)gap=80; // 前一动作已演出
+        const int next=replayPosition_<replayLength()?quint8(replaySteps_[replayPosition_].frames.first()[0]):0;
+        const int gap=replayGap(message,next);
         int duration=scaled(gap);
         if(kind!=6)for(const auto& value:visualEvents(message,before)) {
             auto event=value.toMap();

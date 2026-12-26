@@ -59,6 +59,7 @@ DuelSession::DuelSession(QObject* parent):QObject(parent) {
     watch_.settle.setSingleShot(true);
     connect(&watch_.settle,&QTimer::timeout,this,&DuelSession::finishWatchSync);
     connect(&watch_.tick,&QTimer::timeout,this,&DuelSession::tickWatch);
+    watch_.tick.setSingleShot(true);
     watch_.tick.setTimerType(Qt::PreciseTimer);
     shadowSync_.setSingleShot(true);
     shadowTimeout_.setSingleShot(true);
@@ -412,19 +413,36 @@ void DuelSession::receive() {
                     cancelReconnect();
                 clearReplyWait();
             } else if(tipTimer_.isActive())restartReplyWait();
+            // 回看尚未赶上时，让本局结算等待最后一步，避免提前展示胜负和销毁游标。
+            // 到达下一局的开局必须先结算旧局，不能把两局帧混入同一条进度。
+            const bool newGame=op==1 && data.size()>1 && data[1]==4;
+            if(watch_.holdingResult && (newGame || pendingPresentation_.size()>=4095))watchLatest();
+            if(watch_.view && (watch_.playing || watch_.position<watchLength())
+                && (op==0x16 || op==7 || op==8 || (op==1 && data.size()>1 && data[1]==5)))
+                watch_.holdingResult=true;
+            if(watch_.holdingResult) {
+                pendingPresentation_.append({op,data.mid(1)});
+                continue;
+            }
             // 一次收包中的连续移动一起检查，单张不额外等下一次收包。
             // 直接观战时首批帧是进房同步。即使分多个 TCP 包也不排队播放旧演出。
-            if(op==1 && data.size()>1 && data[1]==4 && observer() && joined_) {
+            if(newGame && observer() && joined_) {
                 clearWatch();
-                watch_.syncing=wantObserver_ && gameNumber_==0
-                    && (arenaDuel_ || (watch_.joined.isValid() && watch_.joined.elapsed()<2000));
+                const bool justJoined=watch_.joined.isValid() && watch_.joined.elapsed()<2000;
+                // 房内正在放猜拳等开局演出时，是现场开局，不是中途入场的历史包。
+                const bool initial=gameNumber_==0 && (arenaDuel_ || justJoined);
+                const bool bufferedRound=gameNumber_>0 && arenaDuel_ && justJoined;
+                watch_.syncing=wantObserver_ && (initial || bufferedRound)
+                    && !presentationTimer_.isActive() && pendingPresentation_.isEmpty();
             }
             if(skipWatchPresentation() && (op==1 || op==0x18 || op==0x30)) {
                 handle(op,data.mid(1));
                 continue;
             }
             const bool move=presentationEnabled_ && op==1 && data.size()>1 && data[1]==50;
-            if(ordered && (move || (presentationEnabled_ && presentationTimer_.isActive()) || request_.value("localOnly").toBool() || !pendingPresentation_.isEmpty())) {
+            const bool queued=move || (presentationEnabled_ && presentationTimer_.isActive())
+                || request_.value("localOnly").toBool() || !pendingPresentation_.isEmpty();
+            if(ordered && queued) {
                 if(pendingPresentation_.size()>=4096) throw Error("待播放决斗消息过多");
                 pendingPresentation_.append({op,data.mid(1)});
             } else handle(op,data.mid(1));
@@ -441,6 +459,7 @@ void DuelSession::startPresentationTimer(int duration,bool moving) {
     presentationTimer_.start(duration+(waitingForLanding_?250:0));
 }
 void DuelSession::drainPresentation() {
+    if(watch_.holdingResult)return;
     try {
         QVariantList landingCues;
         while(active_ && !presentationTimer_.isActive() && (drainingDisconnect_ || !request_.value("localOnly").toBool()) && !pendingPresentation_.isEmpty()) {
@@ -643,6 +662,16 @@ bool DuelSession::saveReplayById(quint64 id,const QUrl& url) {
     // 保存窗口打开期间列表可能淘汰旧记录，不能用旧行号保存另一局。
     error_=QStringLiteral("这份录像已不在列表中，请重新选择。");emit changed();return false;
 }
+void DuelSession::appendChat(const QVariant& entry) {
+    const auto row=entry.toMap();
+    chatEntries_.append(entry);
+    chatMessages_.append(QStringLiteral("%1：%2").arg(row["author"].toString(),row["text"].toString()));
+    if(chatEntries_.size()>100) {
+        chatEntries_.removeFirst();
+        chatMessages_.removeFirst();
+        ++chatOffset_;
+    }
+}
 void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingCues) {
     if(op==7 || op==8 || op==0x16 || (op==1 && body.startsWith(char(5))))clearWatch();
     Reader r(body);
@@ -740,12 +769,18 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             :own?QStringLiteral("我方"):QStringLiteral("对方"))
             :QStringLiteral("观战");
         // 保留发送者身份，不从昵称或正文反推；同名玩家也能正确区分。
-        chatEntries_.append(QVariantMap{{"author",author},{"text",text},{"side",side},{"role",role},
-            {"self",isPlayer&&!observer()&&authorSeat==seat_},{"seat",authorSeat}});
-        chatMessages_.append(QStringLiteral("%1：%2").arg(author,text));
-        while(chatMessages_.size()>100) chatMessages_.removeFirst();
-        while(chatEntries_.size()>100) {chatEntries_.removeFirst();++chatOffset_;}
-        emit soundRequested("chatmessage");
+        const QVariantMap entry{{"author",author},{"text",text},{"side",side},{"role",role},
+            {"self",isPlayer&&!observer()&&authorSeat==seat_},{"seat",authorSeat}};
+        // 原始发言的座位与录像锚点在收包时确定，只有观战展示等到对应画面。
+        if(watch_.clock.isValid() && chatClock_.isValid()) {
+            recordWatchChat(entry);
+            if(watch_.clock.isValid()) {
+                showWatchChat();
+                break;
+            }
+        }
+        appendChat(entry);
+        if(!skipWatchPresentation())emit soundRequested("chatmessage");
         break;
     }
     case 0x02: {

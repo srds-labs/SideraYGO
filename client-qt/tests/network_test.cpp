@@ -4224,7 +4224,7 @@ private slots:
         QTRY_COMPARE(s.state().turn,1);
         QCOMPARE(sent.size(),0);
     }
-    void spectatorStartsLiveAndRewinds() {
+    void spectatorStartsAtFirstStepAndCatchesUp() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
         DuelSession s;
         s.setPresentationEnabled(true);
@@ -4240,12 +4240,23 @@ private slots:
         peer->write(wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(1,draw(0,0))
             +wire::packet(0x30));
         QTRY_VERIFY(s.watchAvailable());
-        QVERIFY(s.watchLive());
-        QCOMPARE(s.state().handSize(0),1);
-        QCOMPARE(s.state().turn,1);
-        QCOMPARE(s.watchTurns().size(),1);
+        // 收齐进房历史时自动从开局播放，不能先露出最新场面或播放整批音效。
+        QVERIFY(!s.watchLive() && s.watchPlaying());
+        QCOMPARE(s.watchLength(),3);
+        QCOMPARE(s.watchPosition(),0);
+        QCOMPARE(s.watchTurns(),QList<int>{2});
+        QCOMPARE(s.state().turn,0);
+        QCOMPARE(s.state().handSize(0),0);
+        QCOMPARE(s.state().handSize(1),0);
         QCOMPARE(animations.size(),0);
         QCOMPARE(sounds.size(),0);
+        QTRY_COMPARE(s.state().handSize(1),1);
+        QVERIFY(!s.state().seesPrivateCards(1) && !s.state().seesPrivateCards(0));
+        QVERIFY(!s.replayMode());
+        QTRY_VERIFY(s.watchLive());
+        QCOMPARE(s.watchPosition(),3);
+        QCOMPARE(s.state().handSize(0),1);
+        QCOMPARE(s.state().turn,1);
         const auto history=s.duelHistory();
         s.seekWatch(0);
         QVERIFY(!s.watchLive() && !s.watchPlaying());
@@ -4257,15 +4268,18 @@ private slots:
         QVERIFY(!s.state().seesPrivateCards(1) && !s.state().seesPrivateCards(0));
         QVERIFY(!s.replayMode());
         const auto paused=s.watchPosition();
-        const int count=animations.size();
+        const auto count=animations.size();
         peer->write(wire::packet(1,QByteArray::fromHex("5b00e8030000"))+chatPacket(1,"hello"));
-        QTRY_VERIFY(!s.chatMessages().isEmpty());
+        QTRY_COMPARE(s.watchLength(),4);
+        QVERIFY(s.chatMessages().isEmpty());
         QCOMPARE(s.state().lp[0],8000);
         QCOMPARE(s.watchPosition(),paused);
         s.watchLatest();
         QVERIFY(s.watchLive());
+        QCOMPARE(s.watchPosition(),4);
         QCOMPARE(s.state().lp[0],7000);
         QCOMPARE(s.state().handSize(0),1);
+        QTRY_COMPARE(s.chatMessages().size(),1);
         QCOMPARE(animations.size(),count);
         s.playWatch(false);
         QVERIFY(!s.watchLive());
@@ -4275,6 +4289,201 @@ private slots:
         QVERIFY(s.watchLive());
         s.leave();
         QVERIFY(s.watchTurns().isEmpty());
+    }
+    void spectatorIdleTimeDoesNotAdvanceSteps() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        s.watchLatest();
+        QCOMPARE(s.watchLength(),1);
+        // 等待、区域与单卡查询、内部提示和计时包均不占可见步。
+        peer->write(wire::packet(1,QByteArray::fromHex("03"))
+            +wire::packet(1,QByteArray::fromHex("060004"))
+            +wire::packet(1,QByteArray::fromHex("0700010004000000"))
+            +wire::packet(1,QByteArray::fromHex("02010001000000"))
+            +wire::packet(1,QByteArray::fromHex("02030001000000"))
+            +wire::packet(0x18,QByteArray::fromHex("00006400")));
+        QTRY_COMPARE(s.info()["ownTime"].toInt(),100);
+        // 让真实计时器至少扣一秒，进度和回合刻度仍原地不动。
+        QTRY_VERIFY_WITH_TIMEOUT(s.info()["ownTime"].toInt()<100,3000);
+        QCOMPARE(s.watchLength(),1);
+        QCOMPARE(s.watchPosition(),1);
+        QCOMPARE(s.watchTurns(),QList<int>{1});
+        peer->write(wire::packet(1,draw(0,0))+wire::packet(1,QByteArray::fromHex("5b00e8030000")));
+        QTRY_COMPARE(s.state().lp[0],7000);
+        QCOMPARE(s.watchLength(),3);
+        s.seekWatch(1);
+        QCOMPARE(s.state().handSize(0),0);
+        s.seekWatch(2);
+        QCOMPARE(s.state().handSize(0),1);
+        QCOMPARE(s.state().lp[0],8000);
+        s.watchLatest();
+        QCOMPARE(s.state().lp[0],7000);
+    }
+    void spectatorChatFollowsSteps() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QSignalSpy sounds(&s,&DuelSession::soundRequested);
+        const auto chatSounds=[&]{
+            int count=0;
+            for(const auto& sound:sounds)if(sound[0].toString()==QStringLiteral("chatmessage"))++count;
+            return count;
+        };
+        const auto lines=[&]{
+            QStringList texts;
+            for(const auto& item:s.chatEntries())texts.append(item.toMap()["text"].toString());
+            return texts;
+        };
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,QByteArray::fromHex("2800"))+chatPacket(0,"one")
+            +wire::packet(1,draw(0,0))+chatPacket(1,"two")+chatPacket(1,"two")
+            +wire::packet(1,draw(1,0))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        s.seekWatch(0);
+        QCOMPARE(s.watchLength(),3);
+        QVERIFY(lines().isEmpty() && s.chatMessages().isEmpty());
+        const QStringList throughTwo{"one","two","two"};
+        for(int i=0;i<2;++i) {
+            s.seekWatch(2);
+            QCOMPARE(lines(),throughTwo); // 两次相同原文都保留，来回拖动不追加副本。
+            QCOMPARE(s.chatMessages().size(),3);
+            s.seekWatch(1);
+            QCOMPARE(lines(),QStringList{"one"});
+            QCOMPARE(s.chatMessages().size(),1);
+        }
+        // 用末尾的抽卡标记网络已处理完这一批，不能靠等待固定毫秒判断消息已到。
+        peer->write(wire::packet(1,QByteArray::fromHex("5b00e8030000"))+chatPacket(0,"four")
+            +wire::packet(1,draw(1,0)));
+        QTRY_COMPARE(s.watchLength(),5);
+        QCOMPARE(s.watchPosition(),1);
+        QCOMPARE(lines(),QStringList{"one"});
+        QCOMPARE(s.state().lp[0],8000);
+        s.seekWatch(3);
+        QCOMPARE(lines(),throughTwo);
+        s.seekWatch(4);
+        const QStringList throughFour{"one","two","two","four"};
+        QCOMPARE(lines(),throughFour);
+        QCOMPARE(s.state().lp[0],7000);
+        s.seekWatch(0);
+        QVERIFY(lines().isEmpty());
+        s.watchLatest();
+        QCOMPARE(lines(),throughFour);
+        QCOMPARE(s.chatMessages().size(),4);
+        QCOMPARE(chatSounds(),0);
+        peer->write(chatPacket(1,"live"));
+        QTRY_COMPARE(s.chatEntries().size(),5);
+        QCOMPARE(lines().last(),QStringLiteral("live"));
+        QCOMPARE(chatSounds(),1);
+        QCOMPARE(s.watchLength(),5);
+        s.seekWatch(4);
+        QCOMPARE(lines(),throughFour);
+        s.watchLatest();
+        QCOMPARE(s.chatEntries().size(),5);
+        QCOMPARE(chatSounds(),1);
+    }
+    void spectatorChatStartsNewGame() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QByteArray info(20,'\0');info[5]=1; // 比赛模式
+        peer->write(wire::packet(0x12,info)+wire::packet(0x13,QByteArray(1,char(7)))
+            +wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,draw(0,0))+chatPacket(0,"G1")+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        s.watchLatest();
+        QCOMPARE(s.chatEntries().size(),1);
+        peer->write(wire::packet(1,QByteArray::fromHex("050001"))+wire::packet(8));
+        QTRY_VERIFY(!s.inDuel() && !s.watchAvailable());
+        s.confirmResult();
+        // 观战席可能直接收到 G2 的 MSG_START，且 G2 的第一步与 G1 的步号相同。
+        peer->write(wire::packet(1,start(0x11))+wire::packet(1,draw(1,0))+chatPacket(1,"G2")
+            +wire::packet(1,draw(0,0))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable() && s.watchLength()==2);
+        s.seekWatch(0);
+        QVERIFY(s.chatEntries().isEmpty() && s.chatMessages().isEmpty());
+        s.seekWatch(1);
+        QCOMPARE(s.chatEntries().size(),1);
+        QCOMPARE(s.chatEntries().first().toMap()["text"].toString(),QStringLiteral("G2"));
+        s.watchLatest();
+        QCOMPARE(s.chatMessages().size(),1);
+        QCOMPARE(s.chatEntries().first().toMap()["text"].toString(),QStringLiteral("G2"));
+    }
+    void spectatorQueuedChatStaysWithAction() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        s.setPresentationEnabled(true);
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchLive() && s.watchAvailable());
+        // 第二次扣血和观众发言到达时，第一次扣血仍在演出。
+        const auto damage=wire::packet(1,QByteArray::fromHex("5b00e8030000"));
+        peer->write(damage+damage+chatPacket(7,"second"));
+        QTRY_COMPARE(s.chatEntries().size(),1);
+        QCOMPARE(s.watchLength(),2);
+        s.seekWatch(1);
+        QCOMPARE(s.state().lp[0],7000);
+        QVERIFY(s.chatMessages().isEmpty());
+        s.seekWatch(2);
+        QCOMPARE(s.state().lp[0],6000);
+        QCOMPARE(s.chatEntries().size(),1);
+        QCOMPARE(s.chatEntries().first().toMap()["side"].toString(),QStringLiteral("observer"));
+    }
+    void spectatorQueuedChatKeepsPlayerSeat() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        s.setPresentationEnabled(true);
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        auto a=wire::utf16("Alice",20);wire::u8(a,0);auto b=wire::utf16("Bob",20);wire::u8(b,1);
+        peer->write(room(7)+wire::packet(0x20,a)+wire::packet(0x20,b)
+            +wire::packet(0x15)+wire::packet(1,start(0x11))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchLive() && s.watchAvailable());
+        // 后攻换位时已收到的发言，不能被后续的换备通知改掉署名。
+        const auto damage=wire::packet(1,QByteArray::fromHex("5b00e8030000"));
+        peer->write(damage+damage+chatPacket(0,"end")+wire::packet(8));
+        QTRY_VERIFY(!s.inDuel());
+        QCOMPARE(s.chatMessages(),QStringList{QStringLiteral("Bob：end")});
+    }
+    void spectatorCatchesUpBeforeResult() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"viewer","room",true));
+        s.markArenaDuel();
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(7)+wire::packet(0x15)+wire::packet(1,start(0x10))
+            +wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(0x30));
+        QTRY_VERIFY(s.watchAvailable());
+        s.seekWatch(0);
+        peer->write(wire::packet(1,draw(0,0))+chatPacket(0,"end")
+            +wire::packet(1,QByteArray::fromHex("050001"))+wire::packet(0x16));
+        peer->disconnectFromHost();
+        QTRY_COMPARE(s.watchLength(),2);
+        QVERIFY(!s.resultPending() && s.chatMessages().isEmpty());
+        s.seekWatch(1);
+        QCOMPARE(s.state().turn,1);
+        QVERIFY(!s.resultPending() && s.chatMessages().isEmpty());
+        s.setPresentationEnabled(true);
+        s.setAnimationBusy(true); // 窗口隐藏时没有落地帧通知。
+        s.playWatch(true);
+        QTRY_COMPARE(s.watchPosition(),2);
+        QCOMPARE(s.chatMessages().size(),1);
+        QTRY_VERIFY(s.resultPending());
+        QCOMPARE(s.state().winner,0);
+        QVERIFY(!s.watchAvailable());
+        s.leave();
     }
     void spectatorSnapshotIsEarliestFrame() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));

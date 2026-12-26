@@ -143,7 +143,8 @@ Item {
                 implicitHeight: 36; maximumLength: 255
                 font.pixelSize: 16; color: Theme.text
                 leftPadding: 9; rightPadding: 74
-                placeholderText: panel.session.joined || panel.session.inDuel ? "输入消息" : "加入房间后聊天"
+                placeholderText: panel.session.watchLive === false ? "发送到直播间"
+                    : panel.session.joined || panel.session.inDuel ? "输入消息" : "加入房间后聊天"
                 enabled: panel.session.active && panel.session.joined && !panel.session.reconnecting
                 onEnabledChanged: if (!enabled) picker.close()
                 background: GlassInput {}

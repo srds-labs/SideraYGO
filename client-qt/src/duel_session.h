@@ -65,7 +65,7 @@ class DuelSession : public QObject {
     Q_PROPERTY(bool watchLive READ watchLive NOTIFY watchChanged)
     Q_PROPERTY(bool watchPlaying READ watchPlaying NOTIFY watchChanged)
     Q_PROPERTY(int watchPosition READ watchPosition NOTIFY watchChanged)
-    Q_PROPERTY(int watchDuration READ watchDuration NOTIFY watchChanged)
+    Q_PROPERTY(int watchLength READ watchLength NOTIFY watchChanged)
     Q_PROPERTY(QList<int> watchTurns READ watchTurns NOTIFY watchChanged)
     Q_PROPERTY(bool replayMode READ replayMode NOTIFY changed)
     Q_PROPERTY(bool replayPlaying READ replayPlaying NOTIFY changed)
@@ -109,10 +109,10 @@ public:
     bool watchAvailable() const;
     bool watchLive() const {return !watch_.view;}
     bool watchPlaying() const {return watchLive() || watch_.playing;}
-    int watchPosition() const {return watchLive()?watchDuration():watch_.position;}
-    int watchDuration() const;
+    int watchPosition() const {return watchLive()?watchLength():watch_.position;}
+    int watchLength() const {return watch_.frames.isEmpty()?0:watch_.frames.last().step;}
     QList<int> watchTurns() const {return watch_.turns;}
-    Q_INVOKABLE void seekWatch(int ms);
+    Q_INVOKABLE void seekWatch(int step);
     Q_INVOKABLE void playWatch(bool play);
     Q_INVOKABLE void watchLatest();
     bool replayMode() const {return replayMode_;}
@@ -167,13 +167,19 @@ public:
     QString error() const { return error_; }
     QVariantList players() const;
     int messageOffset() const {return messageOffset_;}
-    int chatOffset() const {return chatOffset_;}
+    int chatOffset() const {return watch_.view ? watch_.view->chatOffset_ : chatOffset_;}
     QStringList messages() const { return messages_; }
     QVariantList duelHistory() const {return watch_.view ? watch_.view->journal_.entries() : journal_.entries();}
     QVariantList historyGroups() const {return watch_.view ? watch_.view->journal_.groups() : journal_.groups();}
-    QStringList chatMessages() const { return chatMessages_; }
+    QStringList chatMessages() const {
+        if(watch_.syncing && arenaDuel_)return {};
+        return watch_.view ? watch_.view->chatMessages_ : chatMessages_;
+    }
     bool hasReplayChat() const {return replayMode_ && !replayChat_.isEmpty();}
-    QVariantList chatEntries() const { return chatEntries_; }
+    QVariantList chatEntries() const {
+        if(watch_.syncing && arenaDuel_)return {};
+        return watch_.view ? watch_.view->chatEntries_ : chatEntries_;
+    }
     QString chatNotice() const { return chatNotice_; }
     QVariantMap info() const;
     QList<quint32> recentOwnCards() const {return recentCards(0);}
@@ -274,24 +280,34 @@ private:
     double replaySpeed_=1;
     // 只保存当前小局观战连接实际收到的公开消息。回看游标独立，实时场面始终继续结算。
     struct WatchFrame {
-        int ms;
+        int step;
         QByteArray body;
         int player;
         int seconds[2];
     };
+    struct WatchChat {
+        int step;
+        QVariant entry;
+    };
     struct Watch {
         QVector<WatchFrame> frames;
+        QVector<WatchChat> chat;
         QList<int> turns;
         std::unique_ptr<DuelSession> view;
         QTimer tick, settle;
-        QElapsedTimer joined, clock, playback;
-        int bytes=0, cursor=0, position=0, offset=0, clockMask=0;
+        QElapsedTimer joined, clock;
+        int bytes=0, cursor=0, position=0, chatCursor=0, liveChatCursor=0, clockMask=0;
         bool playing=false, syncing=false, snapshot=false, flushing=false;
+        bool waitingForFrame=false, holdingResult=false;
     } watch_;
     void clearWatch();
     void recordWatch(const QByteArray& body);
     void finishWatchSync();
-    void advanceWatch(int target,bool animate);
+    int advanceWatch(int target,bool animate);
+    void recordWatchChat(const QVariant& entry);
+    void showWatchChat();
+    void appendChat(const QVariant& entry);
+    static int replayGap(const QByteArray& message,int next);
     void tickWatch();
     void flushWatch();
     bool skipWatchPresentation() const {return watch_.syncing || watch_.flushing || bool(watch_.view);}
