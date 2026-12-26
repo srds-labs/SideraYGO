@@ -55,6 +55,10 @@ Item {
                 c.closePath();fill(.1);c.stroke();dot(0,0,6.5,.08);c.stroke()
             }else if(glyph===7){
                 c.lineWidth=3.5;dot(20,20,14,.08);c.stroke();line(30,30,42,42)
+            }else if(glyph===8){
+                c.lineWidth=3.65
+                c.beginPath();c.arc(24,25,17,-Math.PI*0.31,Math.PI*1.31);c.stroke()
+                line(24,4,24,22)
             }
         }
     }

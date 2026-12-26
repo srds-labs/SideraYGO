@@ -55,6 +55,18 @@ Item {
             tryCompare(ui,"visibility",Window.Maximized)
             verify(dialog.visible)
             dialog.close()
+            tryCompare(dialog,"visible",false)
+            testDriver.pressF11(ui.contentItem)
+            tryCompare(ui,"visibility",Window.FullScreen)
+            const power=findChild(ui,"homeExit"), exit=findChild(ui,"exitDialog")
+            tryVerify(()=>power.visible && power.enabled)
+            waitForRendering(ui.contentItem)
+            mouseClick(power)
+            tryCompare(exit,"opened",true)
+            compare(ui.visibility,Window.FullScreen)
+            const back=findChild(exit.contentItem,"exitCancelButton")
+            mouseClick(back.parent.children.find(button=>button.text==="退出"))
+            tryCompare(ui,"visible",false)
         }
     }
 }

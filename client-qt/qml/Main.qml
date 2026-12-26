@@ -231,8 +231,9 @@ ApplicationWindow {
     // 换备通过后仍保留上一局胜负，直到下一局开局。比赛以整场结束通知为准。
     readonly property bool unfinishedDuel: !session.practiceMode && !session.observer && !session.replayMode
         && (session.siding || (session.inDuel && (session.info.match || !session.info.finished)))
+    readonly property bool closeBlocked: clientPhase === "installing" || clientPhase === "pausing"
     onClosing: event => {
-        if (clientPhase === "installing" || clientPhase === "pausing") {
+        if (closeBlocked) {
             event.accepted = false
             return
         }
@@ -720,10 +721,13 @@ ApplicationWindow {
                         editEnabled: window.deckAvailable
                         replayEnabled: !window.session.active && !client.engine.busy && !client.mycard.busy
                         searchEnabled: client.cardCount > 0
+                        exitVisible: client.homeMode && !window.session.active && !client.mycard.matching && !client.engine.hosting
+                        exitEnabled: workspace.resourceHomeIdle && !window.closeBlocked
                         onEditRequested: window.editHomeDeck()
                         onSearchRequested: homeCardSearch.open()
                         onReplayRequested: replayLibrary.open()
                         onSettingsRequested: sky.configure()
+                        onExitRequested: exitDialog.open()
                     }
                     RowLayout {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -1808,7 +1812,8 @@ ApplicationWindow {
     AnimatedDialog {
         id: exitDialog; objectName: "exitDialog"; presentationCenter: workspace.dialogCenter; z: 3000
         confirmation: !window.exitDeck.hasUnsavedDraft && !window.session.unsavedReplayCount && !window.videoExport?.busy
-        title: "退出游戏？"; width: 376; modal: true; closePolicy: Popup.NoAutoClose
+        title: "退出游戏？"; width: confirmation && !window.unfinishedDuel ? 320 : 376
+        modal: true; closePolicy: Popup.NoAutoClose
         ColumnLayout {
             width: parent.width; spacing: 16
             Label { horizontalAlignment: exitDialog.confirmation ? Text.AlignHCenter : Text.AlignLeft; text: "对局仍在进行，退出会断开连接。"; visible: window.unfinishedDuel; color: Theme.secondary; font.pixelSize: 15; Layout.fillWidth: true; wrapMode: Text.Wrap }
@@ -1818,12 +1823,12 @@ ApplicationWindow {
                     visible: window.exitDeck.hasUnsavedDraft; color: Theme.text }
             Label { text: window.session.unsavedReplayCount+" 份录像尚未保存。"; visible: window.session.unsavedReplayCount>0; color: Theme.text }
             Label { text: "退出将取消正在导出的视频。"; visible: !!window.videoExport?.busy; color: Theme.error }
-            Label { Layout.alignment: Qt.AlignHCenter; text: "现在可以安全退出。"; visible: !window.unfinishedDuel && !window.exitDeck.hasUnsavedDraft && !window.session.unsavedReplayCount && !window.videoExport?.busy; color: Theme.text }
             Label { text: window.exitDeck.error; visible: !!text; color: Theme.error; Layout.fillWidth: true; wrapMode: Text.Wrap }
             Flow {
                 Layout.fillWidth: true; spacing: 6
                 visible: window.exitDeck.hasUnsavedDraft || window.session.unsavedReplayCount > 0
                 UiButton {
+                    objectName: "exitSaveDeck"
                     outlined: true
                     text: window.exitDeck === client.deckEditor ? "保存卡组" : window.rankDocument ? "保存天梯卡组" : "保存录像卡组"; visible: window.exitDeck.hasUnsavedDraft
                     onClicked: {
@@ -1835,6 +1840,7 @@ ApplicationWindow {
             }
             ConfirmationActions {
                 cancelName: "exitCancelButton"
+                confirmEnabled: !window.closeBlocked
                 confirmText: "退出"; confirmIcon: "exit-practice"
                 onCanceled: exitDialog.close()
                 onConfirmed: { window.exitApproved = true; window.close() }

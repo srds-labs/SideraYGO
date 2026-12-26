@@ -453,6 +453,7 @@ Item {
                 verify(client.homeMode && ui.preparingPractice && bar.visible && box.enabled)
                 verify(!item("practicePreparation").visible && !item("homeReplay").enabled)
                 verify(item("homeEdit").enabled && item("homeSettings").enabled)
+                verify(!item("homeExit").visible)
                 mouseClick(item("homeSearch"));tryCompare(item("homeCardSearch"),"opened",true)
                 item("homeCardSearch").close();tryCompare(item("homeCardSearch"),"visible",false)
                 tryCompare(bar,"opacity",1)
@@ -887,6 +888,40 @@ Item {
                 ui.width=1440;ui.height=940
             }
         }
+        function test_homeExit(){
+            client.enableHome()
+            const power=item("homeExit"), hint=item("homeExitHint"), dialog=item("exitDialog")
+            tryVerify(()=>power.visible && power.enabled)
+            compare(power.text,"退出游戏")
+            waitForRendering(ui.contentItem)
+            mouseMove(power,power.width/2,power.height/2)
+            tryCompare(hint,"visible",true)
+            verify(power.lit)
+            mouseClick(power)
+            tryCompare(dialog,"opened",true)
+            verify(ui.visible && dialog.confirmation && !hint.visible)
+            compare(dialog.width,320)
+            mouseClick(findChild(dialog.contentItem,"exitCancelButton"))
+            tryCompare(dialog,"visible",false)
+            verify(ui.visible && !ui.exitApproved)
+
+            const deck=client.deckEditor
+            verify(deck.add(89631139))
+            try {
+                const before=JSON.stringify(deck.data)
+                mouseClick(power)
+                tryCompare(dialog,"opened",true)
+                verify(!dialog.confirmation)
+                verify(findChild(dialog.contentItem,"exitSaveDeck").visible)
+                mouseClick(findChild(dialog.contentItem,"exitCancelButton"))
+                tryCompare(dialog,"visible",false)
+                compare(JSON.stringify(deck.data),before)
+                verify(deck.hasUnsavedDraft && ui.visible)
+            } finally {
+                dialog.close()
+                deck.undo()
+            }
+        }
         function test_homeShortcutsAndSettings(){
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
@@ -896,9 +931,14 @@ Item {
             compare(findChild(item("homeHeader"),"homeMenu"),null)
             const entries=["homeEdit","homeSearch","homeReplay","homeSettings"].map(item)
             compare(entries.map(button=>button.text),["卡组编辑","卡片查询","录像库","设置"])
-            for(const size of [[1100,760],[1440,940],[2560,1377]]){
+            for(const size of [[960,540],[1100,760],[1440,940],[2560,1440],[2560,1377]]){
                 ui.width=size[0];ui.height=size[1]
                 waitForRendering(ui.contentItem);wait(100)
+                const power=item("homeExit"), settings=item("homeSettings"), logo=item("homeLogo")
+                verify(power.visible && power.enabled)
+                verify(power.mapToItem(settings,0,0).x>settings.width)
+                verify(power.mapToItem(ui.contentItem,power.width,0).x<=ui.width)
+                verify(logo.mapToItem(entries[0],logo.width,0).x<0)
                 for(let i=0;i<entries.length;++i) {
                     verify(entries[i].visible && entries[i].enabled)
                     if(i)verify(entries[i].x>=entries[i-1].x+entries[i-1].width)
@@ -1143,6 +1183,14 @@ Item {
             tryCompare(client.session,"unsavedReplayCount",1)
             client.session.leave()
             tryVerify(()=>item("homeReplay").enabled && item("homeReplay").visible)
+            tryCompare(item("homeExit"),"enabled",true)
+            mouseClick(item("homeExit"))
+            const warning=item("exitDialog")
+            tryCompare(warning,"opened",true)
+            verify(!warning.confirmation && findChild(warning.contentItem,"exitSaveReplay").visible)
+            mouseClick(findChild(warning.contentItem,"exitCancelButton"))
+            tryCompare(warning,"visible",false)
+            compare(client.session.unsavedReplayCount,1)
             mouseClick(item("homeReplay"))
             const library=item("replayLibrary"),save=item("saveReplayDialog")
             tryCompare(library,"opened",true)

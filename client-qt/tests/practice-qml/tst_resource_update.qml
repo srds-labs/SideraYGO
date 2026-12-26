@@ -47,6 +47,7 @@ Item {
                 updater.receivedBytes=24800000
                 updater.totalBytes=40000000
                 tryCompare(dialog,"opened",true)
+                verify(!findChild(ui,"homeExit").enabled)
                 wait(200)
                 if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory+"/component.png")
                 updater.fullInstaller=true

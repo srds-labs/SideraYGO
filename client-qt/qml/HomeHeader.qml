@@ -9,10 +9,13 @@ Item {
     required property bool replayEnabled
     property bool editEnabled: true
     required property bool searchEnabled
+    required property bool exitVisible
+    required property bool exitEnabled
     signal editRequested()
     signal searchRequested()
     signal replayRequested()
     signal settingsRequested()
+    signal exitRequested()
 
     Rectangle {
         anchors.fill: parent
@@ -35,8 +38,8 @@ Item {
         model: 2
         delegate: Item {
             required property int index
-            visible: wordmark.visible
-            width: header.compact ? 51 : Math.min(126, (header.width - 1120) / 2)
+            visible: wordmark.visible && width >= 16
+            width: Math.min(126, shortcuts.x - wordmark.x - wordmark.width - 39)
             height: header.height
             x: wordmark.x + (index ? wordmark.width + 9 : -width - 9)
             rotation: index ? 180 : 0
@@ -56,8 +59,8 @@ Item {
     component ShortcutButton: UiButton {
         id: button
         required property int glyph
-        width: header.compact ? (glyph === 6 ? 72 : glyph === 5 ? 84 : 97)
-                              : (glyph === 6 ? 88 : glyph === 5 ? 106 : 122)
+        width: header.compact ? (glyph === 6 ? 66 : glyph === 5 ? 79 : 93)
+                              : (glyph === 6 ? 86 : glyph === 5 ? 100 : 116)
         height: 42
         leftPadding: 0; rightPadding: 0
         background: Rectangle {
@@ -88,11 +91,50 @@ Item {
         }
     }
     Row {
+        id: shortcuts
         anchors.right: parent.right; anchors.rightMargin: header.sideInset - 6
         anchors.verticalCenter: parent.verticalCenter
         ShortcutButton { objectName: "homeEdit"; glyph: 4; text: "卡组编辑"; enabled: header.editEnabled; onClicked: header.editRequested() }
         ShortcutButton { objectName: "homeSearch"; glyph: 7; text: "卡片查询"; enabled: header.searchEnabled; onClicked: header.searchRequested() }
         ShortcutButton { objectName: "homeReplay"; glyph: 5; text: "录像库"; enabled: header.replayEnabled; onClicked: header.replayRequested() }
         ShortcutButton { objectName: "homeSettings"; glyph: 6; text: "设置"; onClicked: header.settingsRequested() }
+        Item {
+            visible: header.exitVisible
+            width: 57; height: 42
+            Rectangle {
+                x: 5; anchors.verticalCenter: parent.verticalCenter
+                width: 1; height: 19; color: "#556ba6d9"
+            }
+            UiButton {
+                id: power
+                objectName: "homeExit"
+                anchors.centerIn: parent; anchors.horizontalCenterOffset: 6
+                width: 42; height: 42
+                text: "退出游戏"
+                enabled: header.exitEnabled
+                readonly property bool lit: enabled && (hovered || visualFocus || down)
+                background: Rectangle {
+                    radius: 6
+                    color: power.lit ? Qt.alpha(Theme.danger, power.down ? 0.22 : 0.115) : "transparent"
+                }
+                contentItem: Item {
+                    HomeIcon {
+                        anchors.centerIn: parent
+                        glyph: 8; width: 21
+                        ink: power.lit ? Theme.danger : "#bde3ff"
+                    }
+                }
+                Rectangle {
+                    objectName: "homeExitHint"
+                    visible: power.enabled && power.hovered
+                    anchors.top: parent.bottom; anchors.topMargin: 6
+                    anchors.right: parent.right
+                    width: 84; height: 33; radius: 5
+                    color: "#ef0c1a32"; border.color: "#496a88af"
+                    Text { anchors.centerIn: parent; text: power.text; font.pixelSize: 15; color: Theme.text }
+                }
+                onClicked: header.exitRequested()
+            }
+        }
     }
 }
