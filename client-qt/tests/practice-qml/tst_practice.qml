@@ -35,7 +35,9 @@ Item {
                 transition.entryProgress=0.6
                 tryVerify(()=>draws().length===data.count,10000)
                 const cards=draws()
-                for(const f of cards)findChild(f,"cardFlightTravel").pause()
+                const clock=cards[0].moveClock
+                verify(clock && cards.every(f=>f.moveClock===clock))
+                clock.pause()
                 const first=cards[0].from.center.y
                 const initial=cards.map(f=>f.to)
                 for(const progress of [0.72,0.85,1]){
@@ -54,7 +56,7 @@ Item {
                 }
                 verify(cards[0].from.center.y<first-5,"测试期间牌桌应实际移动")
                 entry.complete()
-                for(const f of cards)findChild(f,"cardFlightTravel").resume()
+                clock.resume()
                 tryVerify(()=>!client.engine.busy && client.session.info.phase===4,15000)
                 compare(hand.cards.length,data.count)
             } finally {
@@ -2119,7 +2121,8 @@ Item {
         }
         function test_realBatchMoves_data() {
             return [
-                {tag:"grass",code:11110587,from:1,to:16,count:20,hand:4},
+                // 练习对手以空手开局，卡组差为 (60-5)-40。20 张以上的批次另测模拟对局。
+                {tag:"grass",code:11110587,from:1,to:16,count:15,hand:4},
                 {tag:"desires",code:35261759,from:1,to:32,count:10,hand:6},
                 {tag:"destruction",code:72892473,from:2,to:16,count:4,hand:4}
             ]
@@ -2137,6 +2140,16 @@ Item {
             try {
                 const cards=[data.code,89631139,89631139,89631139,89631139]
                 verify(client.engine.startCustomPractice({main:cards.concat(Array(55).fill(89631139)),extra:[],side:[]},cards))
+                tryVerify(()=>!client.engine.busy && session.request.message===11,10000)
+                compare(client.scene.ownDeck.length,55)
+                compare(client.scene.opponentDeck.length,40)
+                if(data.from===2) {
+                    // 手札抹杀仍须覆盖双方同时弃牌。通过练习入口给空手对手补足五张。
+                    for(let n=1;n<=5;++n) {
+                        verify(client.engine.addOpponentHand(89631139))
+                        tryVerify(()=>!client.engine.busy && client.scene.opponentHand.length===n)
+                    }
+                }
                 let used=false
                 for(let i=0;i<12;++i) {
                     tryVerify(()=>!client.engine.busy && session.request.serial!==undefined,10000)
@@ -2161,6 +2174,73 @@ Item {
             } finally {
                 session.animationRequested.disconnect(observe)
                 client.engine.stopPractice()
+            }
+        }
+        function test_zBatchMillFrames_data() {
+            return [{tag:"normal",count:20},{tag:"stress",count:40}]
+        }
+        function test_zBatchMillFrames(data) {
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome();testDriver.enablePracticeAnimations()
+            const session=client.session,layer=item("duelAnimations"),count=data.count
+            const hexByte=n=>("0"+(n&255).toString(16)).slice(-2)
+            const le=code=>[0,8,16,24].map(n=>hexByte(code>>>n)).join("")
+            const send=hex=>testDriver.sendFixtureMessage(hex)
+            // 模拟房间直接发送连续移动，固定不同卡号，避免同一张图反复命中缓存。
+            const codes=[10000000,10000010,10000020,10000030,10000040,10000080,10000090,10002346,
+                10004783,10012614,10019086,10024317,10026986,10028593,1003028,10032958,
+                10035717,1003840,10040267,10045474,1005587,10060427,1006081,10065487,
+                10069180,10071151,10080320,10097168,10110717,10113611,10117149,10118318,
+                10125011,10131855,10132124,10136446,10140443,10158145,10163855,10178757]
+            const oldSize=[ui.width,ui.height]
+            ui.width=2560;ui.height=1377
+            let start=0,last=0,first=-1,longest=0,changes=0,started=false,landed=false
+            const changed=()=>{
+                if(!started)started=layer.pileMoves.length===count
+                else if(!landed) {
+                    ++changes
+                    landed=layer.pileMoves.length===0
+                }
+            }
+            const frame=()=>{
+                if(!started || last<0)return
+                const now=Date.now()
+                if(last)longest=Math.max(longest,now-last)
+                else first=now-start
+                last=landed ? -1 : now
+            }
+            testDriver.startSideLobby()
+            try {
+                tryCompare(session,"joined",true)
+                testDriver.sideTransition(true)
+                send("040005"+le(8000)+le(8000)+"3c000f0028000f00")
+                send("2800");send("290400")
+                send("5a0005"+le(11110587)+le(89631139).repeat(4))
+                tryVerify(()=>client.scene.ownHand.length===5 && !layer.presentationBusy)
+                send("32"+le(11110587)+"000200000008020101000000")
+                send("46"+le(11110587)+"00080201000802"+le(11110587*16)+"01")
+                send("4701");send("4801")
+                // 本组单测等发动光效结束，只计飞牌，避免把余光消失当成一张牌落地。
+                const markers=item("chainMarkers")
+                tryVerify(()=>markers.links[0]?.resolving && !layer.presentationBusy && !layer.activeCount)
+                waitForRendering(ui.contentItem)
+                layer.pileMovesChanged.connect(changed)
+                ui.frameSwapped.connect(frame)
+                start=Date.now()
+                for(let i=0;i<count;++i)send("32"+le(codes[i])+"0001"+hexByte(54-i)+"080010"+hexByte(i)+"0140000000")
+                send("4901");send("4a")
+                send("32"+le(11110587)+"000802010010"+hexByte(count)+"0100000000")
+                tryVerify(()=>landed && client.scene.ownGrave.length===count+1 && !layer.presentationBusy)
+                compare(client.scene.ownDeck.length,55-count)
+                compare(client.scene.ownGrave.slice(0,count).map(c=>c.code),codes.slice(0,count))
+                // 帧间隔只供同机对比，不以 CI 的软件渲染速度判定成败。
+                console.info("BatchMill cards="+count+" firstMs="+first+" maxGapMs="+longest+" updates="+changes)
+            } finally {
+                ui.frameSwapped.disconnect(frame)
+                layer.pileMovesChanged.disconnect(changed)
+                session.leave()
+                ui.width=oldSize[0];ui.height=oldSize[1]
             }
         }
         function test_zHandActivationAndReveal_data() {

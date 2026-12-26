@@ -202,6 +202,11 @@ int main(int argc, char* argv[]) {
     if(engine.rootObjects().isEmpty()) return 1;
     auto window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if(!window) return 1;
+    const int slowFrameMs=qEnvironmentVariableIntValue("SIDERA_SLOW_FRAME_MS");
+    if(slowFrameMs>0) {
+        if(auto* layer=window->findChild<QObject*>("duelAnimations"))
+            layer->setProperty("slowFrameMs",slowFrameMs);
+    }
     if (useDisplaySettings) {
         if (auto* display = window->findChild<sidera::WindowDisplay*>()) display->restore();
     }

@@ -67,6 +67,27 @@ Item {
     Timer {id: zoneHintTimer;interval: 667;onTriggered: animationSurface.hintedZones=0}
     readonly property int activeCount: flights.length
     property bool lifeBusy: false
+
+    // 仅显式诊断时观察窗口交帧，不新建轮询计时器。空闲和最小化的间隔不算动画慢帧。
+    property int slowFrameMs: 0
+    Connections {
+        id: frameTrace
+        target: animationSurface.slowFrameMs>0 ? animationSurface.Window.window : null
+        property double last: 0
+        property string motion: ""
+        property int count: 0
+        function onVisibilityChanged() { last=0 }
+        function onFrameSwapped() {
+            const now=Date.now()
+            if(last && now-last>=animationSurface.slowFrameMs)
+                console.info("DuelFrame gapMs="+(now-last)+" motion="+motion+" flights="+count)
+            last=animationSurface.presentationBusy || animationSurface.activeCount ? now : 0
+            if(!last)return
+            motion=animationSurface.flights[0]?.motion || (animationSurface.lifeBusy ? "life"
+                : animationSurface.deckReveal?.moving ? "deckReveal" : "banner")
+            count=animationSurface.activeCount
+        }
+    }
     // 原地光效可以和新指令并行，不能压住操作提示或禁用练习按钮。
     readonly property bool presentationBusy: lifeBusy || !!deckReveal?.moving || flights.some(f=>f.motion!=="localCue") || banner.blocking
     // 等待后续消息才能落位的超量素材不是正在播放的动画，不能阻塞录像推进。
@@ -145,7 +166,7 @@ Item {
             }
         }
         ;(scene.extraMonsters || []).forEach((card,i)=>add(card,card.relativePlayer || 0,4,card.relativePlayer?6-i:5+i,0))
-        const collectingFlights=[]
+        const collectingFlights=[], clock=moveClockComponent.createObject(animationSurface)
         for(const entry of entries){
             const card=entry.card,from=entry.from
             if((exitingPractice && from.player===1) || (Number(card.type)&0x4000)){
@@ -163,12 +184,12 @@ Item {
                     const location=returningLocation(piece)
                     playOne({kind:"move",from:from,to:{player:from.player,location:location,sequence:0,position:8},fromCard:piece,
                         card:{instance:piece.instance,code:0,known:false,kind:"hidden",faceDown:true,location:location},
-                        duration:380},collectingFlights)
+                        duration:380},collectingFlights,clock)
                 }
             }
         }
         heldInstances=held
-        publishMoves(collectingFlights)
+        publishMoves(collectingFlights,clock)
         collectTimer.restart()
     }
     Timer {id:collectTimer;interval:400;onTriggered:{
@@ -204,25 +225,40 @@ Item {
         flight.destroy()
     }
     function clear() {
+        frameTrace.last=0
         deckReveal?.clear()
         if(residue)residue.destroy()
         collectTimer.stop();collectionShuffle.stop();exitingPractice=false;collectingSide=false;heldInstances=[];collectionProgress=0
         const previous = flights
         pendingMoves=[]
         flights = []
-        for(const flight of previous) flight.destroy()
+        for(const flight of previous) {
+            flight.moveClock?.stop()
+            flight.destroy()
+        }
         banner.clear()
         hintedZones=0;zoneHintTimer.stop()
     }
     // 同一条消息内的移动在最后一张到达时同步创建并一次发布，不跨帧或等待计时器。
     property var pendingMoves: []
-    function publishMoves(batch) {
-        if (!batch.length) return
+    function publishMoves(batch,clock) {
+        if (!batch.length) { clock.destroy(); return }
         const combined=flights.concat(batch)
         for(const old of combined.splice(0,Math.max(0,combined.length-256)))old.destroy()
         flights=combined
+        if(slowFrameMs>0)frameTrace.count=combined.length
+        // 抽卡、堆墓、除外、手牌让位和收牌都按同一时钟起落。收牌的消散特效另有时间轴。
+        const timed=batch.filter(f=>f.moveClock===clock)
+        if(!timed.length) { clock.destroy(); return }
+        clock.duration=Math.max(...timed.map(f=>f.delay+f.duration))
+        clock.start()
     }
     function play(event) {
+        if(slowFrameMs>0 && !frameTrace.last) {
+            frameTrace.last=Date.now()
+            frameTrace.motion=event.kind
+            frameTrace.count=0
+        }
         if(event.moreMoves) {
             pendingMoves.push(event)
             return
@@ -231,10 +267,39 @@ Item {
         const moves=pendingMoves, batch=[]
         pendingMoves=[]
         moves.push(event)
-        for(const move of moves)playOne(move,batch)
-        publishMoves(batch)
+        const clock=moveClockComponent.createObject(animationSurface)
+        for(const move of moves)playOne(move,batch,clock)
+        publishMoves(batch,clock)
     }
-    function playOne(event,batch) {
+    Component {
+        id: moveClockComponent
+        NumberAnimation {
+            id: clock
+            property real elapsed: 0
+            target: clock; property: "elapsed"
+            from: 0; to: duration
+            onElapsedChanged: {
+                // 清场、重放或同一实例再次移动后，旧时钟不能触碰新飞牌。
+                let done=null
+                for(const f of animationSurface.flights) {
+                    if(f.moveClock!==clock || elapsed<f.delay)continue
+                    const time=elapsed-f.delay
+                    if(time>=f.duration) {
+                        if(!done)done=new Set()
+                        done.add(f)
+                    } else {
+                        if(!f.departed)f.departed=true
+                        f.progress=time/f.duration
+                    }
+                }
+                if(!done)return
+                animationSurface.flights=animationSurface.flights.filter(f=>!done.has(f))
+                for(const f of done)f.destroy()
+            }
+            onStopped: destroy()
+        }
+    }
+    function playOne(event,batch,clock=null) {
         // 事件时长已经缩放。循环次数按原时长计算，局部动画也跟随录像倍速。
         const rate = event.playbackRate || 1
         if(event.kind==="deckReveal") { deckReveal?.open(event); return }
@@ -335,7 +400,7 @@ Item {
         const flight = cardComponent.createObject(animationSurface, {
             from: entryDraw ? entryPoint(event.from, from) : pilePoint(event.from,event.fromCard,from),
             to: entryDraw ? entryPoint(event.to, to) : pilePoint(event.to,event.card,to), instance: instance,
-            sourceLocation:event.from, destinationLocation:event.to,
+            sourceLocation:event.from, destinationLocation:event.to, moveClock:clock,
             initialCard: displayCard(event.fromCard), finalCard: displayCard(event.card),
             duration: event.duration || 167, delay: event.delay || 0, motion: event.kind,
             opponentSource: event.from.player===1 && event.from.location===2,
@@ -550,6 +615,7 @@ Item {
             property var to
             property var sourceLocation
             property var destinationLocation
+            property NumberAnimation moveClock: null
             property bool departed:false
             // 同一批翻开的牌共用堆顶，轮到之前留在原堆，避免后续卡背盖住当前正面。
             readonly property bool waitingInPile: !departed && [1,64].includes(sourceLocation?.location)
@@ -577,8 +643,10 @@ Item {
             // 明牌已经在手中，只抬起展示。对方未公开手牌仍在转到侧边时换面。
             readonly property real displayLift: handReveal ? animationSurface.smooth(Math.min(progress,1-progress)/revealTravel) : 0
             // 所有状态由同一个进度驱动，避免换面与位移使用两个计时器产生跳帧。
-            readonly property real travelProgress: animationSurface.smooth(handLanding ? (progress-0.35)/0.65
-                : departure==="release" ? progress*progress : progress)
+            function travelAt(t) {
+                return animationSurface.smooth(handLanding ? (t-0.35)/0.65 : departure==="release" ? t*t : t)
+            }
+            readonly property real travelProgress: travelAt(progress)
             // 在靠近堆顶的一张牌宽内淡出。短途移动也给起点和终点留出独立的时段。
             function nearPile(endpoint, fraction) {
                 const a=endpoint.corners[0], b=endpoint.corners[1]
@@ -588,14 +656,18 @@ Item {
             readonly property bool leavingPile: departed && nearPile(from,travelProgress)
             readonly property bool approachingPile: departed && nearPile(to,1-travelProgress)
             readonly property bool enteringHand:handTransfer && destinationLocation?.location===2
-            readonly property real flipProgress: animationSurface.smooth(enteringHand && !turningDown ? (progress-0.06)/0.68 : tableMove ? (progress-0.2)/0.5
-                : handLanding ? progress/0.35 : progress)
+            function flipAt(t) {
+                return animationSurface.smooth(enteringHand && !turningDown ? (t-0.06)/0.68
+                    : tableMove ? (t-0.2)/0.5 : handLanding ? t/0.35 : t)
+            }
+            readonly property real flipProgress: flipAt(progress)
             readonly property real revealProgress: handReveal && !revealBack ? 1 : activationReveal ? displayLift : progress<0.25 ? animationSurface.smooth(progress/0.25)
                 : progress>0.75 ? 1-animationSurface.smooth((progress-0.75)/0.25) : 1
             readonly property real faceTurn: motion==="reveal" ? revealProgress : flip ? flipProgress : 1
             readonly property real tableTurn: turningDown ? 1-faceTurn : faceTurn
-            readonly property var opening: tableFlip || tableMove ? Geometry.openingFrame(tableTurn,pose.rotation,
-                pose.camera || from.table?.camera || {x:0,y:0,z:1024},width,height,pose.clearance) : null
+            readonly property var opening: tableMove ? pose.opening
+                : tableFlip ? Geometry.openingFrame(tableTurn,pose.rotation,
+                    pose.camera || from.table?.camera || {x:0,y:0,z:1024},width,height,pose.clearance) : null
             readonly property bool showingFinal: opening ? opening.faceUp!==turningDown : faceTurn>=0.5
             readonly property real faceAngle: opening ? 0 : (handTransfer && !turningDown ? 180 : -180) * (showingFinal ? faceTurn-1 : faceTurn)
             readonly property real sourceBack: Theme.showsKnownBack(initialCard, opponentSource, client.session.replayMode) ? 1 : 0
@@ -621,19 +693,24 @@ Item {
                     return Geometry.interpolate(progress<0.5 ? from : to,display,displayLift)
                 }
                 if(tableMove) {
-                    let placed=from.placement(to,travelProgress,progress,tableTurn,flip)
+                    // 一帧只按当前进度投影一次。避免位移、翻转两条绑定先后触发重复计算。
+                    const position=travelAt(progress)
+                    const face=flip ? flipAt(progress) : 1
+                    const turn=turningDown ? 1-face : face
+                    let placed=from.placement(to,position,progress,turn,flip)
                     if(from.spread || to.spread) {
                         // 铺开的四角已经含卡片厚度和倾角，仅补弧线离桌高度，不能再叠加整垛高度。
-                        const projected=Geometry.interpolate(from,to,travelProgress)
+                        const projected=Geometry.interpolate(from,to,position)
                         projected.camera=placed.camera
-                        const lift=(flip ? 88 : 40)*arc
-                        projected.clearance=Math.max(0,lift-177/2*Math.sin(Math.PI*tableTurn))
+                        const lift=(flip ? 88 : 40)*Math.sin(Math.PI*position)
+                        projected.clearance=Math.max(0,lift-177/2*Math.sin(Math.PI*turn))
                         placed=projected
                     }
                     if(departure==="destroy" && progress<0.25){
                         const jolt=Math.sin(progress*8*Math.PI)*3
                         placed.corners=placed.corners.map(c=>({x:c.x+jolt,y:c.y}))
                     }
+                    placed.opening=Geometry.openingFrame(turn,placed.rotation,placed.camera,width,height,placed.clearance)
                     return placed
                 }
                 if(tableFlip && from.table) return from.table.project(from.rotation+(to.rotation-from.rotation)*travelProgress)
@@ -724,6 +801,17 @@ Item {
                     backIndex: Theme.backIndex(backZone?.player, backZone?.location, cardData)
                     anchors.fill: parent; compact: true
                     knownBackAmount: flight.shownBack
+                    asyncPreview: !!flight.moveClock
+                    // 只预读即将公开的本地小图，复用 CardFace 的解码尺寸。卡背、里侧除外和不可查看的牌不请求。
+                    Image {
+                        objectName: "flightPreview"
+                        visible: false
+                        asynchronous: true
+                        sourceSize: Qt.size(177,254)
+                        source: flight.moveClock && flight.flip && !flight.turningDown
+                            && !flight.finalCard.viewLocked && !flight.finalCard.faceDown
+                            ? flight.finalCard.image || "" : ""
+                    }
                     cardData: flight.knownSet ? flight.finalCard
                         : flight.motion==="move" && !flight.flip && flight.initialCard.kind==="hidden"
                             && flight.targetBack && flight.progress<1 ? flight.initialCard
@@ -795,7 +883,10 @@ Item {
                 NumberAnimation { target: flight; property: "progress"; from: 0; to: 1; duration: flight.duration; easing.type: Easing.Linear }
                 onFinished: animationSurface.finish(flight)
             }
-            Component.onCompleted: if(motion!=="overlayHold")travel.start()
+            Component.onCompleted: {
+                if(moveClock)departed=delay===0
+                else if(motion!=="overlayHold")travel.start()
+            }
         }
     }
     Component {

@@ -5636,6 +5636,66 @@ Item {
             } finally { ui.appearance.showPileCounts=true }
             verify(badge.visible && floating.visible)
         }
+        function test_pileBatchPublishesOncePerFrame_data() {
+            return [{tag:"mill",to:16,hidden:false},{tag:"banish",to:32,hidden:true}]
+        }
+        function test_pileBatchPublishesOncePerFrame(data) {
+            const view=createTemporaryObject(openingFixture,ui.contentItem)
+            const field=view.field, layer=view.animation
+            field.movingInstances=Qt.binding(()=>layer.movingInstances)
+            field.pileMoves=Qt.binding(()=>layer.pileMoves)
+            const cards=Array.from({length:20},(_,i)=>({instance:800+i,known:true,faceDown:data.hidden,
+                code:89631139,location:data.to}))
+            field.scene=data.hidden?{ownBanished:cards}:{ownGrave:cards}
+            function start() {
+                for(let i=0;i<cards.length;++i)layer.play({
+                    kind:"move",moreMoves:i<19,duration:40,delay:i*4,
+                    from:{player:0,location:1,sequence:19-i,count:20},to:{player:0,location:data.to,sequence:i},
+                    fromCard:{code:0,known:false,faceDown:true},card:cards[i]})
+                const clock=layer.flights[0].moveClock
+                verify(clock && layer.flights.every(f=>f.moveClock===clock))
+                clock.pause()
+                return clock
+            }
+            const deck=findChild(field,"cardPile-0-1"),pile=findChild(field,"cardPile-0-"+data.to)
+            const clock=start()
+            const first=layer.flights[0]
+            const preview=findChild(first,"flightPreview")
+            verify(preview.asynchronous && first.presentedCard.asyncPreview)
+            compare(!!preview.source.toString(),!data.hidden)
+            let changes=0
+            layer.flightsChanged.connect(()=>++changes)
+            // 精确推进时间轴，模拟高速回放时一帧落十张。只检测工作量，不依赖 CI 的机器帧率。
+            let projections=0,departures=0
+            first.poseChanged.connect(()=>++projections)
+            deck.countChanged.connect(()=>++departures)
+            clock.elapsed=16
+            compare(departures,1)
+            compare(projections,1)
+            compare(deck.count,15)
+            compare(pile.count,0)
+            compare(changes,0)
+            clock.elapsed=76
+            compare(changes,1)
+            compare(deck.count,0)
+            compare(pile.count,10)
+            compare(pile.topCard.instance,809)
+            compare(layer.activeCount,10)
+            compare(layer.flights[0].instance,810)
+            fuzzyCompare(layer.flights[0].progress,0.9,0.001)
+            clock.complete()
+            compare(changes,2)
+            compare(pile.count,20)
+            compare(pile.topCard.instance,819)
+            compare(layer.activeCount,0)
+            verify(!layer.transitionBusy)
+            testDriver.processVideoFrame()
+            const interrupted=start()
+            layer.clear()
+            verify(!interrupted.running)
+            compare(layer.activeCount,0)
+            compare(layer.movingInstances.length,0)
+        }
         function test_batchMillCountsAndLanding() {
             const view=createTemporaryObject(openingFixture,ui.contentItem,{width:1000,height:340})
             const field=view.field, animation=view.animation
@@ -10610,7 +10670,9 @@ Item {
             testDriver.sendFixtureMessage("21000622489900"+"a3a95705".repeat(5))
             tryVerify(()=>motion.flights.filter(f=>f.motion==="move").length===2)
             const sliding=motion.flights.filter(f=>f.motion==="move")
-            for(const f of sliding)findChild(f,"cardFlightTravel").pause()
+            const clock=sliding[0].moveClock
+            verify(clock && sliding[1].moveClock===clock)
+            clock.pause()
             for(const t of [0,0.25,0.5,0.8,1]) {
                 for(const f of sliding) {
                     f.progress=t
@@ -10620,7 +10682,7 @@ Item {
                 }
                 if(captureDirectory && t===0.25)grabImage(ui.contentItem).save(captureDirectory+"/own-hand-slide.png")
             }
-            for(const f of sliding)findChild(f,"cardFlightTravel").resume()
+            clock.resume()
             tryCompare(motion,"activeCount",0)
             compare(client.scene.ownHand[0].code,10045474)
         }

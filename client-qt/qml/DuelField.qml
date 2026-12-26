@@ -64,6 +64,7 @@ Item {
     readonly property real matOpacity: (5 - Math.sqrt(1 + 24 * fieldTransparency / 100)) / 4
     property alias tableSurface: plane
     property var movingInstances: []
+    readonly property var movingIds: new Set(movingInstances)
     property var revealedDeck: []
     property var fieldHints: []
     property var attackMotion:null
@@ -687,11 +688,13 @@ Item {
                         function matches(zone) {return zone.player===modelData.player && zone.location===modelData.location}
                         readonly property var departures:field.pileMoves.filter(f=>matches(f.sourceLocation))
                         readonly property var arrivals:field.pileMoves.filter(f=>matches(f.destinationLocation))
-                        readonly property var waiting:departures.filter(f=>!f.departed)
+                        // 一帧出发多张时只跟踪一次批次时间，不对每张的 departed 重算整叠。
+                        readonly property var waiting:departures.filter(f=>f.moveClock ? f.moveClock.elapsed<f.delay : !f.departed)
                         readonly property int pending:waiting.length
                         // 场面先更新，计数按实际起落补偿。原地翻看、提示不减张数。
-                        readonly property var countedCards:arrivals.length
-                            ? cards.filter(c=>!arrivals.some(f=>f.instance===c.instance)) : cards
+                        readonly property var arrivalIds: new Set(arrivals.map(f=>f.instance))
+                        readonly property var countedCards:arrivalIds.size
+                            ? cards.filter(c=>!arrivalIds.has(c.instance)) : cards
                         readonly property var collection:field.collectionCounts.find(c=>c.player===modelData.player && c.location===modelData.location)
                         readonly property int displayedCount:collection?collection.count:countedCards.length+pending
                             - (modelData.location===1 && field.revealedDeck.length
@@ -709,7 +712,8 @@ Item {
                         opacity: modelData.player === 0 && (modelData.location===1 || modelData.location===64) ? field.homePileOpacity : field.duelCardOpacity
                         visible: !(field.collectingPractice && modelData.player===1) && (!field.homeMode || modelData.player===0 || (modelData.location!==1 && modelData.location!==64))
                         // 飞入的卡尚未落到牌堆上，露出下面原有的顶牌，而不是隐藏整个牌面。
-                        readonly property var restingCards: cards.filter(c => field.movingInstances.indexOf(c.instance)<0)
+                        readonly property var restingCards: field.movingIds.size
+                            ? cards.filter(c => !field.movingIds.has(c.instance)) : cards
                         readonly property var topCard: restingCards.length ? restingCards[restingCards.length - 1] : pending || collection && displayedCount>0?({kind:"hidden",faceDown:true,empty:false}):({empty: true})
                         readonly property bool actionable: !!field.interaction && field.interaction.zoneSelectable(modelData.player, modelData.location)
                         readonly property bool browsable: !!field.interaction && !field.homeMode && !field.collecting
@@ -812,8 +816,9 @@ Item {
                             id:pileCounter
                             objectName: "pileCountBadge-" + modelData.player + "-" + modelData.location
                             readonly property int total: parent.displayedCount
-                            readonly property int faceUp: parent.countedCards.filter(c=>c.faceDown===false).length
-                                + parent.waiting.filter(f=>f.initialCard.faceDown===false).length
+                            readonly property int faceUp: modelData.location===64
+                                ? parent.countedCards.filter(c=>c.faceDown===false).length
+                                  + parent.waiting.filter(f=>f.initialCard.faceDown===false).length : -1
                             visible: field.countOpacity > 0
                                 && !pileSlot.spreading && total > 0 && (!field.collecting || !!pileSlot.collection)
                                 && !field.markedLinks.some(link => link.traceZone && pileSlot.matches(link.traceZone))
@@ -832,7 +837,7 @@ Item {
                             textObjectName: "pileCount-" + modelData.player + "-" + modelData.location
                             text: String(total) + (faceUpCount > 0 ? " (" + faceUpCount + ")" : "")
                             onSleeve: zonePile.stardustBack
-                            faceUpCount: modelData.location === 64 ? faceUp : -1
+                            faceUpCount: faceUp
                             ink: Theme.gold; textSize: 22
                         }
                         MetricBadge {

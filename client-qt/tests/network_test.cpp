@@ -741,6 +741,7 @@ private slots:
             for(int i=0;i<2;++i) {
                 const auto event=events[i][0].toMap();
                 QCOMPARE(event["kind"].toString(),QStringLiteral("move"));
+                QCOMPARE(event["moreMoves"].toBool(),i==0);
                 QCOMPARE(event["duration"].toInt(),qRound(167/speed));
                 QCOMPARE(event["from"].toMap()["sequence"].toInt(),2-i);
                 QCOMPARE(event["to"].toMap()["sequence"].toInt(),1+i);

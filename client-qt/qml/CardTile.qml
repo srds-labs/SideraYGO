@@ -8,6 +8,7 @@ AbstractButton {
     objectName: "card-" + (cardData.instance || 0)
     property var cardData: ({})
     property bool compact: false
+    property alias asyncPreview: surface.asyncPreview
     property bool showName: true
     property bool chosen: false
     property bool selectable: false

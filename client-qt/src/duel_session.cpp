@@ -1133,17 +1133,18 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 events.append(QVariantMap{{"kind","move"},{"from",location(p,2,from,1)},{"to",location(p,2,i,1)},
                     {"fromCard",old[from]},{"card",card},{"duration",167}});
             }
-            return events;
-        }
-        const int afterReturn=events.isEmpty()?0:events.first().toMap().value("duration").toInt();
-        for(int i=0;i<count;++i) {
-            const auto card=cardAt(state_,p,l,i,0);
-            if(l==64 && !card.value("faceDown").toBool())continue;
-            auto concealed=card;concealed["code"]=0;concealed["known"]=false;
-            events.append(QVariantMap{{"kind",l==2?"shuffleHand":"shuffle"},{"from",location(p,l,i,l==2?1:8)},
-                {"to",location(p,l,i,l==2?1:8)},{"card",card},{"fromCard",concealed},{"duration",l==2?417:500},{"delay",afterReturn}});
-            // 主卡组和额外整叠洗牌，只需向界面发一次动画。手牌仍逐张换位。
-            if(l!=2)break;
+            // 已知手牌换位也要走下方连续 move 的批次标记。
+        } else {
+            const int afterReturn=events.isEmpty()?0:events.first().toMap().value("duration").toInt();
+            for(int i=0;i<count;++i) {
+                const auto card=cardAt(state_,p,l,i,0);
+                if(l==64 && !card.value("faceDown").toBool())continue;
+                auto concealed=card;concealed["code"]=0;concealed["known"]=false;
+                events.append(QVariantMap{{"kind",l==2?"shuffleHand":"shuffle"},{"from",location(p,l,i,l==2?1:8)},
+                    {"to",location(p,l,i,l==2?1:8)},{"card",card},{"fromCard",concealed},{"duration",l==2?417:500},{"delay",afterReturn}});
+                // 主卡组和额外整叠洗牌，只需向界面发一次动画。手牌仍逐张换位。
+                if(l!=2)break;
+            }
         }
     } else if(msg==37 || msg==38) {
         for(int p=0;p<2;++p) {

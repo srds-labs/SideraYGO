@@ -6,6 +6,7 @@ Item {
     id: face
     required property var cardData
     property bool compact: false
+    property bool asyncPreview: false
     property bool showName: true
     property bool concealed: false
     property string backPath: ""
@@ -29,6 +30,8 @@ Item {
     // 高清缓存仍需异步解码。只在等待时读当前卡的小图，切卡或盖牌不沿用旧正面。
     Image {
         id: previewArt
+        // 批量飞行期间不在界面线程解码。静态卡片仍保证立即显示本地小图。
+        asynchronous: face.asyncPreview
         anchors.fill: artwork
         source: !face.concealed && !face.emptySlot
             && (artwork.status === Image.Loading || artwork.status === Image.Error)

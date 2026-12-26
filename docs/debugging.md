@@ -263,6 +263,14 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 ## 牌桌动效回归
 
+同一批飞牌从 `DuelAnimations.play` 进入，原有的延迟、时长和录像倍速由各张牌保留。抽卡、手牌让位、堆墓、除外和收牌共用批次时钟。每帧只发布一次落地结果，排队期间不创建卡面。增加动效时，避免在逐张回调里重建整组绑定、同步读图或改动下一次询问的放行时间。
+
+用 `ui/QuickClientInteraction::test_pileBatchPublishesOncePerFrame` 模拟一帧落十张，检查出发计数、投影、清场和里侧卡。用 `practice_ui/PracticeHome::test_realBatchMoves` 跑割草、强欲而贪欲之壶和手札抹杀。
+
+用 `-Action Test -Focus practice_ui/PracticeHome::test_zBatchMillFrames` 在模拟房间发送 20 和 40 张不同卡号，核对牌序和数量。筛选日志 `BatchMill`，对比发消息到首帧的耗时、飞行期间最长交帧间隔和落地刷新次数。使用相同的缩放、卡图、倍速和渲染后端，分别跑多轮比较中位数。精简测试资源缺图时只检查逻辑。自动回归检查每帧的重复工作次数，不用机器负载敏感的毫秒值决定成败。
+
+需要复查偶发停顿时，在客户端进程环境设置 `SIDERA_SLOW_FRAME_MS=34`，从标准错误筛选 `DuelFrame`。默认关闭。首条间隔从演出请求开始，随后按窗口交帧通知计算。`gapMs` 为间隔，`motion` 为动作类型，`flights` 为含等待出发的动画对象数。这些记录不含昵称、卡号或发言。交帧通知包含事件循环的等待，不能单凭它归因到显卡或网络。
+
 底栏在当前询问需要答复时点亮两端和下沿的金边，不随「星光装饰」关闭。用 `test_tableDividerAndEdgeGlow` 检查小窗和大窗的实际边缘颜色。用 `test_zLiveLayoutAndGraveRefresh` 对照 `dock-phase.png` 和 `dock-response.png`，检查阶段切换到自由时点、临时只读看牌和返回选卡时的变化。普通行动、播报、等待服务器和单纯回看连锁都沿用常驻细框。
 
 临时文字播报时，`DuelRibbon` 让连锁和落点星光一起淡出，保留连锁委托及滚动位置。播报结束后，恢复动画独立于消息队列，后续播报可以接替它。操作询问仍与连锁并排。用 `test_selectionBannerKeepsChainStill` 对照 `chain-choice-two.png` 和 `chain-return-two.png`，检查整栏居中、落点和长连锁手动滚动。用 `test_consecutiveBannersKeepChainHidden` 检查录像解除等待后接续下一条、播报中直接换字两种情况，两条之间连锁透明度始终为零。
