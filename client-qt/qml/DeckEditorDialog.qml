@@ -13,6 +13,18 @@ FocusScope {
     property string lastSearch: ""
     onMatchesChanged: lastSearch=""
     property bool initializingSearch: false
+    property bool pendingResults: false
+    function initialSearch() {
+        initializingSearch=true
+        filters.search()
+        initializingSearch=false
+    }
+    function showPendingResults() {
+        if (!pendingResults || !visible || reveal!==1 || projectionCollapse.running) return
+        pendingResults=false
+        initialSearch()
+        if (!preview.code && matches.length) preview=matches[0]
+    }
     // 首页投影稳定后分帧准备当前牌表，不触发搜索、预览和文件扫描。
     property bool homeIdle: false
     property int warmSlots: 0
@@ -81,6 +93,7 @@ FocusScope {
     function open() {
         resetProjection()
         visible=true
+        if(pendingResults)showPendingResults()
         forceActiveFocus()
     }
     function openFrom(source) {
@@ -107,6 +120,11 @@ FocusScope {
     NumberAnimation {
         id: projectionExpand; objectName: "openProjectionMotion"
         target: dialog; property: "reveal"; to: 1; duration: dialog.expandDuration
+        onFinished: {
+            if (!dialog.pendingResults) return
+            if (dialog.workQueue) dialog.workQueue.enqueue(dialog,dialog.showPendingResults)
+            else dialog.showPendingResults()
+        }
     }
     NumberAnimation {
         id: projectionCollapse; objectName: "closeProjectionMotion"
@@ -136,13 +154,14 @@ FocusScope {
         else action()
     }
     onVisibleChanged: {
+        pendingResults=false
         if(!visible){resetProjection();saved.stop();libraryDialog.close();closed();return}
         if(editor.siding){preview=editor.sections[0].cards[0] || ({});return}
         keepGrid=canKeepGrid
         if(!fromReplay){files=client.deckFiles();syncDeckSelection()}
-        initializingSearch=true
-        filters.search()
-        initializingSearch=false
+        // 首次从投影进入时，先让牌落位，再查询并创建右侧首屏。已有结果、直接打开仍即时刷新。
+        pendingResults=fromProjection && !!workQueue && !lastSearch && !matches.length
+        if(!pendingResults)initialSearch()
         preview=editor.sections[0].cards[0] || matches[0] || ({})
     }
     Connections {
@@ -368,7 +387,8 @@ FocusScope {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             clip: true
-                            model: deckList.delegateModel
+                            // 弹层展开后再接管选项，避免隐藏时预建的当前行在首次展开或筛选时丢失。
+                            model: deckList.popup.visible ? deckList.delegateModel : null
                             currentIndex: deckList.keyboardIndex >= 0 ? deckList.keyboardIndex : deckList.highlightedIndex
                             ScrollBar.vertical: SideraScrollBar {}
                             Label { anchors.centerIn: parent; visible: !deckList.count; text: "没有匹配的卡组"; color: Theme.muted }
@@ -566,6 +586,7 @@ FocusScope {
                         readonly property int selectedList: dialog.editor.banlistIndex
                         onSelectedListChanged: if (dialog.visible && limitMask) search()
                         onSearchRequested: (text, options) => {
+                            dialog.pendingResults=false
                             // 复用上次结果，避免相同查询重建整个 GridView。禁限筛选还取决于当前表。
                             const key = JSON.stringify([text, options, filters.rangeError, limitMask ? selectedList : -1])
                             if (key !== dialog.lastSearch) {
@@ -596,7 +617,7 @@ FocusScope {
                             anchors.centerIn: parent; visible: !results.count && !!filters.rangeError
                             text: filters.rangeError; color: Theme.error; font.pixelSize: 15
                         }
-                        Label { anchors.centerIn: parent; visible: !results.count && !filters.rangeError; text: "没有符合条件的卡片"; color: Theme.muted }
+                        Label { anchors.centerIn: parent; visible: !dialog.pendingResults && !results.count && !filters.rangeError; text: "没有符合条件的卡片"; color: Theme.muted }
                         delegate: Rectangle {
                             id: result
                             required property int index

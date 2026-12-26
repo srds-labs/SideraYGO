@@ -8,6 +8,36 @@ Item {
     TestCase {
         name: "ProjectionWork"
         when: windowShown && ui.visible
+        function test_searchAfterLanding() {
+            const editor=findChild(ui.contentItem,"deckEditorDialog")
+            const results=findChild(editor,"deckSearchResults")
+            const expand=findChild(editor,"openProjectionMotion")
+            const view=createTemporaryObject(projection,ui.contentItem)
+            client.deckEditor.clear()
+            verify(client.deckEditor.add(89631139))
+            view.sections=client.deckEditor.sections
+            tryVerify(()=>!view.loading && view.mainCount===1)
+            editor.openFrom(view)
+            verify(expand.running && editor.pendingResults)
+            compare(results.count,0)
+            editor.close()
+            tryCompare(editor,"visible",false)
+            verify(!editor.pendingResults)
+            compare(results.count,0)
+            editor.openFrom(view)
+            verify(editor.pendingResults)
+            expand.complete()
+            compare(editor.reveal,1)
+            compare(results.count,0)
+            tryVerify(()=>!editor.pendingResults && results.count>0)
+            const count=results.count
+            editor.close()
+            tryCompare(editor,"visible",false)
+            editor.openFrom(view)
+            verify(!editor.pendingResults)
+            compare(results.count,count)
+            editor.visible=false
+        }
         function test_retargetWhilePreparing() {
             const view=createTemporaryObject(projection,ui.contentItem)
             const cards=(n,code)=>({cards:Array(n).fill(client.cardInfo(code))})

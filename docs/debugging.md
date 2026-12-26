@@ -273,6 +273,8 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 对局记录先给出卡名与交互，再为可见行补图。首页换盒准备新卡位时保留旧投影，组卡器在首页空闲后预热。分别用 `ui/HistoryThumbnails::test_viewport`、`ui/ProjectionWork::test_retargetWhilePreparing` 和 `ui/AnimationWork::test_queueLifetime` 验证滚动、改目标和销毁。卡图路径在后台索引，索引未就绪或外部可写目录有缺图时仍即时查找。高清缓存按批异步检查，切换图源后忽略旧结果，用 `model/cardPictureAsyncCache` 覆盖。
 
+从首页投影首次进入组卡器，右侧的首次检索在飞牌结束后进入窗口队列。提前关闭、手动检索会取消待执行的默认查询。已有查询和右上角直接打开仍即时刷新。用 `ui/ProjectionWork::test_searchAfterLanding` 检查提前关闭、重新打开和已有结果复用。
+
 用 `-Action Test -Focus practice_ui/PracticeHome::test_zBatchMillFrames` 在模拟房间发送 20 和 40 张不同卡号，核对牌序和数量。筛选日志 `BatchMill`，对比发消息到首帧的耗时、飞行期间最长交帧间隔和落地刷新次数。使用相同的缩放、卡图、倍速和渲染后端，分别跑多轮比较中位数。精简测试资源缺图时只检查逻辑。自动回归检查每帧的重复工作次数，不用机器负载敏感的毫秒值决定成败。
 
 需要复查偶发停顿时，在客户端进程环境设置 `SIDERA_SLOW_FRAME_MS=34`，从标准错误筛选 `DuelFrame`。默认关闭。首条间隔从演出请求开始，随后按窗口交帧通知计算。`gapMs` 为间隔，`motion` 为动作类型，`flights` 为含等待出发的动画对象数。这些记录不含昵称、卡号或发言。交帧通知包含事件循环的等待，不能单凭它归因到显卡或网络。
