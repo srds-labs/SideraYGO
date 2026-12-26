@@ -1,11 +1,14 @@
 import QtQuick
 import QtQuick.Controls
 import "Theme.js" as Theme
+import "CardTypes.js" as CardTypes
 
 AbstractButton {
     id: thumb
     required property int code
     required property int size
+    // 只看记录中已知的卡号，卡图尚未就绪时也能立即显示正确的边框。
+    readonly property int printedType: code ? client.cardType(code) : 0
     property var previewContext: null
     property real nameWidth: 0
     readonly property var card: code ? client.cardInfo(code) : ({})
@@ -66,9 +69,38 @@ AbstractButton {
                 }
             }
             Rectangle {
-                anchors.fill: parent; radius: 4; color: "transparent"
-                border.color: thumb.hovered ? Theme.gold : Theme.borderSoft
-                border.width: thumb.hovered ? 2 : 1
+                id: frame
+                objectName: "historyFrame"
+                anchors.fill: parent; radius: thumb.printedType ? 3 : 4; color: "transparent"
+                border.pixelAligned: false
+                border.width: !thumb.printedType ? 1 : thumb.size < 26 ? 1.6 : 1.8
+                border.color: CardTypes.historyFrameColor(thumb.printedType)
+            }
+            // 灵摆下段沿用魔法卡色，上段保留怪兽原本的卡框。
+            Item {
+                objectName: "historyPendulumFrame"
+                visible: !!(thumb.printedType & 0x1000000)
+                anchors.bottom: parent.bottom
+                width: frame.width; height: Math.round(frame.height * 0.38)
+                clip: visible
+                Rectangle {
+                    width: frame.width; height: frame.height
+                    anchors.bottom: parent.bottom
+                    radius: frame.radius; color: "transparent"
+                    border.pixelAligned: false
+                    border.width: frame.border.width
+                    border.color: CardTypes.historyFrameColor(2)
+                }
+            }
+            // 深色背景上描出超量黑框。悬停只提亮外沿，不遮住卡种色。
+            Rectangle {
+                objectName: "historyFrameOutline"
+                visible: thumb.hovered || !!(thumb.printedType & 0x800000)
+                anchors.fill: parent; anchors.margins: thumb.hovered ? -1 : -0.4
+                color: "transparent"; radius: 3.5
+                border.pixelAligned: false
+                border.width: thumb.hovered ? 1.1 : 0.6
+                border.color: thumb.hovered ? Theme.gold : "#b1bbcf"
             }
         }
         Text {

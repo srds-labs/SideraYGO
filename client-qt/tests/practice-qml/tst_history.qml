@@ -2,6 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtTest
 import "../../qml" as App
+import "../../qml/CardTypes.js" as CardTypes
+import "../../qml/Theme.js" as Theme
 
 Item {
     App.Main { id: ui; width: 1920; height: 1080; avatarLookupEnabled: false }
@@ -21,6 +23,55 @@ Item {
             item("cardReferenceDialog").close()
             item("duelLogDialog").close()
             client.session.leave()
+        }
+        function test_cardFrames() {
+            // 精简卡库没有仪式和灵摆，仍要区分仪式魔法、仪式怪兽和灵摆上半部的原卡框。
+            for(const [type,color] of [[0x82,"#37c6a3"],[0xa1,"#8dcefb"],[0x1000011,"#f6d05a"],
+                    [0x1000021,"#ed924f"],[0x1800021,"#111421"],[0x61,"#bb80eb"]])
+                compare(CardTypes.historyFrameColor(type),color,type.toString(16))
+            if(testDriver.practiceDataRoot())
+                verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            const panel=createTemporaryObject(samplePanel,ui.contentItem,{width:320})
+            const view=findChild(panel,"historyEntries")
+            panel.messages=[{serial:1,kind:"chain",number:1,source:53129443,
+                branches:[{label:"公开",cards:[10045474,14558127,44508094,29301450,45627618,0]}]}]
+            tryVerify(()=>!!view.itemAtIndex(0))
+            waitForRendering(panel)
+            function checkFrame(code,color) {
+                const card=findChild(view.itemAtIndex(0),"historyCard-"+code)
+                verify(!!card && card.visible)
+                const frame=findChild(card,"historyFrame")
+                compare(frame.border.color,Qt.color(color),String(code))
+                compare(frame.width,card.size)
+                return card
+            }
+            const spell=checkFrame(53129443,"#37c6a3")
+            checkFrame(10045474,"#ef78ae")
+            checkFrame(14558127,"#ed924f")
+            checkFrame(44508094,"#f5f8ff")
+            checkFrame(29301450,"#367bea")
+            const hidden=checkFrame(0,Theme.borderSoft)
+            verify(!hidden.enabled && !findChild(hidden,"historyFrameOutline").visible)
+            if(testDriver.practiceDataRoot()) {
+                const xyz=checkFrame(45627618,"#111421")
+                verify(findChild(xyz,"historyPendulumFrame").visible)
+                verify(findChild(xyz,"historyFrameOutline").visible)
+            }
+            const outline=findChild(spell,"historyFrameOutline")
+            mouseMove(spell,12,12)
+            tryCompare(outline,"visible",true)
+            compare(outline.border.color,Qt.color(Theme.gold))
+            checkFrame(53129443,"#37c6a3")
+            mouseMove(ui.contentItem,5,5)
+            tryCompare(outline,"visible",false)
+
+            // 回放跳转复用同一行时，旧卡的颜色不能带到卡背或下一张卡。
+            panel.messages=[{serial:1,kind:"chain",number:1,source:0}]
+            tryCompare(spell,"code",0)
+            checkFrame(0,Theme.borderSoft)
+            panel.messages=[{serial:1,kind:"chain",number:1,source:10045474}]
+            tryCompare(spell,"code",10045474)
+            checkFrame(10045474,"#ef78ae")
         }
         function test_cardNamesFollowRowCount() {
             if(testDriver.practiceDataRoot())

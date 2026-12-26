@@ -107,6 +107,7 @@ public:
     QVariantMap hoveredCard() const {return enrich(session_.state().card(hoveredInstance_));}
     QVariantMap hoveredPosition() const {return session_.state().locationOf(hoveredInstance_);}
     Q_INVOKABLE QString instanceHints(int instance,quint32 code) const;
+    Q_INVOKABLE quint32 cardType(quint32 code) const { return catalog_.cardType(code); }
     Q_INVOKABLE QVariantMap cardInfo(quint32 code) const { return catalog_.card(code); }
     Q_INVOKABLE QVariantMap cardDetails(quint32 code) const { return catalog_.cardDetails(code); }
     Q_INVOKABLE QVariantMap effectContext(quint32 code, quint32 description) const;

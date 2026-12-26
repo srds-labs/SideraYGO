@@ -41,6 +41,20 @@ var traits = [
     ["同盟", 0x400], ["二重", 0x800], ["卡通", 0x400000]
 ]
 
+// 记录缩略图按印刷卡框着色。先区分魔陷（含仪式魔法），再看怪兽的主卡框。
+function historyFrameColor(type) {
+    if (type & 2) return "#37c6a3" // 魔法
+    if (type & 4) return "#ef78ae" // 陷阱
+    if (!(type & 1)) return Theme.borderSoft
+    if (type & 0x4000) return "#a7a9b2" // 衍生物
+    if (type & 0x4000000) return "#367bea" // 连接
+    if (type & 0x800000) return "#111421" // 超量
+    if (type & 0x2000) return "#f5f8ff" // 同调
+    if (type & 0x40) return "#bb80eb" // 融合
+    if (type & 0x80) return "#8dcefb" // 仪式
+    return type & 0x10 ? "#f6d05a" : "#ed924f" // 通常、效果
+}
+
 // 卡框沿用检索配色，其他特性和魔陷子类按各自含义取色。
 const accents = {
     "调整": "#76e5ff", "特殊召唤": "#a7baff", "反转": "#ffbd93",
