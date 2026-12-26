@@ -431,6 +431,7 @@ public slots:
         if(!strings.open(QIODevice::WriteOnly))qFatal("Cannot write timing strings");
         strings.write(QStringLiteral("!system 1606 怪兽特殊召唤成功\n!system 1002 怪兽区\n"
                                      "!setname 0x1 无垢大艺术\n!setname 0x2 神艺\n!setname 0x3 无垢者\n"
+                                     "!system 503 请选择要除外的卡\n!system 506 请选择要加入手卡的卡\n!system 509 请选择要特殊召唤的卡\n"
                                      "!system 221 是否在[%ls]发动[%ls]的诱发效果？\n"
                                      "!system 223 稍后将询问其他可以发动的效果。\n").toUtf8());
         if(practice)strings.write(QStringLiteral("!system 1010 地\n!system 1011 水\n!system 1012 炎\n!system 1013 风\n"

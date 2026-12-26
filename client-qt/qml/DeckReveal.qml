@@ -115,10 +115,16 @@ Item {
         (controller.stage.height*0.72-(rows-1)*gap)/rows*177/254))
     readonly property real cardHeight:cardWidth*254/177
     readonly property real bandHeight:rows*(cardHeight+gap)-gap+50*unit
-    readonly property bool controls:choosing && !moving && (sorting || request.max>1 || request.min===0)
+    // 原位选牌时普通候选栏隐藏，仍沿用这次选卡的动作、进度和来源。
+    readonly property string purpose: choosing ? controller.selectionPurpose : ""
+    readonly property bool controls:choosing && !moving && (sorting || request.max>1 || request.min===0 || !!purpose)
+    // 两侧放不下时，把动作和来源排成一行，扩大底板，不移动翻开的卡片。
+    readonly property real rowWidth: Math.min(columns,instances.length)*(cardWidth+gap)-gap
+    readonly property bool below: available-rowWidth < (purpose ? 240 : 190)*unit
+    readonly property real headerHeight: below && purpose ? prompt.height+8*unit : 0
     Rectangle {
-        x:wave.center.x-width/2;y:wave.center.y-height/2
-        width:wave.available;height:wave.bandHeight
+        x:wave.center.x-width/2;y:wave.center.y-wave.bandHeight/2-wave.headerHeight
+        width:wave.available;height:wave.bandHeight+wave.headerHeight
         opacity:wave.spread*0.9
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -128,22 +134,42 @@ Item {
             GradientStop {position:1;color:"#00071427"}
         }
     }
-    // 六选一后留出的两侧正好放排序和撤回。较宽的候选行把操作移到下沿。
-    readonly property bool below:available-Math.min(columns,instances.length)*(cardWidth+gap)+gap<190*unit
-    Column {
+    Grid {
+        id:prompt
         visible:wave.controls
-        x:wave.center.x-(wave.below?100*wave.unit:wave.available*0.415)-width/2
-        y:wave.center.y+(wave.below?wave.bandHeight/2+height/2:0)-height/2
-        spacing:3*wave.unit
+        readonly property bool horizontal: wave.below && !!wave.purpose
+        readonly property real sideOffset: wave.purpose
+            ? Math.min(wave.rowWidth/2+88*wave.unit,(wave.available+wave.rowWidth)/4)
+            : wave.available*0.415
+        columns:horizontal ? 3 : 1
+        horizontalItemAlignment:Grid.AlignHCenter
+        verticalItemAlignment:Grid.AlignVCenter
+        x:wave.center.x-width/2-(horizontal ? 0 : wave.below ? 100*wave.unit : sideOffset)
+        y:horizontal ? wave.center.y-wave.bandHeight/2-height
+            : wave.center.y+(wave.below ? wave.bandHeight/2 : -height/2)
+        spacing:(horizontal ? 18 : wave.purpose ? 6 : 3)*wave.unit
+        TextMetrics { id: actionSize; text: action.text; font: action.font }
         Text {
-            anchors.horizontalCenter:parent.horizontalCenter
-            text:wave.sorting?"依次点选":"已选"
-            font.pixelSize:16*wave.unit;color:Theme.text
+            id:action
+            objectName:"deckRevealAction"
+            width:prompt.horizontal ? Math.min(Math.ceil(actionSize.advanceWidth)+2, wave.available*0.5) : 120*wave.unit
+            horizontalAlignment:Text.AlignHCenter
+            text:wave.purpose || (wave.sorting?"依次点选":"已选")
+            textFormat:Text.PlainText
+            font.pixelSize:(wave.purpose ? 24 : 16)*wave.unit;font.bold:!!wave.purpose;color:Theme.text
+            fontSizeMode:Text.HorizontalFit;minimumPixelSize:Math.max(1,14*wave.unit)
+            wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight
         }
         Text {
-            anchors.horizontalCenter:parent.horizontalCenter
             text:wave.controller.selected.length+" / "+(wave.request.max || 0)
-            font.pixelSize:22*wave.unit;font.bold:true;color:Theme.own
+            font.pixelSize:(wave.purpose ? 26 : 22)*wave.unit;font.bold:true;color:Theme.own
+        }
+        Text {
+            objectName:"deckRevealSource"
+            visible:!!text
+            horizontalAlignment:Text.AlignHCenter
+            text:wave.purpose ? wave.controller.gallery.selectionDetail : ""
+            font.pixelSize:16*wave.unit;color:Theme.secondary
         }
     }
     UiButton {

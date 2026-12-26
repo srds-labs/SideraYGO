@@ -7,6 +7,65 @@ Item {
     TestCase {
         name: "TimedInput"
         when: windowShown
+        function test_cardChoicePurpose() {
+            client.enableHome()
+            const session=client.session
+            const send=hex=>testDriver.roomPacket(1,hex)
+            const gallery=findChild(ui.contentItem,"cardChoiceGallery")
+            const wave=findChild(ui.contentItem,"deckReveal")
+            testDriver.startSideLobby()
+            try {
+                tryCompare(session,"joined",true)
+                verify(session.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2800")
+                tryVerify(()=>session.info.gameNumber===1 && !findChild(ui.contentItem,"homeTransition").moving,5000)
+                testDriver.enablePracticeAnimations()
+                const pick=(hint,cards,title,detail,max=1)=>{
+                    if(hint)send("020300"+hint+"0000")
+                    send("0f000001"+max.toString(16).padStart(2,"0")+"02"+cards)
+                    tryVerify(()=>session.request.message===15 && gallery.visible && gallery.requestSerial===session.request.serial)
+                    const heading=findChild(gallery,"trayTitle")
+                    const source=findChild(gallery,"trayHint")
+                    verify(heading.visible && !heading.truncated)
+                    compare(heading.text,title)
+                    compare(source.visible,!!detail)
+                    if(detail) {
+                        compare(source.text,detail)
+                        verify(!source.truncated)
+                    }
+                    mouseClick(findChild(gallery,"galleryCard-1"))
+                    if(max===2) {
+                        compare(gallery.chosenCount,1)
+                        mouseClick(findChild(gallery,"galleryCard-0"))
+                    }
+                    tryVerify(()=>session.request.serial===undefined)
+                }
+                // 再混音手选加手的那张；提示员可从单一区域或混合区域选特招。
+                const grave="a3a9570500100000af23de0000100100"
+                pick("fa01",grave,"加入手卡","我方墓地")
+                pick("fd01","a3a9570500010000af23de0000010100","特殊召唤","我方卡组")
+                pick("fd01","a3a9570500010000af23de0000100100","特殊召唤","")
+                pick("fa01",grave,"加入手卡","我方墓地\n选择 1–2 张",2)
+                pick("",grave,"我方墓地","选择 1 张")
+                // 提示员翻开对方卡组顶两张后，在原位选一张除外。
+                send("1e0102a3a95705010127af23de00010126")
+                send("020300f7010000")
+                send("0f0000010102a3a9570501012700af23de0001012600")
+                tryVerify(()=>wave.choosing && wave.enabled)
+                verify(!gallery.visible)
+                const action=findChild(wave,"deckRevealAction")
+                verify(action.visible && !action.truncated)
+                compare(action.text,"除外")
+                compare(findChild(wave,"deckRevealSource").text,"对方卡组")
+                compare(wave.choices.get(wave.instances[1]).index,1)
+                mouseClick(findChild(wave,"revealedCard-1"))
+                tryVerify(()=>session.request.serial===undefined && !action.visible)
+            } finally {
+                session.leave()
+            }
+        }
         function test_answerDuringPresentation() {
             client.enableHome()
             const session=client.session

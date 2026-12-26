@@ -135,11 +135,21 @@ Control {
             return ""
         return (first.relativePlayer ? "对方" : "我方") + name
     }
+    readonly property string purpose: selecting && !controller.galleryTitle ? controller.selectionPurpose : ""
+    readonly property string selectionDetail: {
+        if (!selecting) return ""
+        if (request.requiredCards?.length) return "必选 " + request.requiredCards.map(c=>c.label).join("、")
+        if (controller.sumProgress) return "已选 "+chosenCount+" / "+limit+" 张"
+        if (sortRequest) return "依次点选"
+        if (!purpose && !sourceName) return ""
+        if (request.min === limit) return purpose ? sourceName : "选择 " + limit + " 张"
+        const range = "选择 " + request.min + "–" + limit + " 张"
+        return purpose && sourceName ? sourceName + "\n" + range : range
+    }
     readonly property string title: browsing
         ? (player ? "对方" : "我方") + ({1:"主卡组",16:"墓地",32:"除外",128:"超量素材",64:extra ? "额外卡组" : "表侧额外"})[location]
-        : controller.sumProgress ? ((request.title || "").split("\n").slice(0,-1).join(" ")
-            .replace(/^请选择要(.+)的卡$/, "$1") || "选择卡片")
-        : controller.galleryTitle || sourceName || request.title || (controller.actionRequest ? "选择操作" : "选择卡片")
+        : controller.sumProgress ? (purpose || "选择卡片")
+        : controller.galleryTitle || purpose || sourceName || request.title || (controller.actionRequest ? "选择操作" : "选择卡片")
     readonly property string identity: cards.map(c => c.instance).join("/")
     readonly property int chosenCount: iterative ? (materialLayout?.count || 0) : controller.selected.length
     readonly property int limit: request.max || 0
@@ -358,6 +368,7 @@ Control {
             FontMetrics { id: titleFont; font.pixelSize: 24; font.bold: true }
             Label {
                 width: parent.width - 12; x: 6
+                objectName: "trayTitle"
                 text: tray.title; color: Theme.text
                 readonly property bool singleLine: titleFont.advanceWidth(text) <= width * 1.5
                 font.pixelSize: singleLine ? 24 : 20; font.bold: true
@@ -383,13 +394,10 @@ Control {
             }
             Label {
                 id: hint
+                objectName: "trayHint"
                 width: parent.width - 12; x: 6
                 readonly property string error: tray.browsing ? "" : tray.controller.session.error || ""
-                text: tray.remaining.uncertain ? "仅列可能剩余的卡" : error || (tray.pending ? "临时查看" : !tray.selecting ? ""
-                    : tray.request.requiredCards?.length ? "必选 " + tray.request.requiredCards.map(c=>c.label).join("、")
-                    : tray.controller.sumProgress ? "已选 "+tray.chosenCount+" / "+tray.limit+" 张"
-                    : tray.sortRequest ? "依次点选" : tray.sourceName
-                    ? "选择 " + (tray.request.min === tray.limit ? tray.limit : tray.request.min + "–" + tray.limit) + " 张" : "")
+                text: tray.remaining.uncertain ? "仅列可能剩余的卡" : error || (tray.pending ? "临时查看" : tray.selectionDetail)
                 visible: !!text
                 font.pixelSize: 16
                 textFormat: Text.PlainText; color: error ? Theme.error : Theme.secondary

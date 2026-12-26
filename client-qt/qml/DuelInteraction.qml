@@ -70,6 +70,12 @@ Item {
     readonly property bool hiddenChoices: !pendingEffects.length && chainOptions.some(hiddenChoice)
     readonly property var chainOptions: chainRequest ? options.filter(o => !o.decline) : []
     readonly property bool cardRequest: [15, 20, 23, 25, 26].indexOf(request.message) >= 0
+    // 选卡标题末行是数量或合计要求，之前才是本次脚本提示。没有提示时不能从卡名或来源猜测去向。
+    readonly property string selectionPurpose: {
+        if (request.message !== 15 && !sumProgress) return ""
+        const hint = (request.title || "").split("\n").slice(0,-1).join(" ").trim()
+        return hint.replace(/^请选择要(.+)的卡片?$/, "$1")
+    }
     readonly property bool placeRequest: (request.message === 18 || request.message === 24)
         && options.every(o => (o.location === 4 && o.sequence < 7) || (o.location === 8 && o.sequence < 6))
         // 共享额外区的双方索引同时出现时，保留列表以免一个格子吞掉另一种选择。

@@ -126,6 +126,8 @@ F2 调出或收起独立控制窗。默认在 G2 换备，可以用 40 或 60 �
 
 ## 对局就近操作
 
+- 中央选卡优先显示本次脚本给出的动作，下方显示进度和来源。混合来源仍在各张卡下标注。用 `TimedInput::test_cardChoicePurpose` 检查加手、特招、无提示回退和翻开对方卡组选除外，用 `DeckReveal::test_excavate` 检查翻开选卡后切换到排序时清除原动作。
+
 - 随机和自定义练习中，对手起手均为零。右栏「恢复起手」复用我方随机种子和临时牌表，移除本局加牌。圆箭头仍按原起手模式重新开始。用 `test_opponentHandPicker` 核对预设、查卡、逐张添加、撤销和恢复，用 `test_opponentHandChain` 从右下角发动灰流丽响应增援。对照 `practice-presets.png`、`practice-add.png`、`practice-search.png`、`practice-chain.png`。用 `standardPracticeReplayOpening` 对比恢复前后的开局录像，用 `test_customOpeningUsesExchangedExtra` 检查开局前的临时换备和 20 张起手悬停。
 
 - 单卡诱发在中央直接选「发动效果」或「不发动」，也可点高亮的来源卡打开操作菜单。用 `test_fieldTriggerAtSource` 检查同名卡、横放卡、场地魔法和按住时更换请求，用 `test_zLiveLayoutAndGraveRefresh` 检查点卡、查看牌堆和右键跳过。对照 `trigger-effect.png`。

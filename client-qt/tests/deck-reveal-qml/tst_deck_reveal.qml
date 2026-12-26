@@ -54,6 +54,10 @@ Item {
                 compare(wave.batch.open,data.reversed?240:480+(data.count-1)*40)
                 verify(wave.batch.cards.every(c=>c.faceDown!==data.reversed))
                 verify(!control.gallery.visible)
+                const action=findChild(wave,"deckRevealAction")
+                verify(action.visible && !action.truncated)
+                compare(action.text,"加入手卡")
+                compare(findChild(wave,"deckRevealSource").text,"我方卡组")
                 compare(findChild(ui.contentItem,"cardPile-0-1").count,35-data.count)
                 const click=i=>mouseClick(findChild(wave,"revealedCard-"+i))
                 const chosen=wave.instances[1]
@@ -69,6 +73,8 @@ Item {
                     return
                 }
                 tryVerify(()=>session.request.message===25 && wave.enabled,10000)
+                compare(action.text,"依次点选")
+                verify(!findChild(wave,"deckRevealSource").visible)
                 verify(events.some(e=>e.kind==="move" && e.fromCard.instance===chosen && e.to.location===2 && e.card.code===code))
                 verify(!wave.instances.includes(chosen))
                 compare(wave.instances.length,data.count-1)
