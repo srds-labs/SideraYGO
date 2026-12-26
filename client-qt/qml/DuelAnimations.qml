@@ -224,6 +224,10 @@ Item {
         flights = flights.filter(f => f !== flight)
         flight.destroy()
     }
+    function clearOverlayHolds(instance) {
+        for(const flight of flights.slice())
+            if(flight.motion==="overlayHold" && (!instance || flight.instance===instance))finish(flight)
+    }
     function clear() {
         frameTrace.last=0
         deckReveal?.clear()
@@ -285,6 +289,11 @@ Item {
                     if(f.moveClock!==clock || elapsed<f.delay)continue
                     const time=elapsed-f.delay
                     if(time>=f.duration) {
+                        // 素材先叠好，宿主随后才从额外出发。场上刷新可能更晚到，等宿主落下再一起交还牌桌。
+                        if(f.destinationLocation.location===132 && elapsed<clock.duration) {
+                            f.progress=1
+                            continue
+                        }
                         if(!done)done=new Set()
                         done.add(f)
                     } else {
@@ -302,6 +311,7 @@ Item {
     function playOne(event,batch,clock=null) {
         // 事件时长已经缩放。循环次数按原时长计算，局部动画也跟随录像倍速。
         const rate = event.playbackRate || 1
+        if(event.kind==="overlayClear") { clearOverlayHolds(event.instance); return }
         if(event.kind==="deckReveal") { deckReveal?.open(event); return }
         if(event.kind==="deckReturn") { deckReveal?.collect(event.duration); return }
         if(event.kind==="deckClear") { deckReveal?.clear(); return }
@@ -333,7 +343,7 @@ Item {
             return
         }
         if(event.kind === "banner") {
-            if(event.resetOverlays)for(const flight of flights.slice())if(flight.motion==="overlayHold")finish(flight)
+            if(event.resetOverlays)clearOverlayHolds()
             banner.play(event)
             return
         }
@@ -366,6 +376,9 @@ Item {
         if(shown)event=Object.assign({},event,{fromCard:shown.card})
         const start = shown?.pose || locate(event.from), end = locate(event.to,event.kind)
         const from = start ? Geometry.normalized(start) : null, to = end ? Geometry.normalized(end) : null
+        // 素材刷新后落点可能已换实例。即使当前视角无法投影，也不能把旧卡留在原格。
+        if(event.kind==="move" && event.fromCard?.instance && (!from || !to || event.card?.instance!==event.fromCard.instance))
+            clearOverlayHolds(event.fromCard.instance)
         if(!from || !to) return
         if(event.kind === "attack") {
             if(attackMotion)finish(attackMotion)
@@ -745,7 +758,7 @@ Item {
             width: 177; height: 254
             // 延迟抽出的卡留在实体牌堆中，不用飞行副本盖住数量标签。
             visible: !waitingInPile || (motion!=="move" && motion!=="reveal")
-            z: activationReveal ? 2 : finalCard.location===128 ? -1 : 0
+            z: activationReveal ? 2 : (finalCard.location===128 || destinationLocation?.location===132) ? -1 : 0
             opacity: motion==="appear" ? progress : motion==="disappear" ? 1-progress : 1
             transform: Matrix4x4 { matrix: flight.queued ? Qt.matrix4x4() : Geometry.matrix(flight.pose.corners) }
             Rectangle {

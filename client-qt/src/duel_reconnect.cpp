@@ -155,7 +155,11 @@ void DuelSession::acceptReconnect() {
     const bool confirm=r.clocks&(1<<state_.perspectivePlayer);
     resume_={};
     clearReplyWait();
-    presentationTimer_.stop();pendingPresentation_.clear();pendingOverlayMoves_.clear();
+    presentationTimer_.stop();pendingPresentation_.clear();
+    if(!pendingOverlayMoves_.isEmpty()) {
+        pendingOverlayMoves_.clear();
+        emit animationRequested({{"kind","overlayClear"},{"duration",0}});
+    }
     clearRequest();lastPrompt_.clear();eventText_.clear();selectionHint_=chainCode_=0;summoning_=false;
     joined_=true;waiting_=timePlayer_>=0 && timePlayer_!=state_.perspectivePlayer;
     pendingTips_.clear();

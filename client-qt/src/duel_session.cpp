@@ -1026,25 +1026,48 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 && event["card"].toMap()["code"].toUInt()) {
                 event["deckPlacement"]=true;
             }
+            const bool hold=(nl&128) && (nl&127)!=4;
+            // 录像把区域刷新合到移动这一步，落点的素材可能已被清空。不能创建无实例的常驻副本。
+            if(hold && !event.value("card").toMap().value("instance").toInt())event["card"]=event.value("fromCard");
             const int instance=event.value("card").toMap().value("instance").toInt();
-            if((nl&128) && (nl&127)!=4) {
-                // core 先把素材挂到仍在额外的超量怪兽上；等目标场格确定再播放，不能先飞去额外。
-                event["kind"]="overlayHold";event["to"]=source;event["duration"]=0;
+            if(hold) {
+                if(!instance)return events;
+                // 保留挂载时的宿主与叠放序号。确定目标格前只在原处显示，不飞去额外。
                 event["hostInstance"]=state_.instanceAt(np,nl&127,ns);
                 pendingOverlayMoves_[instance]=event;
+                event["kind"]="overlayHold";event["to"]=source;event["duration"]=0;
             } else if(pendingOverlayMoves_.contains(instance)) {
                 const auto pending=pendingOverlayMoves_.take(instance);
                 event["from"]=pending.value("from");event["fromCard"]=pending.value("fromCard");
             }
             events.append(event);
-            if(nl==4) {
-                for(const auto& value:cardAt(state_,np,nl,ns,npos).value("overlayCards").toList()) {
+            if(nl==4 && !pendingOverlayMoves_.isEmpty()) {
+                const auto land=[&](const QVariantMap& pending,const QVariantMap& to,const QVariantMap& card) {
+                    events.append(QVariantMap{{"kind","move"},{"from",pending.value("from")},{"to",to},
+                        {"fromCard",pending.value("fromCard")},{"card",card},{"duration",167}});
+                };
+                auto materials=event.value("card").toMap().value("overlayCards").toList();
+                for(auto& value:materials) {
                     const auto card=value.toMap();const int id=card.value("instance").toInt();
                     if(!pendingOverlayMoves_.contains(id))continue;
-                    const auto pending=pendingOverlayMoves_.take(id);
-                    auto host=events[0].toMap();host["delay"]=quickAnimation?167:220;events[0]=host;
-                    events.append(QVariantMap{{"kind","move"},{"from",pending.value("from")},{"to",state_.locationOf(id)},
-                        {"fromCard",pending.value("fromCard")},{"card",card},{"duration",167}});
+                    land(pendingOverlayMoves_.take(id),state_.locationOf(id),card);
+                    value.clear();
+                }
+                // 选格期间刷新额外可能清空素材，直到落场后才用新实例补回。
+                // 按同一宿主的原挂载序号收完剩余动画，不向真实场面补造素材。
+                for(auto it=pendingOverlayMoves_.begin();it!=pendingOverlayMoves_.end();) {
+                    if(it->value("hostInstance").toInt()!=instance) {++it;continue;}
+                    const int sub=it->value("to").toMap().value("sub").toInt();
+                    const auto original=it->value("card").toMap();
+                    const auto restored=materials.value(sub).toMap();
+                    // 已在入场前补回时，飞行期间隐藏新实例，起点仍用原实例。
+                    const bool match=!restored.isEmpty() && restored.value("code")==original.value("code");
+                    land(it.value(),location(np,nl|128,ns,sub),match?restored:original);
+                    it=pendingOverlayMoves_.erase(it);
+                }
+                if(events.size()>1) {
+                    event["delay"]=quickAnimation?167:220;
+                    events[0]=event;
                 }
             }
             // 移动超量怪兽时，素材必须从原叠放位置一起移动，不能提前跳到终点。
@@ -1350,6 +1373,14 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             if(to.value("location").toInt()!=2 || to.value("player").toInt()!=(p^state_.perspectivePlayer))continue;
             auto from=location(p,2,i,1);from["count"]=old;
             events.append(QVariantMap{{"kind","move"},{"duration",msg==90?83:167},{"from",from},{"to",to},{"fromCard",before.card(id)},{"card",state_.card(id)}});
+        }
+    }
+    // 刷新整场或洗切后失去宿主时，后续不再有能接走旧占位的移动。
+    if(!pendingOverlayMoves_.isEmpty() && (msg==162 || msg==39 || msg==33 || msg==50)) {
+        for(auto it=pendingOverlayMoves_.begin();it!=pendingOverlayMoves_.end();) {
+            if(msg!=162 && !state_.locationOf(it->value("hostInstance").toInt()).isEmpty()) {++it;continue;}
+            events.append(QVariantMap{{"kind","overlayClear"},{"instance",it.key()},{"duration",0}});
+            it=pendingOverlayMoves_.erase(it);
         }
     }
     if(quickAnimation) for(auto& value:events) {

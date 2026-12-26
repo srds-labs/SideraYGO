@@ -2428,6 +2428,59 @@ private slots:
             QVERIFY(e["duration"].toInt()<=host["delay"].toInt());
         }
     }
+    void replayOverlayRefreshUsesOriginalMaterialAsSource() {
+        // 区域更新和此前的移动合为同一个录像步。挂载时素材已消失，入场时又被重新分配。
+        DuelSession s;
+        const auto clear=QByteArray::fromHex("0600400c0000000000010000000000");
+        const auto restore=QByteArray::fromHex("06000410000000000001000100000064000000");
+        QVERIFY(s.loadReplay(replayCache({start(),move(0,0,0,0,4,2,1,100),
+            move(0,4,2,0,192,0,0,100),clear,move(0,64,0,0,4,0,1,300),restore})));
+        s.playReplay(false);
+        s.stepReplay();
+        const int original=s.state().instanceAt(0,4,2);
+        QVERIFY(original>0);
+        QSignalSpy animations(&s,&DuelSession::animationRequested);
+        s.stepReplay();
+        QCOMPARE(animations.size(),1);
+        QCOMPARE(animations[0][0].toMap()["card"].toMap()["instance"].toInt(),original);
+        s.stepReplay();
+        QCOMPARE(animations.size(),3);
+        const int restored=s.state().instanceAt(0,132,0,0);
+        QVERIFY(restored>0 && restored!=original);
+        const auto flight=animations[2][0].toMap();
+        QCOMPARE(flight["fromCard"].toMap()["instance"].toInt(),original);
+        QCOMPARE(flight["card"].toMap()["instance"].toInt(),restored);
+        QCOMPARE(flight["to"].toMap()["location"].toInt(),132);
+    }
+    void xyzHoldsStayWithTheirHostUntilLandingOrReset() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));QTRY_VERIFY(server.hasPendingConnections());
+        auto peer=server.nextPendingConnection();
+        peer->write(room(0)+wire::packet(1,start(1))+wire::packet(1,move(0,0,0,0,4,0,1,100))
+            +wire::packet(1,move(0,0,0,0,4,1,1,100)));
+        QTRY_VERIFY(s.state().instanceAt(0,4,1)>0);
+        const int a=s.state().instanceAt(0,4,0),b=s.state().instanceAt(0,4,1);
+        QSignalSpy animations(&s,&DuelSession::animationRequested);
+        // 两张同名卡分别挂在不同宿主上。先落下第二只，第一只的占位必须留到整场重载。
+        peer->write(wire::packet(1,move(0,4,0,0,192,0,0,100))+wire::packet(1,move(0,4,1,0,192,1,0,100))
+            +wire::packet(1,QByteArray::fromHex("070040010c0000000000010000000000"))
+            +wire::packet(1,move(0,64,1,0,4,5,1,300)));
+        QTRY_COMPARE(animations.size(),4);
+        const auto landing=animations[3][0].toMap();
+        QCOMPARE(landing["kind"].toString(),"move");
+        QCOMPARE(landing["card"].toMap()["instance"].toInt(),b);
+        QCOMPARE(landing["to"].toMap()["player"].toInt(),1);
+        QCOMPARE(landing["to"].toMap()["sequence"].toInt(),5);
+        QCOMPARE(s.state().instanceAt(0,192,0,0),a);
+        QCOMPARE(s.state().instanceAt(0,132,5,0),0); // 动画不能替服务端创建素材。
+        QByteArray reload=QByteArray::fromHex("a205");
+        for(int p=0;p<2;++p) {wire::u32(reload,8000);reload.append(21,0);}
+        wire::u8(reload,0);
+        peer->write(wire::packet(1,reload));
+        QTRY_COMPARE(animations.size(),5);
+        QCOMPARE(animations.last()[0].toMap()["kind"].toString(),"overlayClear");
+        QCOMPARE(animations.last()[0].toMap()["instance"].toInt(),a);
+    }
     void selectionKeepsKnownGraveIdentityWhenPromptOmitsCode() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         s.cardName=[](quint32 code){return code==89631139?QStringLiteral("青眼白龙"):QString::number(code);};
@@ -2664,6 +2717,10 @@ private slots:
         QTRY_VERIFY(!probes.isEmpty());
         QCOMPARE(probes.first()[0].toInt(),0x16);
         QCOMPARE(wire::text(probes.first()[1].toByteArray()),QStringLiteral("/tip"));
+        // 断线前有尚未落位的素材。收到完整重连快照后，移除上一场面的动画占位。
+        first->write(wire::packet(1,move(1,0,0,1,192,0,0,12)));
+        QTRY_VERIFY(s.state().instanceAt(1,192,0,0));
+        QSignalSpy animations(&s,&DuelSession::animationRequested);
         const auto history=s.duelHistory(),chats=s.chatEntries();
         const auto scene=s.state().scene();
         QVERIFY(s.reconnectDuel());QVERIFY(!s.reconnectDuel());QVERIFY(!s.surrender());
@@ -2689,6 +2746,8 @@ private slots:
         QSignalSpy sounds(&s,&DuelSession::soundRequested);
         second->write(wire::packet(0x18,QByteArray::fromHex("01005a00"))+chatPacket(8,"Tip: welcome back")+question);
         QTRY_VERIFY(s.joined() && !s.reconnecting());
+        QCOMPARE(animations.size(),1);
+        QCOMPARE(animations.first()[0].toMap()["kind"].toString(),"overlayClear");
         QTRY_COMPARE(s.chatNotice(),QStringLiteral("Tip: welcome back"));
         QCOMPARE(sounds.size(),1);QCOMPARE(sounds.first()[0].toString(),QStringLiteral("chatmessage"));
         QCOMPARE(s.info()["gameNumber"].toInt(),2);QCOMPARE(s.info()["ownWins"].toInt(),1);

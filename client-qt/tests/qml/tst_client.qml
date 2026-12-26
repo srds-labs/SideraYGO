@@ -3022,6 +3022,33 @@ Item {
             animation.play({kind:"move",duration:80,from:{location:4},to:{location:132},fromCard:card,card:card})
             compare(animation.activeCount,1);tryCompare(animation,"activeCount",0)
         }
+        function test_overlayStackStaysUnderArrivingHost() {
+            const motion=createTemporaryObject(animationComponent,ui.contentItem,{locate:()=>({x:200,y:180,width:80,rotation:0})})
+            const material={code:89631139,known:true,instance:901}
+            const host={code:87327776,known:true,instance:902}
+            const zone={location:4,player:0,sequence:2}
+            motion.play({kind:"overlayHold",from:zone,to:zone,fromCard:material,card:material})
+            motion.play({kind:"move",from:{location:64},to:zone,fromCard:host,card:host,delay:80,duration:110,moreMoves:true})
+            motion.play({kind:"move",from:zone,to:{location:132,player:0,sequence:2,sub:0},
+                fromCard:material,card:material,duration:80})
+            compare(motion.activeCount,2)
+            const [arrival,stack]=motion.flights
+            const clock=arrival.moveClock
+            clock.pause()
+            clock.elapsed=arrival.delay+1
+            compare(motion.activeCount,2)
+            compare(stack.progress,1)
+            verify(arrival.progress>0 && arrival.progress<1)
+            verify(stack.z<arrival.z)
+            clock.elapsed=clock.duration
+            compare(motion.activeCount,0)
+            clock.stop()
+            motion.play({kind:"overlayHold",from:zone,to:zone,fromCard:material,card:material})
+            motion.play({kind:"overlayClear",instance:902})
+            compare(motion.activeCount,1)
+            motion.play({kind:"overlayClear",instance:901})
+            compare(motion.activeCount,0)
+        }
         function test_actionMenuFollowsContentAndKeepsCardClear() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const control=board.control,menu=control.menu
