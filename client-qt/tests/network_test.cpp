@@ -925,6 +925,67 @@ private slots:
         state.apply(QByteArray::fromHex("290001"));
         QVERIFY(direction().isEmpty());
     }
+    void attackRollbackTracksDefendingMonsters() {
+        DuelState state;
+        state.apply(start(1));
+        state.apply(move(0,1,39,0,4,0,1,89631139));
+        state.apply(move(1,1,39,1,4,2,1,46986414));
+        const auto declare=QByteArray::fromHex("6e0004000101040201");
+        const auto other=move(1,1,38,1,4,3,1,14558127);
+        const auto active=[&]{return state.info().contains("attackDeclaration");};
+        state.apply(declare);
+        state.apply(move(0,1,38,0,4,1,1,14558127)); // 攻击方增加怪兽
+        state.apply(move(1,4,2,1,4,4,1,46986414)); // 同一只怪兽换格
+        state.apply(QByteArray::fromHex("070104040c00000001000000aef4cc02")); // 刷新原怪兽
+        state.apply(QByteArray::fromHex("03"));
+        QCOMPARE(state.info()["attackDeclaration"].toMap()["to"].toMap()["sequence"].toInt(),4);
+        state.apply(move(1,4,4,1,4,2,1,46986414));
+        state.apply(other);
+        QVERIFY(!active());
+        state.apply(declare); // 重新选择原目标，随后另一只怪兽离场。
+        QVERIFY(active());
+        state.apply(move(1,4,3,1,16,0,1,14558127));
+        QVERIFY(!active());
+        state.apply(declare);
+        state.apply(QByteArray::fromHex("070104050c00000001000000aef4cc02")); // 刷新补出另一只怪兽
+        QVERIFY(!active());
+        state.apply(declare);
+        state.apply(QByteArray::fromHex("71")); // 伤害步骤不再回卷。
+        state.apply(move(1,16,0,1,4,3,1,14558127));
+        QVERIFY(active());
+        state.apply(move(1,4,2,1,16,0,1,46986414));
+        QVERIFY(!active());
+    }
+    void directAttackRollbackOnControlChange() {
+        DuelState state;
+        state.apply(start());
+        state.apply(move(0,1,39,0,4,0,1,89631139));
+        state.apply(move(0,1,38,0,4,1,1,14558127));
+        state.apply(QByteArray::fromHex("6e0004000100000000"));
+        QVERIFY(state.info().contains("attackDeclaration"));
+        state.apply(move(0,4,1,1,4,1,1,14558127));
+        QVERIFY(!state.info().contains("attackDeclaration"));
+        state.apply(move(0,1,37,0,4,2,1,46986414));
+        state.apply(move(1,1,39,1,4,3,1,14558127));
+        state.apply(QByteArray::fromHex("6e0004000101040101"));
+        QVERIFY(state.info().contains("attackDeclaration"));
+        // 两侧交换非参战怪兽，防守方数量不变，但实例不同。
+        state.apply(QByteArray::fromHex("37aef4cc0200040201af23de0001040301"));
+        QVERIFY(!state.info().contains("attackDeclaration"));
+    }
+    void attackRollbackPromptCancelsDeclaration() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(0)+wire::packet(1,start())+wire::packet(1,move(0,1,39,0,4,0,1,89631139))
+                    +wire::packet(1,QByteArray::fromHex("6e0004000100000000")));
+        QTRY_VERIFY(s.info().contains("attackDeclaration"));
+        peer->write(wire::packet(1,QByteArray::fromHex("0d001e000000")));
+        QTRY_COMPARE(s.request()["message"].toInt(),13);
+        QVERIFY(!s.info().contains("attackDeclaration"));
+        QVERIFY(s.answer(s.request()["serial"].toInt(),{1})); // 不继续攻击
+        QVERIFY(!s.info().contains("attackDeclaration"));
+    }
     void drawsStaySequentialAtDoubleSpeed() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();

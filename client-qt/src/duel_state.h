@@ -86,7 +86,14 @@ public:
 private:
     struct AttackDeclaration {
         int attacker=0, defender=0;
+        // 回卷询问只发给攻击方。进入伤害步骤前，双方都要跟踪防守方怪兽的进出和控制权交换。
+        int defendingPlayer=-1;
+        bool tracksZone(int player,int location) const { return location==4 && player==defendingPlayer; }
         bool involves(int id) const { return id && (attacker==id || defender==id); }
+        bool invalidatedByMove(int p,int l,int np,int nl,int id,int swapped=0) const {
+            if(!attacker || (p==np && l==nl))return false;
+            return involves(id) || involves(swapped) || tracksZone(p,l) || tracksZone(np,nl);
+        }
     } attack_;
     bool cannotCheckGrave_[2] = {};
     bool spectator_=false;

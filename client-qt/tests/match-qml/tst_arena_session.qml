@@ -47,6 +47,36 @@ Item {
             tryCompare(result, "visible", false)
             verify(session.joined)
         }
+        function test_attackRollbackWhileWaiting() {
+            testDriver.startSideLobby()
+            tryCompare(session, "inLobby", true)
+            verify(session.submitDeckData(deck))
+            testDriver.sideTransition(true)
+            const send = hex => testDriver.sendFixtureMessage(hex)
+            send("040005401f0000401f00002800000028000000")
+            send("2801")
+            send("290800")
+            send("32a3a95705000000000004010100000000")
+            send("32aef4cc02010000000104020100000000")
+            tryVerify(() => ui.scene.opponentMonsters[2]?.code === 46986414 && !findChild(ui, "homeTransition").moving)
+            const arrow = findChild(ui, "attackDirection")
+            const animations = findChild(ui, "duelAnimations")
+            send("6e0104020100040101")
+            send("03")
+            tryVerify(() => session.info.waiting && arrow.visible && !animations.attackMotion)
+            compare(arrow.route.to.sequence, 1)
+            // 防守方只收到新怪兽入场和等待消息，看不到攻击方的回卷询问。
+            send("32af23de00000000000004030100000000")
+            send("03")
+            tryVerify(() => ui.scene.ownMonsters[3]?.code === 14558127 && !animations.presentationBusy)
+            if (captureDirectory) {
+                waitForRendering(ui.contentItem)
+                grabImage(ui.contentItem).save(captureDirectory + "/attack-rollback.png")
+            }
+            verify(session.info.waiting && !arrow.visible)
+            send("6e0104020100040301")
+            tryVerify(() => arrow.visible && arrow.route.to.sequence === 3 && !animations.attackMotion)
+        }
         function test_closeAfterSideAccepted() {
             finishFirstGame(false)
             const editor = findChild(ui, "deckEditorDialog")
