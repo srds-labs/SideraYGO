@@ -3402,14 +3402,79 @@ private slots:
             const int previous=s.request()["serial"].toInt();peer->write(wire::packet(1,b));
             QTRY_VERIFY(s.request()["serial"].toInt()!=previous);
             const int serial=s.request()["serial"].toInt();
-            const auto preview=s.exactSumSelection(serial,c.selected);
+            const auto preview=s.materialSelection(serial,c.selected);
             QVariantList indices;
             for(const auto& item:preview["options"].toList())indices.append(item.toMap().value("index"));
             QCOMPARE(indices,c.visible);
             QCOMPARE(preview["valid"].toBool(),c.valid);
             QCOMPARE(preview["complete"].toBool(),c.complete);
-            QVERIFY(s.exactSumSelection(previous,c.selected).isEmpty());
+            QVERIFY(s.materialSelection(previous,c.selected).isEmpty());
         }
+    }
+    void materialSelectionCandidates() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(0));QTRY_VERIFY(s.joined());
+        QSignalSpy sent(&s,&DuelSession::packetSent);
+        const auto ask=[&](int low,int high,QList<quint32> values,QList<quint32> required={}) {
+            // high 为零时是合计至少 low，否则是解放区间。
+            QByteArray b=QByteArray::fromHex(high?"140001":"170100");
+            if(high) {wire::u8(b,low);wire::u8(b,high);}
+            else {wire::u32(b,low);wire::u16(b,0);}
+            int seq=0;
+            const auto group=[&](const QList<quint32>& cards) {
+                wire::u8(b,int(cards.size()));
+                for(auto value:cards) {
+                    wire::u32(b,89631139);wire::u8(b,0);wire::u8(b,4);wire::u8(b,seq++);
+                    if(high)wire::u8(b,value);else wire::u32(b,value);
+                }
+            };
+            if(!high)group(required);
+            group(values);
+            const int previous=s.request()["serial"].toInt();peer->write(wire::packet(1,b));
+            QTRY_VERIFY(!s.request().isEmpty() && s.request()["serial"].toInt()!=previous);
+            sent.clear();
+        };
+        const auto check=[&](QVariantList selected,QVariantList visible,bool valid,bool complete) {
+            const int serial=s.request()["serial"].toInt();
+            const auto preview=s.materialSelection(serial,selected);
+            QVariantList indices;
+            for(const auto& item:preview["options"].toList())indices.append(item.toMap().value("index"));
+            QCOMPARE(indices,visible);
+            QCOMPARE(preview["valid"].toBool(),valid);
+            QCOMPARE(preview["complete"].toBool(),complete);
+            QCOMPARE(s.materialSelectionComplete(serial,selected),complete);
+            QVERIFY(sent.isEmpty());
+        };
+        // 必选 5 可以搭配 4 超出目标，但搭配 8 会多余，搭配 2 也无法继续。
+        ask(8,0,{8,4,2},{5});
+        check({},{1},false,false);
+        check({1},{1},true,true);
+        QVERIFY(s.answer(s.request()["serial"].toInt(),{1}));
+        QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.last()[1].toByteArray(),QByteArray::fromHex("020001"));
+        // 原版试选当前卡的两个值，其余未选卡只用较小值补足。
+        const quint32 dual=(8u<<16)|1u;
+        ask(8,0,{dual,2});
+        check({},{0},false,false);
+        ask(8,0,{dual,2,5});
+        check({0},{0,1,2},true,false);
+        check({0,1},{0,1,2},false,false);
+        check({0,1,2},{0,1,2},true,true);
+        // 双解放可单独确认，也可按一只继续选。范围允许时到达下限仍可追加。
+        ask(2,2,{2,1});
+        check({0},{0,1},true,false);
+        check({0,1},{0,1},true,true);
+        ask(2,3,{1,2,1});
+        check({0,2},{0,1,2},true,false);
+        // 合成三值报文验证候选过滤后仍按原下标和点选顺序回传。
+        ask(4,4,{3,1,1});
+        check({2},{0,2},false,false);
+        check({2,0},{0,2},true,true);
+        QVERIFY(s.answer(s.request()["serial"].toInt(),{2,0}));
+        QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.last()[1].toByteArray(),QByteArray::fromHex("020200"));
     }
     void sumSelectionVariants() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;

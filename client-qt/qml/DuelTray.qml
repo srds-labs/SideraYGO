@@ -80,7 +80,7 @@ Control {
         // 只读，按宿主上的素材顺序显示，不能借浏览提交当前选卡。
         if(overlay)return cards.map((card,sequence)=>({card,sequence,actions:[],group:2}))
         if(browsing)return pileEntries
-        const list=controller.exactSum?.options ?? controller.galleryOptions
+        const list=controller.materialSelection?.options ?? controller.galleryOptions
         // 只折叠我方主卡组中位置明确且不重复的普通检索候选。保留每一张的原始响应序号。
         if(request.message!==15 || request.materialHint || !list.length
             || !list.every(o=>o.location===1 && o.relativePlayer===0 && o.code>0 && o.sequence>=0)
@@ -95,7 +95,7 @@ Control {
     }
     readonly property bool sortRequest: selecting && request.message === 25
     readonly property bool iterative: selecting && request.message === 26
-    readonly property bool materials: selecting && !sortRequest && (iterative || !!request.materialHint || !!controller.exactSum)
+    readonly property bool materials: selecting && !sortRequest && (iterative || !!request.materialHint || !!controller.materialSelection)
     // 保留每个委托与响应索引的对应关系，仅重排显示位置。分次选材每次会收到新索引。
     readonly property var materialLayout: {
         if (!materials) return null
@@ -139,7 +139,7 @@ Control {
     readonly property string selectionDetail: {
         if (!selecting) return ""
         if (request.requiredCards?.length) return "必选 " + request.requiredCards.map(c=>c.label).join("、")
-        if (controller.sumProgress) return "已选 "+chosenCount+" / "+limit+" 张"
+        if (controller.sumProgress) return "已选 "+chosenCount+(request.sumMode ? "" : " / "+limit)+" 张"
         if (sortRequest) return "依次点选"
         if (!purpose && !sourceName) return ""
         if (request.min === limit) return purpose ? sourceName : "选择 " + limit + " 张"
@@ -361,11 +361,15 @@ Control {
     contentItem: Item {
         Column {
             id: prompt
-            width: tray.extraGrid ? 114 : Math.min(178, Math.max(114, tray.width * 0.108))
+            // 攻击力等多位数合计需要比等级更多的空间。
+            readonly property real sumWidth: tray.selecting && tray.controller.sumProgress
+                ? Math.ceil(progressFont.advanceWidth(tray.controller.sumProgress)) + 14 : 0
+            width: Math.max(sumWidth, tray.extraGrid ? 114 : Math.min(178, Math.max(114, tray.width * 0.108)))
             x: tray.controller.chainInset ? 0 : tray.spare/2
             anchors.verticalCenter: parent.verticalCenter
             spacing: 6
             FontMetrics { id: titleFont; font.pixelSize: 24; font.bold: true }
+            FontMetrics { id: progressFont; font.pixelSize: 18; font.bold: true }
             Label {
                 width: parent.width - 12; x: 6
                 objectName: "trayTitle"
@@ -411,7 +415,7 @@ Control {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 4
                 Repeater {
-                    model: tray.selecting && tray.limit > 1 && tray.limit <= 6 ? tray.limit : 0
+                    model: tray.selecting && !tray.request.sumMode && tray.limit > 1 && tray.limit <= 6 ? tray.limit : 0
                     Rectangle {
                         required property int index
                         width: 13; height: 3; radius: 1

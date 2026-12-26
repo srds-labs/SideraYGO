@@ -3056,6 +3056,72 @@ Item {
                 tryVerify(()=>!!findChild(panel,mark))
             } finally {session.leave()}
         }
+        function test_zzMaterialCandidateFiltering_data() {
+            return [{tag:"at-least",tribute:false},{tag:"tribute",tribute:true}]
+        }
+        function test_zzMaterialCandidateFiltering(data) {
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            const session=client.session,ctl=item("duelInteraction"),tray=ctl.gallery
+            const send=hex=>testDriver.sendFixtureMessage(hex)
+            const hexByte=n=>("0"+n.toString(16)).slice(-2)
+            const le=n=>[0,8,16,24].map(k=>hexByte((n>>>k)&255)).join("")
+            const codes=[96055137,26034577,52038272,88301393,23440231]
+            testDriver.startSideLobby()
+            try {
+                tryCompare(session,"joined",true)
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2800");send("290400")
+                if(data.tribute) {
+                    // 扩展协议样例：解放值为 1、1、3，要求合计 4。两张普通素材不能同时选。
+                    for(let i=0;i<3;++i)send("32"+le(codes[i])+"000000000004"+hexByte(i)+"0100000000")
+                    send("140001040403"+[1,1,3].map((v,i)=>le(codes[i])+"0004"+hexByte(i)+hexByte(v)).join(""))
+                } else {
+                    send("1701000800000000000005"+[6,2,3,8,9].map((v,i)=>le(codes[i])+"0001"+hexByte(i)+le(v)).join(""))
+                }
+                tryVerify(()=>session.request.message===(data.tribute?20:23))
+                tryCompare(item("homeTransition"),"moving",false)
+                tryCompare(item("duelAnimations"),"presentationBusy",false)
+                const tile=i=>data.tribute ? item("card-"+ui.scene.ownMonsters[i].instance) : findChild(tray,"galleryCard-"+i)
+                function pick(i) {waitForRendering(ui.contentItem);mouseClick(tile(i))}
+                const indices=()=>(data.tribute ? ctl.options : tray.entries).map(o=>o.index)
+                const initial=indices()
+                pick(0)
+                compare(ctl.selected,[0])
+                if(captureDirectory) {
+                    mouseMove(ui.contentItem,20,20)
+                    wait(250)
+                    grabImage(ui.contentItem).save(captureDirectory+"/material-"+data.tag+".png")
+                }
+                compare(indices(),data.tribute?[0,2]:[0,1,2])
+                if(data.tribute)verify(!tile(1).selectable && tile(2).selectable)
+                else compare(findChild(tray,"galleryCard-3"),null)
+                mouseClick(ui.contentItem,60,520,Qt.RightButton)
+                compare(ctl.selected,[])
+                compare(indices(),initial)
+                pick(0)
+                pick(2)
+                tryVerify(()=>session.request.serial===undefined)
+                if(data.tribute) {
+                    // 实际双解放既能单独确认，又能按一只继续选。
+                    send("140001020203"+[2,1,1].map((v,i)=>le(codes[i])+"0004"+hexByte(i)+hexByte(v)).join(""))
+                    tryVerify(()=>session.request.message===20 && tile(0).selectable)
+                    pick(0)
+                    verify(ctl.canFinishEarly)
+                    compare(indices(),[0,1,2])
+                    pick(1)
+                } else {
+                    // 必选卡已经满足下限，不应弹出一个没有可选卡的列表。
+                    packets.clear()
+                    send("17010008000000000001"+le(codes[3])+"000103"+le(8)+"01"+le(codes[0])+"000100"+le(6))
+                    tryCompare(packets,"count",1)
+                    compare(packets.signalArguments[0][0],1)
+                }
+                tryVerify(()=>session.request.serial===undefined)
+            } finally {session.leave()}
+        }
         function test_zzSynchroWithYummyTuners() {
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))

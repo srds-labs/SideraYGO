@@ -149,7 +149,7 @@ public:
     Q_INVOKABLE bool answer(int serial, const QVariantList& choices);
     Q_INVOKABLE bool answerSynchro(int serial, const QVariantList& instances);
     Q_INVOKABLE bool sumSelectionValid(int serial, const QVariantList& choices) const;
-    Q_INVOKABLE QVariantMap exactSumSelection(int serial, const QVariantList& choices) const;
+    Q_INVOKABLE QVariantMap materialSelection(int serial, const QVariantList& choices) const;
     Q_INVOKABLE bool tributeSelectionValid(int serial, const QVariantList& choices) const;
     Q_INVOKABLE bool materialSelectionComplete(int serial, const QVariantList& choices) const;
     Q_INVOKABLE void cancelRequest(int serial);
@@ -350,7 +350,7 @@ private:
     void handle(quint8 opcode, const QByteArray& body, QVariantList* landingCues=nullptr);
     enum class PromptMode { Normal, Restore, History };
     bool prompt(const QByteArray& body, PromptMode mode=PromptMode::Normal);
-    bool evaluateSum(int serial,const QVariantList& choices,QVariantMap* preview) const;
+    bool evaluateMaterials(int serial,const QVariantList& choices,QVariantMap* preview) const;
     void restorePractice(const QList<QByteArray>& frames,const QList<QByteArray>& history);
     void send(quint8 opcode, const QByteArray& body={});
     void fail(const QString& message);

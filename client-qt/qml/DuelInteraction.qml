@@ -45,11 +45,16 @@ Item {
     property bool suspended: false
     readonly property var request: suspended ? ({}) : session.request
     // 显示和点选共用同一组可行候选。保留原始 index，答复仍按服务器的完整列表编号。
-    readonly property var exactSum: request.message===23 && request.sumMode===0
-        ? session.exactSumSelection(request.serial,selected) : null
-    readonly property var options: exactSum?.options ?? request.options ?? []
-    readonly property string sumProgress: !exactSum || request.materialHint===512 ? ""
-        : exactSum.total===undefined ? "合计 = "+request.sumTarget : "合计 "+exactSum.total+" / "+request.sumTarget
+    readonly property var materialSelection: request.mode==="sum" || request.mode==="tribute"
+        ? session.materialSelection(request.serial,selected) : null
+    readonly property var options: materialSelection?.options ?? request.options ?? []
+    readonly property string sumProgress: {
+        if(request.mode!=="sum" || request.materialHint===512 || !materialSelection)return ""
+        const {total,upper}=materialSelection
+        if(total===undefined)return "合计 = "+request.sumTarget
+        const current=upper>total ? total+"–"+upper : total
+        return "合计 "+current+" / "+request.sumTarget+(request.sumMode ? "+" : "")
+    }
     readonly property bool commandRequest: request.message === 10 || request.message === 11
     readonly property bool chainRequest: request.message === 16
     readonly property var declineOption: chainRequest ? options.find(o => o.decline === true) : undefined
@@ -101,8 +106,7 @@ Item {
     }
     readonly property int mandatoryCount: pendingEffects.filter(o=>o.mandatoryEffect).length
     readonly property bool canConfirm: (cardRequest || placeRequest) && request.message !== 26 && selected.length >= request.min && selected.length <= request.max
-        && (request.message !== 23 || (exactSum ? exactSum.valid : session.sumSelectionValid(request.serial, selected)))
-        && (request.message !== 20 || session.tributeSelectionValid(request.serial, selected))
+        && (!materialSelection || materialSelection.valid===true)
     // 能提前结束才显示确认。允许空选时保留放弃入口。
     readonly property bool canFinishEarly: canConfirm
         && (!selected.length || selected.length < Math.min(request.max, options.length))
@@ -192,7 +196,8 @@ Item {
             return false
         }
         // 混合区域的候选变少时仍在原来的列表中操作和撤选。
-        if(request.message === 23) return request.options.some(o => (o.location & 0xe) === 0 || !onBoard(o))
+        if(request.message === 23 || request.message === 20)
+            return request.options.some(o => (o.location & 0xe) === 0 || !onBoard(o))
         return options.some(o => !onBoard(o))
     }
 
@@ -284,8 +289,8 @@ Item {
         else return
         selected = next
         if(at<0) {
-            if(request.message === 20 || request.message === 23) {
-                if(exactSum ? exactSum.complete : session.materialSelectionComplete(request.serial,next)) confirm()
+            if(materialSelection) {
+                if(materialSelection.complete) confirm()
             } else if(next.length === request.max || (request.message === 15 && next.length === options.length)) confirm()
         }
     }
@@ -528,6 +533,11 @@ Item {
             // 连续选材可能只在首包给提示。只保留当前可撤回的实例，绝不沿用旧下标。
             pickHistory=request.message===26 ? pickHistory.filter(p=>
                 options.some(o=>o.alreadySelected && o.instance===p.instance)) : []
+        }
+        // 必选卡已满足合计且无法追加时，原版直接回传必选卡。
+        if(request.message === 23 && materialSelection?.complete) {
+            confirm()
+            return
         }
         // 逐张选材由服务端重发候选，只剩已选项且允许结束时自动完成。
         if(request.message === 26 && request.finishable && !options.some(o => !o.alreadySelected)) {
