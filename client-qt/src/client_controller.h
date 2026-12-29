@@ -124,6 +124,7 @@ public:
     Q_INVOKABLE bool loadData(const QUrl& directory);
     bool loadResources(const QUrl& directory,const QString& superPre,const QString& replayScripts);
     Q_INVOKABLE QVariantList search(const QString& text) const { return catalog_.search(text); }
+    Q_INVOKABLE QVariantList practiceHandSearch(const QString& text) const { return catalog_.practiceHandSearch(text); }
     Q_INVOKABLE QVariantList cardsMentioning(quint32 code) const { return catalog_.cardsMentioning(code); }
     Q_INVOKABLE QVariantList declarationSearch(const QString& text) const {
         const auto request=session_.request();

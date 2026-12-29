@@ -557,6 +557,35 @@ QVariantList CardCatalog::cardsMentioning(quint32 code) const {
     return result;
 }
 
+QVariantList CardCatalog::practiceHandSearch(const QString& text, int limit) const {
+    const auto needle = text.trimmed();
+    if(needle.isEmpty() || limit <= 0) return {};
+    const auto eligible = [this](quint32 id) {
+        const auto type = cardType(id);
+        return type && !(type & (TYPE_TOKEN | TYPES_EXTRA_DECK));
+    };
+    bool numeric = false;
+    const auto code = needle.toUInt(&numeric);
+    if(numeric && cards_.contains(code)) return eligible(code) ? QVariantList{cardDetails(code)} : QVariantList{};
+
+    // 练习加牌只匹配当前显示的卡名。完整卡名优先，其余沿用组卡顺序。
+    QVariantList result;
+    QVector<quint32> partial;
+    for(auto id : searchOrder_) {
+        if(!eligible(id)) continue;
+        const auto name = cardName(id);
+        if(!name.compare(needle,Qt::CaseInsensitive)) {
+            result.append(cardDetails(id));
+            if(result.size() == limit) return result;
+        } else if(partial.size() < limit && name.contains(needle,Qt::CaseInsensitive)) partial.append(id);
+    }
+    for(auto id : partial) {
+        result.append(cardDetails(id));
+        if(result.size() == limit) break;
+    }
+    return result;
+}
+
 QVariantList CardCatalog::search(const QString& text, int limit) const {
     QVariantList result;
     const QString needle = text.trimmed();

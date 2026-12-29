@@ -17,8 +17,7 @@ Popup {
         84192580:"水母", 42141493:"山雀", 27204311:"尼比鲁", 34267821:"圣枪", 40366667:"灵王", 47605577:"斯奎兹"
     })
     readonly property string term: query.text.trim()
-    readonly property var rows: visible && term ? CardTypes.groupPrints(client.search(term).filter(
-        c => c.type && !(c.type & (0x4000|0x40|0x2000|0x800000|0x4000000)))) : []
+    readonly property var rows: visible && term ? CardTypes.groupPrints(client.practiceHandSearch(term)) : []
     property string problem: ""
     function add(code) {
         if(!available)return
@@ -42,7 +41,7 @@ Popup {
             id: query
             objectName: "practiceHandSearch"
             Layout.fillWidth: true
-            placeholderText: "输入卡名或效果文本"
+            placeholderText: "输入卡名"
             onTextChanged: {picker.problem=""; results.positionViewAtBeginning()}
             onAccepted: if(picker.rows.length===1)picker.add(picker.rows[0].code)
         }

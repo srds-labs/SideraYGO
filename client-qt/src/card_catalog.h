@@ -41,6 +41,7 @@ public:
         return it==cards_.cend()?0:quint32(it->type);
     }
     QVariantList search(const QString& text, int limit = 100) const;
+    QVariantList practiceHandSearch(const QString& text, int limit = 100) const;
     QVariantList cardsMentioning(quint32 code) const;
     enum class DeckResult { Full, Summary };
     QVariantList deckSearch(const QString& text,const QVariantMap& filters,const QVariantMap& limits={},

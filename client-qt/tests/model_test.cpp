@@ -1923,6 +1923,43 @@ private slots:
         c.inspectCode(1);
         QVERIFY(c.detail()["series"].toStringList().isEmpty());
     }
+    void practiceHandSearchOrder() {
+        QTemporaryDir dir;
+        const auto path = dir.filePath("cards.cdb");
+        makeDatabase(path,"舍利军贯");
+        {
+            auto db = QSqlDatabase::addDatabase("QSQLITE","practice-hand");
+            db.setDatabaseName(path);
+            QVERIFY(db.open());
+            QSqlQuery q(db);
+            QVERIFY(q.exec("INSERT INTO datas(id,type,level) VALUES(1,2,0),(2,33,4),(3,33,5),(4,4,0),"
+                           "(5,65,6),(6,16385,7),(7,33,3),(8,2,0)"));
+            QVERIFY(q.exec("INSERT INTO texts VALUES(1,'开饭啦','饭'),(2,'饭纲鞭',''),(3,'饭纲','饭'),"
+                           "(4,'饭',''),(5,'饭团融合',''),(6,'饭团衍生物',''),(7,'军贯支援','「舍利军贯」'),"
+                           "(8,'餐厅','吃饭')"));
+        }
+        QSqlDatabase::removeDatabase("practice-hand");
+        CardCatalog catalog;
+        QString error;
+        QVERIFY(catalog.load(dir.path(),&error));
+        const QJsonObject names{{"89631139",QJsonObject{{"sc_name","舍利饭军贯"}}}};
+        catalog.setDisplay("local",names,{});
+        const auto codes = [](const QVariantList& rows) {
+            QList<quint32> result;
+            for(const auto& row : rows) result.append(row.toMap()["code"].toUInt());
+            return result;
+        };
+        QCOMPARE(codes(catalog.practiceHandSearch(" 饭 ")),QList<quint32>({4,3,2,1}));
+        QCOMPARE(codes(catalog.practiceHandSearch("饭",2)),QList<quint32>({4,3}));
+        QCOMPARE(codes(catalog.practiceHandSearch("舍利军贯")),QList<quint32>({89631139}));
+        QVERIFY(catalog.practiceHandSearch("吃饭").isEmpty());
+        QVERIFY(!catalog.search("吃饭").isEmpty());
+        QCOMPARE(codes(catalog.practiceHandSearch("89631139")),QList<quint32>({89631139}));
+        QVERIFY(catalog.practiceHandSearch("5").isEmpty());
+        QVERIFY(catalog.practiceHandSearch("6").isEmpty());
+        catalog.setDisplay("sc_name",names,{});
+        QCOMPARE(codes(catalog.practiceHandSearch("饭",3)),QList<quint32>({4,89631139,3}));
+    }
     void detailResolvesOtherCardNames() {
         QTemporaryDir dir;
         const auto path = dir.filePath("cards.cdb");

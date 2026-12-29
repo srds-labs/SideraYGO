@@ -1919,8 +1919,19 @@ Item {
                 waitForRendering(ui.contentItem)
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/practice-add.png")
                 const search=findChild(picker.contentItem,"practiceHandSearch")
-                search.text="灵王的波动"
                 const results=findChild(picker.contentItem,"practiceHandResults")
+                compare(search.placeholderText,"输入卡名")
+                search.text="饭"
+                tryVerify(()=>results.count>0 && !!results.itemAtIndex(0))
+                verify(picker.rows.every(c=>c.name.includes("饭")))
+                const codes=picker.rows.map(c=>c.code)
+                compare(codes,Array.from(client.deckEditor.sortedCodes(codes)))
+                if(captureDirectory){
+                    wait(350) // 等属性图标和卡图绘制完毕。
+                    waitForRendering(ui.contentItem)
+                    grabImage(ui.contentItem).save(captureDirectory+"/practice-rice.png")
+                }
+                search.text="灵王的波动"
                 tryVerify(()=>results.count>0 && !!results.itemAtIndex(0) && results.itemAtIndex(0).enabled)
                 waitForRendering(ui.contentItem)
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/practice-search.png")
