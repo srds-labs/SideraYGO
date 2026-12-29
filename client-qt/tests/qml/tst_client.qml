@@ -5093,6 +5093,47 @@ Item {
             verify(hand.stepFor(2)<right.width && right.waveSurface.z>right.z && wave.visible,"手牌叠放时波纹仍在卡面上方")
             verify(!right.waveSurface.enabled,"波纹不能抢占邻卡点击")
         }
+        function test_handChainHover_data() {
+            return [{tag:"center",center:true},{tag:"upperEdge",center:false}]
+        }
+        function test_handChainHover(data) {
+            const root=ui.contentItem, hand=item("ownHandRow"), markers=item("chainMarkers")
+            const c=hand.cards[0], card=findChild(hand,"card-"+c.instance)
+            const link={number:1,player:0,code:c.code,instance:c.instance,traceInstance:c.instance,
+                traceZone:{player:0,location:2,sequence:0}}
+            mouseMove(root,4,4)
+            const binding=createTemporaryObject(temporaryBinding,root,{target:markers,property:"links",value:[link]})
+            try {
+                const ring=item("chainMarker-1")
+                tryCompare(ring,"entrance",1)
+                const top=()=>card.mapToItem(hand,0,0).y
+                const rest=top(), raised=rest-card.hoverDistance
+                // 上沿外的点先命中卡面，抬起时环号会经过同一位置。
+                const p=ring.mapToItem(root,ring.width/2,data.center ? ring.height/2 : -3)
+                mouseMove(root,p.x,p.y)
+                tryVerify(()=>Math.abs(top()-raised)<0.1,600,"停在环号附近应能完整抬牌")
+                wait(200)
+                fuzzyCompare(top(),raised,0.1)
+                verify(card.hoverRim)
+                mouseMove(ring,ring.width/2,ring.height/2)
+                tryCompare(markers,"hoveredNumber",1)
+                compare(client.hoveredInstance,c.instance)
+                fuzzyCompare(top(),raised,0.1)
+                let clicked=0
+                function activate(instance) { clicked=instance }
+                hand.cardActivated.connect(activate)
+                try { mouseClick(ring,ring.width/2,ring.height/2) }
+                finally { hand.cardActivated.disconnect(activate) }
+                compare(clicked,c.instance)
+                mouseMove(card,card.width/2,card.height*0.85)
+                tryCompare(markers,"hoveredNumber",0)
+                verify(card.hoverRim)
+                mouseMove(root,4,4)
+                tryVerify(()=>Math.abs(top()-rest)<0.1)
+                compare(markers.hoveredNumber,0)
+                verify(!card.hoverRim && client.hoveredInstance!==c.instance)
+            } finally { binding.when=false }
+        }
         function test_handLiftKeepsLowerEdgeClickable() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const card=findChild(board,"card-11"), menu=board.control.menu
