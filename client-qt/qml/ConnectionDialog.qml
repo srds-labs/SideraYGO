@@ -264,7 +264,16 @@ AnimatedDialog {
             FieldLabel { text: "卡片范围" }
             Choice { id: rule; Layout.preferredWidth: 154; model: ["OCG","TCG","先行卡","自定义","OCG / TCG","全部"]; currentIndex: 4 }
             FieldLabel { text: "初始 LP" }
-            NumberStepper { id: life; objectName: "roomLife"; from: 1; to: 999999; value: 8000; editable: true }
+            NumberStepper {
+                id: life; objectName: "roomLife"; from: 1; to: 999999; editable: true
+                property int normalLP: 8000
+                property int tagLP: 16000
+                value: mode.currentIndex === 2 ? tagLP : normalLP
+                onValueModified: {
+                    if (mode.currentIndex === 2) tagLP=value
+                    else normalLP=value
+                }
+            }
             FieldLabel { text: "起始手牌" }
             NumberStepper { id: hand; objectName: "roomHand"; from: 0; to: 60; value: 5; editable: true }
             FieldLabel { text: "每回合抽卡" }

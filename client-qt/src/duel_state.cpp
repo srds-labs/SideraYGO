@@ -684,7 +684,7 @@ void DuelState::parse(Reader& r) {
         cardType=types;
         const int player = r.u8(); perspectivePlayer = player & 1; rule = r.u8();
         spectator_=player&0x10;
-        started = true; lp[0] = r.i32(); lp[1] = r.i32();
+        started = true; startLP = lp[0] = r.i32(); lp[1] = r.i32();
         for(int p = 0; p < 2; ++p) for(int l : {1,64}) {
             int count = r.u16(); if(count > 255) throw Error("初始卡组数量无效");
             for(int i = 0; i < count; ++i) zone(p,l).append(create());

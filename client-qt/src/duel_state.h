@@ -79,6 +79,7 @@ public:
     int perspectivePlayer = 0;
     bool started = false;
     int turn = 0, turnPlayer = 0, phase = 0, rule = 5;
+    int startLP = 0;
     int lp[2] = {0, 0};
     int chainCount = 0;
     QString specialSound;

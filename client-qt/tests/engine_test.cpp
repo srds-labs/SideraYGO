@@ -1284,7 +1284,10 @@ end
         controller.setAutoSaveReplays(true);
         DuelSession mate,guest,partner,watch;
         DuelSession* seats[]={&host,&mate,&guest,&partner,&watch};
-        QVERIFY(service->hostRoom(port,"p0","tag","",{{"mode",2},{"noShuffle",true},{"noCheck",true},{"time",180}}));
+        QVariantMap settings{{"mode",2},{"noShuffle",true},{"noCheck",true},{"time",180}};
+        if(order)settings["lp"]=12000;
+        const int expectedLP=order?12000:16000;
+        QVERIFY(service->hostRoom(port,"p0","tag","",settings));
         QTRY_VERIFY_WITH_TIMEOUT(host.joined() || !service->error().isEmpty(),15000);
         QVERIFY2(host.joined(),qPrintable(service->error()+host.error()));
         QTRY_VERIFY(host.players()[0].toMap()["self"].toBool());
@@ -1345,6 +1348,7 @@ end
             QTest::qWait(10);
         }
         QCOMPARE(played.size(),4);
+        for(auto* s:seats)QCOMPARE(s->info()["startLP"].toInt(),expectedLP);
         QTRY_VERIFY(watch.state().turn>=4);
         QCOMPARE(watch.state().scene()["ownHand"].toList().first().toMap()["code"].toUInt(),0u);
         QVERIFY(partner.sendChat("team"));
@@ -1371,6 +1375,7 @@ end
         QTRY_VERIFY(!service->hosting());
         const auto setup=readReplaySetup(file.toLocalFile());
         QVERIFY(setup.tag);
+        QCOMPARE(setup.lp,expectedLP);
         QCOMPARE(autoSetup.players(),setup.players());
         QCOMPARE(autoSetup.recordedWinner(),setup.recordedWinner());
         ygo::Replay legacy;QVERIFY(legacy.OpenReplay(file.toLocalFile().toStdWString().c_str()));
@@ -1396,6 +1401,7 @@ end
         QVERIFY(watch.loadReplay(fallback));
         watch.seekReplay(watch.replayLength());
         QCOMPARE(watch.state().winner,winner);
+        QCOMPARE(watch.info()["startLP"].toInt(),expectedLP);
         QCOMPARE(watch.info()["ownName"].toString(),QString("p%1").arg(1^offset));
         watch.leave();
         ReplayIndex index(nullptr);CardCatalog catalog;

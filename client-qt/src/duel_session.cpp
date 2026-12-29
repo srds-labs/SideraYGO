@@ -744,6 +744,11 @@ QVariantMap DuelSession::info() const {
     data.insert("ownName",names_[ownSeat]); data.insert("opponentName",names_[otherSeat]);
     if(tagDuel()) {
         data["tag"]=true;
+        int startLP=state_.startLP;
+        // 中途加入观战可能只收到场面快照，当前 LP 不能当作开局值。
+        if(startLP<=0 && !replayMode_ && !practiceMode_ && roomInfo_.size()==20)
+            startLP=qFromLittleEndian<qint32>(roomInfo_.constData()+12);
+        data["startLP"]=startLP>0?startLP:16000;
         if(replayMode_ || takeoverMode_) {
             data["tagNames"]=QStringList{names_[0],names_[1],names_[2],names_[3]};
             data["ownSeat"]=ownSeat;
@@ -820,7 +825,7 @@ bool DuelSession::createRoom(const QString& address,int port,const QString& nick
     if(active_)return false;
     try {
         const int mode=settings.value("mode",0).toInt(),rule=settings.value("rule",4).toInt();
-        const int lp=settings.value("lp",8000).toInt(),hand=settings.value("hand",5).toInt(),draw=settings.value("draw",1).toInt(),time=settings.value("time",180).toInt();
+        const int lp=settings.value("lp",mode==2?16000:8000).toInt(),hand=settings.value("hand",5).toInt(),draw=settings.value("draw",1).toInt(),time=settings.value("time",180).toInt();
         if(mode<0 || mode>2 || rule<0 || rule>5 || lp<1 || hand<0 || hand>60 || draw<0 || draw>60 || time<0 || time>65535)throw Error("建房参数超出范围");
         QByteArray data;wire::u32(data,settings.value("banlist",0).toUInt());wire::u8(data,rule);wire::u8(data,mode);wire::u8(data,5);
         wire::u8(data,settings.value("noCheck",false).toBool());wire::u8(data,settings.value("noShuffle",false).toBool());data.append(3,'\0');

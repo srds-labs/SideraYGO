@@ -37,6 +37,14 @@ Item {
             replayCache: tagAvatars.panel.replayCache
         }
     }
+    // 聊天按发言座位取图，记分牌按上场座位取图。切换视角不会改变四席顺序。
+    readonly property var portraitSources: {
+        if (!tagReplay) return videoPortraits
+        const sources=[]
+        if (tagAvatars.count === 4)
+            for (let i=0;i<4;++i) sources.push(tagAvatars.itemAt(i)?.readySource || "")
+        return sources
+    }
     function portraits() {
         if (!info.tag) return [own.snapshot(),other.snapshot()]
         const result=[]
@@ -125,9 +133,7 @@ Item {
         readonly property url avatarSource: avatar.readySource
         readonly property int portraitSeat: status.info.tag
             ? (opponent ? status.info.opponentSeat : status.info.ownSeat) ?? -1 : relativePlayer
-        readonly property url portraitSource: status.tagReplay
-            ? (tagAvatars.count === 4 && tagAvatars.itemAt(portraitSeat)?.readySource) || ""
-            : status.videoPortraits[portraitSeat] || ""
+        readonly property url portraitSource: status.portraitSources[portraitSeat] || ""
         readonly property var portraitCache: status.replayCache
         function snapshot() { return avatar.snapshot() }
         property int relativePlayer: 0
@@ -139,6 +145,7 @@ Item {
                 + "  /  " + ((opponent ? status.info.opponentPartner : status.info.ownPartner) || "—")
             : (opponent ? status.info.opponentName : status.info.ownName)
                 || (status.arenaSpectator ? (opponent ? "上方" : "下方") : (opponent ? "对方" : "我方"))
+        readonly property real fullLife: status.info.tag ? (status.info.startLP || 16000) : 8000
         readonly property real life: status.homeProfile ? 8000 : Number((opponent ? status.info.opponentLP : status.info.ownLP) || 0)
         readonly property int wins: (opponent ? status.info.opponentWins : status.info.ownWins) || 0
         readonly property bool current: status.live && status.info.started === true && status.info.turn > 0 && status.info.turnPlayer === relativePlayer
@@ -374,7 +381,7 @@ Item {
                 Rectangle {
                     objectName: "playerLifeBar-" + player.relativePlayer
                     x: player.opponent ? 0 : parent.width-width
-                    width: parent.width * Math.max(0, Math.min(1, player.displayedLife / 8000))
+                    width: parent.width * Math.max(0, Math.min(1, player.displayedLife / player.fullLife))
                     height: parent.height; color: player.accent; radius: parent.radius
                 }
             }

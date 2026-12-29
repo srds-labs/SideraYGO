@@ -1531,6 +1531,8 @@ ApplicationWindow {
                         // 只切换挂载位置，进场时保留消息、滚动位置和输入草稿。
                         parent: replayChat.visible ? replayChat
                             : window.inRoom ? roomRail.chatArea : chatHandoff.visible ? chatHandoff : communication
+                        tagPortraits: fieldStatus.info.tag && (window.session.replayMode || window.session.takeoverMode)
+                            ? fieldStatus.portraitSources : null
                         ownAvatar: fieldStatus.ownAvatar
                         opponentAvatar: fieldStatus.opponentAvatar
                         anchors.fill: parent

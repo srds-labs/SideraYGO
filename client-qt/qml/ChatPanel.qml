@@ -8,6 +8,7 @@ Item {
     id: panel
     property url ownAvatar
     property url opponentAvatar
+    property var tagPortraits: null
     required property var session
     property real contentScale: 1
     readonly property bool sessionActive: !!session?.active
@@ -117,11 +118,13 @@ Item {
                 AccountAvatar {
                     objectName: "chatAvatar"
                     visible: !line.continuation
-                    width: 30; height: width; cornerRadius: 5
+                    width: 30; height: width
+                    cornerRadius: panel.tagPortraits && String(sharedSource).startsWith("data:image/png;base64,") ? 0 : 5
                     y: bubbleRow.y
                     x: bubbleRow.selfMessage ? line.width - width : 0
                     lookupEnabled: false
                     sharedSource: {
+                        if (panel.tagPortraits) return panel.tagPortraits[line.modelData.seat] || ""
                         const info=panel.session?.info
                         const own=line.modelData.side === "own"
                         if(info?.tag && line.modelData.author !== (own ? info.ownName : info.opponentName))return ""

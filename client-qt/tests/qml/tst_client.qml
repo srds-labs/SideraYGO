@@ -1425,6 +1425,13 @@ Item {
             verify(lp.editable)
             mouseClick(lp.down.indicator); compare(lp.value,7999)
             mouseClick(lp.up.indicator); compare(lp.value,8000)
+            const mode=findChild(dialog.contentItem,"roomMode")
+            mode.currentIndex=2; compare(lp.value,16000)
+            mouseClick(lp.down.indicator); compare(lp.value,15999)
+            mode.currentIndex=1; compare(lp.value,8000)
+            mode.currentIndex=2; compare(lp.value,15999)
+            mouseClick(lp.up.indicator); compare(lp.value,16000)
+            mode.currentIndex=1
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/room-advanced.png")
             advanced.checked = false
             tabs.currentIndex=0
@@ -1759,6 +1766,15 @@ Item {
             compare(testSession.answeredChoices,[1,0,0,0,0,0,0,0,0,0,0,2])
             compare(testSession.answeredSerial,981)
             compare(testSession.answerCount,1)
+        }
+        function test_tagLifeBars() {
+            const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{live:true,width:316})
+            for(const startLP of [undefined,16000,12000,8000]) {
+                hud.info={started:true,tag:true,startLP:startLP,ownLP:8000,opponentLP:20000}
+                const own=findChild(hud,"playerLifeBar-0"),other=findChild(hud,"playerLifeBar-1")
+                fuzzyCompare(own.width/own.parent.width,8000/(startLP || 16000),0.001)
+                compare(other.width,other.parent.width)
+            }
         }
         function test_playerHudHighLifeAndLiveMetrics() {
             const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{live:true})
@@ -3946,6 +3962,17 @@ Item {
             const recorder={busy:false,folder:"",error:"",progress:0,clearError:function(){},
                 start:function(first,last,speed,chat,images){this.images=images}}
             const icons=["rps-paper.svg","rps-rock.svg","rps-scissors.svg","limited.svg"]
+            function checkChats(sources) {
+                const list=item("chatMessages")
+                tryCompare(list,"count",4)
+                for(let seat=0;seat<4;++seat) {
+                    list.positionViewAtIndex(seat,ListView.Contain)
+                    tryVerify(()=>!!list.itemAtIndex(seat))
+                    const face=findChild(list.itemAtIndex(seat),"chatAvatar")
+                    verify(!face.lookupEnabled)
+                    tryCompare(face,"readySource",sources[seat])
+                }
+            }
             try {
                 ui.width=1920;ui.height=1080
                 verify(testDriver.startTagReplayFixture())
@@ -3962,7 +3989,13 @@ Item {
                 tryVerify(()=>hud.portraits().every(p=>p.startsWith("data:image/png;base64,")))
                 tryCompare(hud,"ownAvatar",Qt.resolvedUrl("../../qml/art/"+icons[0]))
                 tryCompare(hud,"opponentAvatar",Qt.resolvedUrl("../../qml/art/"+icons[3]))
+                const urls=icons.map(icon=>Qt.resolvedUrl("../../qml/art/"+icon))
+                checkChats(urls)
+                s.seekReplayTurn(3)
+                checkChats(urls)
                 s.swapReplayView()
+                s.seekReplayTurn(1)
+                checkChats(urls)
                 mouseClick(item("exportVideo"))
                 const photos=recorder.images
                 compare(photos.length,4)
@@ -3973,9 +4006,11 @@ Item {
                     s.seekReplayTurn(turn)
                     tryCompare(hud,"ownAvatar",photos[left])
                     tryCompare(hud,"opponentAvatar",photos[right])
+                    checkChats(photos)
                 }
                 ui.videoPortraits=[photos[0],photos[1],"",photos[3]]
                 tryCompare(hud,"ownAvatar","")
+                checkChats(ui.videoPortraits)
                 compare(String(hud.opponentAvatar),photos[0])
                 s.seekReplayTurn(4)
                 tryCompare(hud,"ownAvatar",photos[3])
