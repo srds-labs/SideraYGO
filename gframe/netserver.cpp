@@ -183,6 +183,48 @@ void NetServer::DisconnectPlayer(DuelPlayer* dp) {
 		users.erase(bit);
 	}
 }
+#ifdef YGOPRO_HEADLESS
+// 与 srvpro 的 display_watchers 相同，由房主附上发言者的公开昵称。
+// 每段仍遵守原协议的 UTF-16 长度限制，旧客户端也能读到完整正文。
+static bool SendWatcherChat(DuelMode* room, const DuelPlayer& player, const unsigned char* data, int bytes) {
+	uint16_t line[LEN_CHAT_MSG];
+	int prefix = 0;
+	for(auto c : player.name) {
+		if(!c || c == '$') // 不广播昵称附带的验证后缀。
+			break;
+		if(c < 32 || c == ':' || c == '[' || c == ']' || prefix >= 19)
+			return false;
+		line[prefix++] = c;
+	}
+	if(!prefix)
+		return false;
+	line[prefix++] = ':';
+	line[prefix++] = ' ';
+	uint16_t body[LEN_CHAT_MSG];
+	std::memcpy(body, data, bytes);
+	const int length = bytes / sizeof(uint16_t) - 1;
+	if(body[length] != 0)
+		return false;
+	// Chat 只使用发送类型。保持实际的观战席和连接状态不变。
+	auto sender = player;
+	sender.type = 9;
+	for(int offset = 0; offset < length;) {
+		int count = length - offset;
+		if(count > LEN_CHAT_MSG - prefix - 1) {
+			count = LEN_CHAT_MSG - prefix - 1;
+			const auto last = body[offset + count - 1];
+			if(last >= 0xd800 && last <= 0xdbff)
+				--count;
+		}
+		std::memcpy(line + prefix, body + offset, count * sizeof(uint16_t));
+		line[prefix + count] = 0;
+		room->Chat(&sender, reinterpret_cast<unsigned char*>(line), (prefix + count + 1) * sizeof(uint16_t));
+		offset += count;
+	}
+	return true;
+}
+#endif
+
 void NetServer::HandleCTOSPacket(DuelPlayer* dp, unsigned char* data, int len) {
 	auto pdata = data;
 	unsigned char pktType = BufferIO::Read<uint8_t>(pdata);
@@ -212,6 +254,10 @@ void NetServer::HandleCTOSPacket(DuelPlayer* dp, unsigned char* data, int len) {
 			return;
 		if ((len - 1) % sizeof(uint16_t))
 			return;
+#ifdef YGOPRO_HEADLESS
+		if(dp->type == NETPLAYER_TYPE_OBSERVER && SendWatcherChat(duel_mode, *dp, pdata, len - 1))
+			break;
+#endif
 		duel_mode->Chat(dp, pdata, len - 1);
 		break;
 	}

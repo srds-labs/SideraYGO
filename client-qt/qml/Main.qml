@@ -1548,6 +1548,7 @@ ApplicationWindow {
                             : window.inRoom ? roomRail.chatArea : chatHandoff.visible ? chatHandoff : communication
                         tagPortraits: window.session.active && window.session.info.tag ? fieldStatus.portraitSources : null
                         tagCache: fieldStatus.replayCache
+                        avatarLookupEnabled: window.avatarLookupEnabled && !window.videoRendering
                         ownAvatar: fieldStatus.ownAvatar
                         opponentAvatar: fieldStatus.opponentAvatar
                         anchors.fill: parent

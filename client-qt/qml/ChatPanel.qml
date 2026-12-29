@@ -10,6 +10,8 @@ Item {
     property url opponentAvatar
     property var tagPortraits: null
     property var tagCache: null
+    property bool avatarLookupEnabled: true
+    readonly property var observerCache: sessionActive ? new Map() : null
     required property var session
     property real contentScale: 1
     readonly property bool sessionActive: !!session?.active
@@ -123,8 +125,11 @@ Item {
                     cornerRadius: panel.tagPortraits && String(sharedSource).startsWith("data:image/png;base64,") ? 0 : 5
                     y: bubbleRow.y
                     x: bubbleRow.selfMessage ? line.width - width : 0
-                    lookupEnabled: false
+                    accountName: line.modelData.observerAccount || ""
+                    lookupEnabled: panel.sessionActive && panel.avatarLookupEnabled && accountName.length>0
+                    replayCache: panel.observerCache
                     sharedSource: {
+                        if (line.modelData.side === "observer") return ""
                         if (panel.tagPortraits) {
                             const {seat,author}=line.modelData
                             const names=panel.session.info.tagNames

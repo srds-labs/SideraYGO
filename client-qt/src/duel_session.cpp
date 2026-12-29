@@ -960,8 +960,22 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         break;}
     case 0x19: {
         const int player=r.u16();
-        const auto text=wire::text(r.take(r.left()));
-        if(player>=8) {
+        auto text=wire::text(r.take(r.left()));
+        // srvpro 开启 display_watchers 时用 9 号发送“昵称: 正文”。
+        // 7 号只有匿名正文，不能用相同的分隔符猜发言人。
+        QString watcher;
+        if(player==9) {
+            const auto split=text.indexOf(QStringLiteral(": "));
+            if(split>0 && split<20 && split+2<text.size()) {
+                const auto name=text.left(split);
+                static const QRegularExpression invalidName(QStringLiteral(R"([:$\p{Cc}\[\]])"));
+                if(name==name.trimmed() && !name.contains(invalidName)) {
+                    watcher=name;
+                    text.remove(0,split+2);
+                }
+            }
+        }
+        if(player>=8 && watcher.isEmpty()) {
             // srvpro 会向全房广播预警，正文里只有昵称，没有座次。不能拿它抵消待回的 /tip。
             static const QRegularExpression warning(QStringLiteral(
                 "^\\[Server\\]: (.+) 已经很久没有操作了，若继续挂机，将于([1-9][0-9]?)秒后被请出房间$"));
@@ -989,7 +1003,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         }
         // 昵称仍按房间座位保存，需还原先后攻交换。
         const int authorSeat=player<seatCount() ? player^chatSeatSwap_ : player;
-        const auto author=authorSeat<4&&!names_[authorSeat].isEmpty()?names_[authorSeat]:QStringLiteral("观战者");
+        const auto author=authorSeat<4&&!names_[authorSeat].isEmpty()?names_[authorSeat]
+            :watcher.isEmpty()?QStringLiteral("观战者"):watcher;
         const bool isPlayer=authorSeat<4;
         const bool own=isPlayer && (tagDuel()?authorSeat/2:authorSeat)==roomTeam();
         const auto side=isPlayer?(own?QStringLiteral("own"):QStringLiteral("opponent"))
@@ -998,8 +1013,9 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             :own?(authorSeat==seat_?QStringLiteral("我方"):QStringLiteral("队友")):QStringLiteral("对方"))
             :QStringLiteral("观战");
         // 保留发送者身份，不从昵称或正文反推；同名玩家也能正确区分。
-        const QVariantMap entry{{"author",author},{"text",text},{"side",side},{"role",role},
+        QVariantMap entry{{"author",author},{"text",text},{"side",side},{"role",role},
             {"self",isPlayer&&!observer()&&authorSeat==seat_},{"seat",authorSeat}};
+        if(!watcher.isEmpty())entry["observerAccount"]=watcher;
         // 原始发言的座位与录像锚点在收包时确定，只有观战展示等到对应画面。
         if(watch_.clock.isValid() && chatClock_.isValid()) {
             recordWatchChat(entry);

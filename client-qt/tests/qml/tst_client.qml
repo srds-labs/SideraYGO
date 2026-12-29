@@ -6684,6 +6684,42 @@ Item {
             tryCompare(hud,"preloadTag",false)
             compare(hud.replayCache,null)
         }
+        function test_zzWatcherChatAvatars() {
+            const s=client.session,list=item("chatMessages")
+            ui.width=1920;ui.height=1080
+            testDriver.startSideLobby(false,false,true)
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.showTagSeats()
+                testDriver.sideTransition(true)
+                testDriver.roomPacket(1,"040005803e0000803e000028000f0028000f00")
+                tryVerify(()=>s.info.started && s.info.tag)
+                wait(1100)
+                testDriver.roomPacket(0x19,"0700a052b96c01ff0000") // 匿名
+                testDriver.roomPacket(0x19,"09000f5c1f663a002000026fae4e01ff0000") // 署名
+                testDriver.roomPacket(0x19,"09000f5c08673a002000d98fe26c885fbe7c695f0000")
+                tryCompare(list,"count",3)
+                tryVerify(()=>!!list.itemAtIndex(2))
+                const panel=item("chatPanel")
+                const urls=["",Qt.resolvedUrl("../../qml/art/rps-paper.svg"),Qt.resolvedUrl("../../qml/art/rps-rock.svg")]
+                const names=["","小星","小月"]
+                for(let i=1;i<3;++i)panel.observerCache.set(names[i],urls[i])
+                createTemporaryObject(temporaryBinding,ui.contentItem,{target:panel,property:"avatarLookupEnabled",value:true})
+                for(let i=0;i<3;++i) {
+                    const face=findChild(list.itemAtIndex(i),"chatAvatar")
+                    compare(face.accountName,names[i])
+                    compare(face.lookupEnabled,i>0)
+                    tryCompare(face,"readySource",urls[i])
+                }
+                if(captureDirectory) {
+                    wait(350)
+                    grabImage(ui.contentItem).save(captureDirectory+"/watchers.png")
+                }
+                testDriver.roomPacket(1,"a1012800000000000000")
+                tryVerify(()=>s.info.opponentName==="弦月")
+                for(let i=1;i<3;++i)tryCompare(findChild(list.itemAtIndex(i),"chatAvatar"),"readySource",urls[i])
+            } finally { s.leave() }
+        }
         function test_zzLiveTagChatAvatars() {
             const s=client.session,hud=item("fieldStatusPanel"),list=item("chatMessages")
             const urls=["rps-paper.svg","rps-rock.svg","rps-scissors.svg","limited.svg"]
@@ -6694,6 +6730,8 @@ Item {
                 tryCompare(s,"joined",true)
                 testDriver.showTagSeats()
                 tryVerify(()=>s.info.tagNames?.[3]==="流萤")
+                // 等待座位改名触发的头像刷新结束，再注入离线测试图片。
+                waitForRendering(hud)
                 for(let i=0;i<4;++i) {
                     const avatar=findChild(hud,"tagAvatar-"+i)
                     compare(avatar.accountName,s.info.tagNames[i])

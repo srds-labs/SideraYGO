@@ -1366,6 +1366,15 @@ end
             QCOMPARE(names.at(3),QString("p3"));
         }
         QCOMPARE(entry["side"].toString(),QString("own"));
+        QVERIFY(watch.sendChat(QStringLiteral("加油: 两队都很棒")));
+        for(auto* s:seats) {
+            QTRY_COMPARE(s->chatEntries().size(),2);
+            const auto line=s->chatEntries().last().toMap();
+            QCOMPARE(line["observerAccount"].toString(),QString("p4"));
+            QCOMPARE(line["author"].toString(),QString("p4"));
+            QCOMPARE(line["side"].toString(),QString("observer"));
+            QCOMPARE(line["text"].toString(),QStringLiteral("加油: 两队都很棒"));
+        }
         QVERIFY(host.surrender());
         QTRY_VERIFY(!mate.chatNotice().isEmpty());
         QVERIFY(mate.surrender());
@@ -1497,6 +1506,14 @@ end
         QTRY_VERIFY(b.observer() && a.info()["watchers"].toInt()==1);
         QCOMPARE(b.info()["watchers"].toInt(),1);
         QVERIFY(b.players()[1].toMap()["name"].toString().isEmpty());
+        const QString longChat=QString(246,'a')+QStringLiteral("🌟")+QString(7,'b');
+        QVERIFY(b.sendChat(longChat));
+        QTRY_COMPARE(a.chatEntries().size(),2);
+        const auto firstPart=a.chatEntries()[0].toMap(),secondPart=a.chatEntries()[1].toMap();
+        QCOMPARE(firstPart["observerAccount"].toString(),QString("second"));
+        QCOMPARE(secondPart["observerAccount"].toString(),QString("second"));
+        QCOMPARE(firstPart["text"].toString().size(),246);
+        QCOMPARE(firstPart["text"].toString()+secondPart["text"].toString(),longChat);
         b.setObserver(false);
         QTRY_VERIFY(!b.observer() && b.players()[1].toMap()["self"].toBool());
         QTRY_COMPARE(a.info()["watchers"].toInt(),0);

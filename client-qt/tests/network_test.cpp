@@ -3256,6 +3256,28 @@ private slots:
         warn(10);QTRY_COMPARE(s.inactivitySeconds(),10);
         peer->write(wire::packet(7));QTRY_COMPARE(s.inactivitySeconds(),0);
     }
+    void namedWatcherChat() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QSignalSpy notices(&s,&DuelSession::chatNoticeReceived);
+        peer->write(room(0)+chatPacket(9,"Alice: hi: again")+chatPacket(7,"Alice: hi")
+            +chatPacket(9,"Bob: &good")+chatPacket(9,"no prefix")+chatPacket(9,"[Server]: notice")
+            +chatPacket(8,"Tip: hello")+chatPacket(11,"Bob: unrelated"));
+        QTRY_COMPARE(notices.size(),4);
+        QCOMPARE(s.chatEntries().size(),3);
+        const auto first=s.chatEntries()[0].toMap(),anon=s.chatEntries()[1].toMap();
+        QCOMPARE(first["author"].toString(),QString("Alice"));
+        QCOMPARE(first["observerAccount"].toString(),QString("Alice"));
+        QCOMPARE(first["text"].toString(),QString("hi: again"));
+        QCOMPARE(first["side"].toString(),QString("observer"));
+        QVERIFY(!first["self"].toBool());
+        QCOMPARE(anon["author"].toString(),QStringLiteral("观战者"));
+        QVERIFY(!anon.contains("observerAccount"));
+        QCOMPARE(anon["text"].toString(),QString("Alice: hi"));
+        QCOMPARE(s.chatEntries()[2].toMap()["observerAccount"].toString(),QString("Bob"));
+        QCOMPARE(s.chatEntries()[2].toMap()["text"].toString(),QString("&good"));
+    }
     void tipRepliesFollowSendOrderWithoutPrefix() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
@@ -3267,14 +3289,16 @@ private slots:
         QTRY_COMPARE(sent.size(),1);
         QVERIFY(s.sendChat("/tip"));
         QTRY_COMPARE(sent.size(),3); // 自动、手动、自动，三条回复一起到。
-        peer->write(chatPacket(1,"player")+chatPacket(7,"observer")+chatPacket(11,"[Server]: auto")
+        peer->write(chatPacket(1,"player")+chatPacket(7,"observer")+chatPacket(9,"Alice: hello")
+            +chatPacket(11,"[Server]: auto")
             +chatPacket(8,"manual")+chatPacket(8,"no prefix")+chatPacket(8,"notice"));
         QTRY_COMPARE(s.chatNotice(),QStringLiteral("notice"));
-        QCOMPARE(s.chatEntries().size(),2);
+        QCOMPARE(s.chatEntries().size(),3);
+        QCOMPARE(s.chatEntries().last().toMap()["observerAccount"].toString(),QString("Alice"));
         QCOMPARE(notices.size(),2);
         QCOMPARE(notices[0][0].toString(),QStringLiteral("manual"));
         QCOMPARE(notices[1][0].toString(),QStringLiteral("notice"));
-        QCOMPARE(sounds.size(),4);
+        QCOMPARE(sounds.size(),5);
         for(const auto& sound:sounds)QCOMPARE(sound[0].toString(),QStringLiteral("chatmessage"));
     }
     void opponentTipsAreSilentAndDoNotMaskActionWait() {
@@ -3604,7 +3628,7 @@ private slots:
         wire::u32(yrp,8000);wire::u32(yrp,5);wire::u32(yrp,1);yrp.append(20,0);
         const auto turn=QByteArray::fromHex("2800"),phase=QByteArray::fromHex("290400");
         auto packets=room(0)+chat(0)+wire::packet(1,start(1))+chat(1)+chat(8)+chat(7)
-            +wire::packet(1,turn)+wire::packet(1,phase)+wire::packet(1,draw(0,100));
+            +chatPacket(9,"Alice: hello")+wire::packet(1,turn)+wire::packet(1,phase)+wire::packet(1,draw(0,100));
         for(int i=0;i<105;++i)packets+=chat(0);
         packets+=wire::packet(0x17,yrp)+chat(0)+wire::packet(1,start())+chat(1)+wire::packet(0x17,yrp);
         peer->write(packets);QTRY_COMPARE(s.unsavedReplayCount(),2);
