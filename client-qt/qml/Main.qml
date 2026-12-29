@@ -954,6 +954,7 @@ ApplicationWindow {
                         embedded: true
                         showSurrender: handTimingControls.visible && !window.practiceLayout
                         surrenderEnabled: window.session.inDuel && window.session.joined && !window.session.reconnecting
+                            && (!window.session.info.tag || (window.session.info.started && !window.session.info.votedSurrender))
                             && !window.session.observer && !window.session.info.finished
                         onSurrenderRequested: surrenderDialog.open()
                         parent: window.preparingPractice ? duelStage : activityPanel
@@ -1078,7 +1079,7 @@ ApplicationWindow {
                             onPhasePointed: duelAnimations.dismissPhase()
                             gameNumber: window.session.info.gameNumber || 1
                             countdown.info: fieldStatus.info
-                            countdown.playing: window.networkDuel && !window.session.observer && !window.session.reconnecting
+                            countdown.playing: window.networkDuel && !window.session.observer && !window.session.reconnecting && !window.session.info.partnerPlaying
                                 && fieldStatus.live && !window.preparingPractice && !window.videoRendering
                             live: client.liveMode && !window.preparingPractice && !intermission.idle
                             movingInstances: duelAnimations.movingInstances
@@ -1967,7 +1968,7 @@ ApplicationWindow {
         modal: true; focus: true; closePolicy: Popup.CloseOnEscape
         ColumnLayout {
             width: parent.width; spacing: 16
-            Label { Layout.alignment: Qt.AlignHCenter; text: "投降将结束本局对战。"; color: Theme.secondary; font.pixelSize: 15 }
+            Label { Layout.alignment: Qt.AlignHCenter; text: window.session.info.tag ? "本回合内你和队友都同意才会投降。" : "投降将结束本局对战。"; color: Theme.secondary; font.pixelSize: 15 }
             ConfirmationActions {
                 cancelName: "cancelSurrenderButton"; cancelText: "取消"
                 confirmText: "投降"; confirmIcon: "surrender"

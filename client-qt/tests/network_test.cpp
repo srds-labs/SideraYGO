@@ -63,6 +63,47 @@ QByteArray replayCache(const QList<QByteArray>& frames) {
 class NetworkTest:public QObject {
     Q_OBJECT
 private slots:
+    void tagTimeConfirmationFollowsIncomingSwap() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QByteArray info(20,0);info[5]=2;
+        peer->write(wire::packet(0x12,info)+wire::packet(0x13,QByteArray(1,2))+wire::packet(0x15)+wire::packet(1,start(1)));
+        QTRY_VERIFY(s.state().started);
+        s.setPresentationEnabled(true);
+        QSignalSpy sent(&s,&DuelSession::packetSent);
+        const auto time=wire::packet(0x18,QByteArray::fromHex("01007800"));
+        const auto swap=wire::packet(1,QByteArray::fromHex("a1012800000000000000"));
+        peer->write(time+wire::packet(1,draw(0,0))+swap+time);
+        QTRY_COMPARE(sent.size(),1);
+        QCOMPARE(sent.first().first().toInt(),0x15);
+        QTRY_COMPARE(s.activeSeat(0),2);
+        peer->write(wire::packet(1,draw(0,0))+swap+time);
+        QTRY_COMPARE(s.activeSeat(0),3);
+        QCOMPARE(sent.size(),1);
+    }
+    void tagSwapReplacesOnlyPrivateZones() {
+        DuelState state;
+        state.apply(start(0));state.apply(draw(1,600));
+        state.apply(move(1,1,38,1,4,0,1,101));
+        const int field=state.instanceAt(1,4,0),hand=state.instanceAt(1,2,0);
+        auto swap=QByteArray::fromHex("a10120020102");
+        for(quint32 code:{0u,0u,0x80000042u,0u,0x80000043u})wire::u32(swap,code);
+        const auto snapshot=state.scene();
+        QVERIFY_EXCEPTION_THROWN(state.apply(swap.chopped(1)),wire::Error);
+        QCOMPARE(state.scene(),snapshot);
+        state.apply(swap);
+        QCOMPARE(state.instanceAt(1,4,0),field);
+        QVERIFY(state.locationOf(hand).isEmpty());
+        QCOMPARE(state.zoneSize(1,1),32);
+        QCOMPARE(state.handSize(1),2);
+        QCOMPARE(state.zoneSize(1,64),2);
+        QCOMPARE(state.card(state.instanceAt(1,2,0))["code"].toUInt(),0u);
+        QCOMPARE(state.card(state.instanceAt(1,2,1))["code"].toUInt(),66u);
+        QVERIFY(state.card(state.instanceAt(1,64,0))["faceDown"].toBool());
+        QVERIFY(!state.card(state.instanceAt(1,64,1))["faceDown"].toBool());
+        QCOMPARE(state.tagPartner[1],0);
+    }
     void publicCardsFollowRevealsAndPerspective() {
         DuelSession s;
         s.cardName=[](quint32 code){return QString::number(code==101 ? 100 : code);};

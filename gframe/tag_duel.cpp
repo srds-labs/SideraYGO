@@ -1,7 +1,9 @@
 #include "config.h"
 #include "tag_duel.h"
 #include "netserver.h"
+#ifndef YGOPRO_HEADLESS
 #include "game.h"
+#endif
 #include "data_manager.h"
 #include "../ocgcore/mtrandom.h"
 
@@ -11,6 +13,7 @@ TagDuel::TagDuel() {
 	for(int i = 0; i < 4; ++i) {
 		players[i] = 0;
 		ready[i] = false;
+		deck_error[i] = 0;
 		surrender[i] = false;
 	}
 }
@@ -143,7 +146,6 @@ void TagDuel::LeaveGame(DuelPlayer* dp) {
 					NetServer::SendPacketToPlayer(players[i], STOC_HS_PLAYER_CHANGE, scpc);
 			for(auto pit = observers.begin(); pit != observers.end(); ++pit)
 				NetServer::SendPacketToPlayer(*pit, STOC_HS_PLAYER_CHANGE, scpc);
-			NetServer::DisconnectPlayer(dp);
 		} else if(duel_stage != DUEL_STAGE_END) {
 			EndDuel();
 			DuelEndProc();
@@ -1537,11 +1539,12 @@ void TagDuel::EndDuel() {
 	if(!pduel)
 		return;
 	last_replay.EndRecord();
-	char replaybuf[0x2000], *pbuf = replaybuf;
+	std::vector<char> replaybuf(sizeof last_replay.pheader + last_replay.comp_size);
+	auto pbuf = replaybuf.data();
 	std::memcpy(pbuf, &last_replay.pheader, sizeof last_replay.pheader);
 	pbuf += sizeof last_replay.pheader;
 	std::memcpy(pbuf, last_replay.comp_data, last_replay.comp_size);
-	NetServer::SendBufferToPlayer(players[0], STOC_REPLAY, replaybuf, sizeof last_replay.pheader + last_replay.comp_size);
+	NetServer::SendBufferToPlayer(players[0], STOC_REPLAY, replaybuf.data(), replaybuf.size());
 	NetServer::ReSendToPlayer(players[1]);
 	NetServer::ReSendToPlayer(players[2]);
 	NetServer::ReSendToPlayer(players[3]);
@@ -1719,7 +1722,11 @@ uint32_t TagDuel::MessageHandler(intptr_t fduel, uint32_t type) {
 		return 0;
 	char msgbuf[1024];
 	get_log_message(fduel, msgbuf);
+#ifdef YGOPRO_HEADLESS
+	std::fprintf(stderr, "%s\n", msgbuf);
+#else
 	mainGame->AddDebugMsg(msgbuf);
+#endif
 	return 0;
 }
 void TagDuel::TagTimer(evutil_socket_t fd, short events, void* arg) {

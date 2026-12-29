@@ -8,6 +8,7 @@ Item {
         name: "ConnectionFeedback"
         when: windowShown
 
+        function initTestCase() { testDriver.isolateRoomSettings() }
         function init() {
             client.enableHome()
         }
@@ -70,6 +71,86 @@ Item {
             verify(!warning.visible)
             compare(warning.text, "")
             if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory + "/reopen.png")
+        }
+        function test_savedRoomParameters() {
+            ui.requestActivate()
+            const dialog=findChild(ui,"connectionDialog")
+            dialog.open();tryCompare(dialog,"opened",true)
+            const form=dialog.contentItem,field=name=>findChild(form,name)
+            const directory=field("roomDirectory"),editor=findChild(directory,"roomBookmarkEditor")
+            const param=field("roomParameter"),list=field("roomList")
+            verify(directory.readable)
+            const input=name=>findChild(editor.contentItem,name)
+            const sample="T#星夜练习"
+            try {
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/server-list.png")
+                mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
+                compare(field("serverAddress").text,directory.presets[0].host)
+                compare(field("roomPort").text,String(directory.presets[0].port))
+                param.text=sample
+                mouseClick(field("bookmarkRoom"));tryCompare(editor,"opened",true)
+                input("roomBookmarkName").text="周五双打"
+                verify(!input("rememberRoomParameter").checked)
+                mouseClick(input("rememberRoomParameter"))
+                compare(input("savedRoomParameter").text,sample)
+                mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
+                verify(testDriver.roomParametersProtected(sample))
+                dialog.close();tryCompare(dialog,"visible",false)
+                dialog.open();tryCompare(dialog,"opened",true)
+                tryCompare(list,"count",2)
+                compare(directory.rooms[0].parameter,sample)
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/saved-rooms.png")
+                mouseClick(field("savedParameterVisibility"));verify(directory.concealed)
+                mouseClick(field("savedParameterVisibility"));verify(!directory.concealed)
+                param.text="old"
+                mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
+                tryCompare(param,"activeFocus",true);compare(param.text,"");verify(!client.session.active)
+                mouseClick(findChild(list.itemAtIndex(1),"roomEdit1"));tryCompare(editor,"opened",true)
+                mouseClick(input("rememberRoomParameter"))
+                mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
+                verify(!client.roomBookmarks().rooms[0].parameter)
+                field("roomSearch").text="周五"
+                tryCompare(list,"count",2)
+                field("roomSearch").text="找不到"
+                tryCompare(list,"count",0)
+                field("roomSearch").clear();tryCompare(list,"count",2)
+                mouseClick(findChild(list.itemAtIndex(1),"roomEdit1"));tryCompare(editor,"opened",true)
+                mouseClick(input("removeRoomBookmark"));tryCompare(editor,"visible",false)
+                compare(client.roomBookmarks().rooms.length,0)
+            } finally {
+                editor.close()
+                client.saveRoomBookmarks([])
+            }
+        }
+        function test_fourPlayerLobby() {
+            const port=testDriver.listenSideLobby(false,false,true)
+            const sample="T#本机双打"
+            const dialog=findChild(ui,"connectionDialog")
+            const list=findChild(dialog.contentItem,"roomList")
+            verify(client.saveRoomBookmarks([{host:"127.0.0.1",port:port,name:"本机练习",parameter:sample}]))
+            try {
+                dialog.open();tryCompare(dialog,"opened",true)
+                const index=list.count-1
+                mouseClick(findChild(list.itemAtIndex(index),"roomRow"+index))
+                tryCompare(client.session,"inLobby",true)
+                tryVerify(()=>testDriver.receivedTagParameter(sample))
+                tryCompare(dialog,"visible",false)
+            } finally {
+                client.saveRoomBookmarks([])
+            }
+            testDriver.showTagSeats()
+            const bar=findChild(ui,"roomLobbyControls")
+            tryVerify(()=>bar.full && bar.visible && bar.tag)
+            verify(!bar.canStart)
+            verify(!findChild(bar,"tagChangeSeat").enabled)
+            for(let i=0;i<4;++i)verify(findChild(bar,"tagSeat"+i).visible)
+            testDriver.roomPacket(0x13,"10")
+            testDriver.roomPacket(0x21,"09")
+            tryVerify(()=>bar.canStart)
+            testDriver.roomPacket(0x21,"3a")
+            tryVerify(()=>!bar.canStart)
+            wait(250)
+            if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/tag-lobby.png")
         }
         function test_roomDraftsStayWithLocation() {
             const dialog=findChild(ui,"connectionDialog")

@@ -85,8 +85,8 @@ void DuelSession::recordWatch(const QByteArray& body) {
         }
         w.current.number=gameNumber_;
         w.current.draws=matchDraws_;
+        for(int i=0;i<seatCount();++i)w.current.names[i]=names_[i];
         for(int i=0;i<2;++i) {
-            w.current.names[i]=names_[i];
             w.current.wins[i]=matchWins_[i];
         }
         // 进入下一局时，不能把上一局聊天归入新一局开局。
@@ -215,8 +215,8 @@ void DuelSession::seekWatch(int step) {
     view.watchers_=watchers_;
     view.timeLimit_=timeLimit_;
     view.matchDraws_=game.draws;
+    for(int i=0;i<seatCount();++i)view.names_[i]=game.names[i];
     for(int i=0;i<2;++i) {
-        view.names_[i]=game.names[i];
         view.matchWins_[i]=game.wins[i];
     }
     w.cursor=w.chatCursor=0;

@@ -10,7 +10,8 @@ Rectangle {
     required property bool choosingDeck
     readonly property alias chatArea: chatHost
     readonly property var seats: session.players
-    readonly property bool canStart: session.host && seats.length === 2 && seats.every(p => p.name && p.ready)
+    readonly property bool tag: seats.length===4
+    readonly property bool canStart: session.host && (tag || seats.length===2) && seats.every(p => p.name && p.ready)
     readonly property bool full: seats.every(p => p.name)
     readonly property color warm: "#ffda95"
     readonly property bool glass: Window.window?.appearance?.glass ?? true
@@ -51,7 +52,7 @@ Rectangle {
     }
     Text {
         x: 25; y: 63; font.pixelSize: 15; color: "#dae4f6"
-        text: (room.session.info.match ? "三局两胜" : "单局") + "   ·   "
+        text: (room.tag ? "双打 2v2" : room.session.info.match ? "三局两胜" : "单局") + "   ·   "
               + (room.session.info.timeLimit ? room.session.info.timeLimit + " 秒" : "不限时")
               + "   ·   观战 " + room.session.info.watchers
     }
@@ -126,6 +127,7 @@ Rectangle {
         }
     }
     Rectangle {
+        visible:!room.tag
         x: 11; y: 104; width: parent.width - 22; height: 103; radius: 5
         gradient: Gradient {
             orientation: Gradient.Horizontal
@@ -141,6 +143,63 @@ Rectangle {
             font.pixelSize: 28; font.bold: true; font.italic: true; color: room.warm
         }
     }
+    Item {
+        x:15;y:98;width:parent.width-30;height:178;visible:room.tag
+        Repeater {
+            model:room.tag?2:0
+            delegate:Item {
+                id:team
+                required property int index
+                readonly property bool own:room.session.observer?index===0:room.seats.slice(index*2,index*2+2).some(p=>p.self)
+                readonly property color tone:own?Theme.own:Theme.opponent
+                width:(parent.width-12)/2;height:parent.height;x:index*(width+12)
+                Text {
+                    anchors.horizontalCenter:parent.horizontalCenter;color:team.tone;font.pixelSize:16
+                    text:room.session.observer?(team.index?"红队":"蓝队"):(team.own?"我方":"对方")
+                }
+                Repeater {
+                    model:2
+                    delegate:Rectangle {
+                        id:slot
+                        required property int index
+                        readonly property var occupant:room.seats[team.index*2+index]||({})
+                        objectName:"tagSeat"+(team.index*2+index)
+                        x:0;y:30+index*71;width:parent.width;height:64;radius:6
+                        color:Qt.alpha(team.tone,occupant.name?0.13:0.035)
+                        Rectangle {width:2;height:parent.height;color:team.tone;opacity:slot.occupant.name?1:0.25}
+                        Text {
+                            id:seatName;x:12;y:slot.occupant.name?8:20
+                            width:parent.width-x-(kick.visible?32:8);elide:Text.ElideRight;textFormat:Text.PlainText
+                            text:slot.occupant.name||"空位";font.pixelSize:16;font.bold:!!slot.occupant.name
+                            color:slot.occupant.name?team.tone:Theme.muted
+                            HoverHandler {id:over}
+                            ToolTip.visible:truncated&&over.hovered;ToolTip.text:text
+                        }
+                        Text {
+                            x:12;y:36;font.pixelSize:14;visible:!!slot.occupant.name
+                            color:slot.occupant.ready?"#91ffd4":Theme.secondary
+                            text:(slot.occupant.self?(room.session.host?"房主 · ":"我 · "):"")+(slot.occupant.ready?"✓ 已准备":"未准备")
+                        }
+                        IconAction {
+                            id:kick;anchors.right:parent.right;y:3;symbol:"remove-player";dangerous:true;text:"移出"
+                            implicitWidth:30;visible:!!slot.occupant.name&&room.session.host&&!slot.occupant.self
+                            onClicked:{
+                                kickConfirm.seat=slot.occupant.seat
+                                kickConfirm.playerName=slot.occupant.name
+                                kickConfirm.open()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    IconAction {
+        visible:room.tag&&!room.session.observer;objectName:"tagChangeSeat"
+        anchors.right:parent.right;anchors.rightMargin:12;y:56;symbol:"swap";caption:true;text:"换座"
+        enabled:!room.full&&!room.choosingDeck&&!room.session.ready&&!room.session.readyPending
+        onClicked:room.session.changeTagSeat()
+    }
     component RoomButton: UiButton {
         id: action
         Layout.fillWidth: true; Layout.preferredWidth: 120; Layout.preferredHeight: 45
@@ -148,7 +207,7 @@ Rectangle {
         background: GlassAction { control: action; primary: action.primary; tone: room.warm }
     }
     RowLayout {
-        x: 17; y: 230; height: 46; width: parent.width - 34; spacing: 10
+        x: 17; y: room.tag?282:230; height: 46; width: parent.width - 34; spacing: 10
         enabled: !room.choosingDeck
         IconAction {
             symbol: room.session.observer ? "swap" : "view"; caption: true
@@ -181,14 +240,14 @@ Rectangle {
     }
     Label {
         id: errorLabel; objectName: "roomError"
-        x: 16; y: 281; width: room.width - 32
+        x: 16; y: room.tag?333:281; width: room.width - 32
         visible: !!text; text: room.session.inLobby ? room.session.error : ""; textFormat: Text.PlainText
         wrapMode: Text.Wrap; color: Theme.error; font.pixelSize: 14
         horizontalAlignment: Text.AlignHCenter
     }
     Item {
         id: chatHost
-        x: 10; y: Math.max(300, errorLabel.visible ? errorLabel.y + errorLabel.height + 7 : 0)
+        x: 10; y: Math.max(room.tag?352:300, errorLabel.visible ? errorLabel.y + errorLabel.height + 7 : 0)
         width: parent.width - 20; height: Math.max(0, parent.height - y - 11)
     }
     AnimatedDialog {

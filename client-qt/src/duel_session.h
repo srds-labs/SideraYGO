@@ -168,12 +168,21 @@ public:
     bool resultPending() const {
         return resultPending_ && !watch_.selected && !(arenaSpectator() && roomMode_==1 && !duelEnded_);
     }
-    bool finalResultPending() const { return resultPending() && (duelEnded_ || !active_ || roomMode_==0); }
+    bool finalResultPending() const { return resultPending() && (duelEnded_ || !active_ || roomMode_!=1); }
     bool joined() const { return joined_; }
     bool arenaSpectator() const { return joined_ && arenaDuel_ && wantObserver_ && observer(); }
     bool inLobby() const { return joined_ && !arenaSpectator() && !inDuel_ && !duelEnded_ && !siding_ && !practiceMode_ && gameNumber_==0; }
     bool inDuel() const { return inDuel_; }
-    bool observer() const { return seat_>=2; }
+    bool tagDuel() const { return roomMode_==2; }
+    int seatCount() const { return tagDuel()?4:2; }
+    bool observer() const { return seat_>=seatCount(); }
+    int roomTeam() const { return observer()?0:tagDuel()?seat_/2:seat_; }
+    int activeSeat(int side) const {
+        const int team=roomTeam()^side;
+        if(!tagDuel())return team;
+        return team*2+(state_.started || state_.winner>=0 ? state_.tagPartner[state_.perspectivePlayer^side] : 0);
+    }
+    Q_INVOKABLE void changeTagSeat();
     bool host() const { return host_; }
     bool ready() const { return ready_; }
     bool readyPending() const { return inLobby() && readyPending_; }
@@ -307,7 +316,7 @@ private:
     // 每局仅保留本房间观战席收到的公开消息，不读取赛后录像。
     struct WatchRound {
         int number=0, wins[2]={}, draws=0, chatOffset=0;
-        QString names[2];
+        QString names[4];
         QVector<WatchFrame> frames;
         QVector<WatchChat> chat;
         QList<int> turns;
@@ -400,7 +409,9 @@ private:
     QTimer presentationTimer_;
     bool waitingForLanding_=false;
     bool livePlayer() const { return !practiceMode_ && !replayMode_ && !observer(); }
-    bool ownClockRunning() const { return timePlayer_>=0 && livePlayer() && timePlayer_==state_.perspectivePlayer; }
+    bool ownClockRunning() const { return timePlayer_>=0 && livePlayer() && (tagDuel()
+        ? seat_==tagClockSeat_ && timePlayer_==(roomTeam()^(chatSeatSwap_>>1))
+        : timePlayer_==state_.perspectivePlayer); }
     void startPresentationTimer(int duration,bool moving);
     QTimer clockTimer_;
     bool canWarnInactivity() const;
@@ -438,6 +449,8 @@ private:
     QString status_=QStringLiteral("未连接"), error_;
     QString names_[4];
     bool readiness_[4]={false,false,false,false};
+    int tagClockSeat_=-1;
+    bool votedSurrender_=false;
     int seat_=7, version_=0x1362, watchers_=0, roomMode_=0;
     bool active_=false,joined_=false,inDuel_=false,host_=false,ready_=false,wantObserver_=true,deckSent_=false;
     bool readyPending_=false;

@@ -90,6 +90,8 @@ public:
     Q_INVOKABLE QObject* openReplayDeck(int row,int seat);
     Q_INVOKABLE QVariantList previewDeck(const QUrl& file) const;
     Q_INVOKABLE QVariantList banlists() const;
+    Q_INVOKABLE QVariantMap roomBookmarks() const;
+    Q_INVOKABLE bool saveRoomBookmarks(const QVariantList& rooms);
     Q_INVOKABLE QVariantList deckSearch(const QString& text,const QVariantMap& filters,DeckDocument* editor=nullptr) const {
         return catalog_.deckSearch(text,filters,editor?editor->limits():deckEditor_.limits());
     }

@@ -1053,6 +1053,31 @@ void DuelState::parse(Reader& r) {
         }
         break;
     }
+    case 161: { // MSG_TAG_SWAP 只替换三处私人区域，场上及墓地仍归全队共享。
+        const int p=r.u8(), main=r.u8(), extra=r.u8(), faceUp=r.u8(), hand=r.u8();
+        const auto top=r.u32();
+        if(p>1 || faceUp>extra || (!main && top) || r.left()!=4*(extra+hand))
+            throw Error("双打换人数据无效");
+        tagPartner[p]^=1;
+        for(int location:{1,2,64}) {
+            auto& cards=zone(p,location);
+            for(const auto& card:cards)clearRelations(card.id);
+            cards.clear();
+            const int count=location==1?main:location==2?hand:extra;
+            for(int i=0;i<count;++i) {
+                auto card=create();
+                const quint32 raw=location==1?(i+1==main?top:0u):r.u32();
+                card.code=raw&0x7fffffff;
+                card.owner=p;
+                if(location==1) card.reversed=bool(raw&0x80000000);
+                else if((raw&0x80000000) || (location==64 && i>=extra-faceUp)) card.position=1;
+                if(card.code && (location==1?deckReversed!=card.reversed:bool(card.position&5)))
+                    recordPublic(p,card.code,&card);
+                cards.append(card);
+            }
+        }
+        break;
+    }
     case 162: {
         resetTurnUses();
         for(auto& hints:playerHints)hints.clear();

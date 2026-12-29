@@ -2,7 +2,7 @@
 
 namespace sidera {
 bool DuelSession::resumable() const {
-    return active_ && inDuel_ && !observer() && !practiceMode_ && !replayMode_
+    return active_ && inDuel_ && !tagDuel() && !observer() && !practiceMode_ && !replayMode_
         && !initialDeck_.isEmpty() && state_.started && state_.winner<0
         && !resultPending_ && !duelEnded_ && !hasQueuedResult();
 }

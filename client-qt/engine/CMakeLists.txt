@@ -19,7 +19,7 @@ file(GLOB LZMA_SOURCES ../../gframe/lzma/*.c)
 add_library(sidera_engine_lzma STATIC ${LZMA_SOURCES})
 target_compile_definitions(sidera_engine_lzma PRIVATE _7ZIP_ST)
 qt_add_executable(SideraEngine main.cpp content.cpp replay_runner.cpp ../src/replay_setup.cpp synchro_probe.cpp draw_probe.cpp
-    ../../gframe/netserver.cpp ../../gframe/single_duel.cpp ../../gframe/deck_manager.cpp ../../gframe/replay.cpp)
+    ../../gframe/netserver.cpp ../../gframe/single_duel.cpp ../../gframe/tag_duel.cpp ../../gframe/deck_manager.cpp ../../gframe/replay.cpp)
 qt_add_resources(SideraEngine "engine_compat" PREFIX "/engine" FILES card_type.lua)
 target_compile_definitions(SideraEngine PRIVATE YGOPRO_HEADLESS NOMINMAX)
 target_include_directories(SideraEngine PRIVATE ../../gframe ../../sqlite3 ../src

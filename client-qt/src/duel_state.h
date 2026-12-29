@@ -74,6 +74,8 @@ public:
         return code || !sharedHistory_ ? code : lastMoveCodes_[perspectivePlayer^1];
     }
     quint32 historyCode(int player,int location,int sequence,int sub=0) const;
+    // 每队当前使用哪位玩家的牌组。后攻队开局由第二席应对，第二回合才轮到第一席。
+    int tagPartner[2] = {0, 1};
     int perspectivePlayer = 0;
     bool started = false;
     int turn = 0, turnPlayer = 0, phase = 0, rule = 5;

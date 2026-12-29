@@ -615,7 +615,7 @@ QVariantList ClientController::selectedInstances() const {
 }
 
 bool ClientController::canInspectDeck() const {
-    if(!session_.inDuel() || !session_.state().started || session_.observer()
+    if(!session_.inDuel() || !session_.state().started || session_.observer() || session_.tagDuel()
        || session_.takeoverMode() || session_.replayMode()) return false;
     return session_.practiceMode() ? !engine_.currentPracticeDeck().isEmpty() : !session_.deck().zones[0].isEmpty();
 }

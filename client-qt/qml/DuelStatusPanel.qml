@@ -109,6 +109,8 @@ Item {
         readonly property bool loginEntry: status.homeProfile && !status.accountLoggedIn && !opponent
         readonly property string playerName: status.homeProfile ? (status.accountLoggedIn ? status.accountUsername : "点击登录 MyCard")
             : status.practiceMode && !opponent ? (status.accountLoggedIn ? status.accountUsername : "Player")
+            : status.info.tag ? ((opponent ? status.info.opponentName : status.info.ownName) || "—")
+                + "  /  " + ((opponent ? status.info.opponentPartner : status.info.ownPartner) || "—")
             : (opponent ? status.info.opponentName : status.info.ownName)
                 || (status.arenaSpectator ? (opponent ? "上方" : "下方") : (opponent ? "对方" : "我方"))
         readonly property real life: status.homeProfile ? 8000 : Number((opponent ? status.info.opponentLP : status.info.ownLP) || 0)
@@ -249,11 +251,25 @@ Item {
                 id: nameLabel
                 objectName: "playerName-" + player.relativePlayer
                 y: 79 * player.unit; height: 24 * player.unit
-                width: parent.width - 23 * player.unit; x: score.center-width/2
-                text: player.playerName; textFormat: Text.PlainText
+                readonly property bool doubles: !!status.info.tag && !status.practiceMode
+                readonly property real available: parent.width - 23 * player.unit
+                width: doubles ? Math.min(implicitWidth,available*0.55) : available
+                x: score.center-(width+(doubles?partnerLabel.width:0))/2
+                text: doubles ? (player.accountName || "—") : player.playerName
+                textFormat: Text.PlainText
                 color: Theme.text; elide: Text.ElideRight
                 font.family: status.uiFontFamily; font.pixelSize: 16 * player.unit; font.weight: Font.Bold
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+            }
+            Text {
+                id: partnerLabel
+                visible: nameLabel.doubles
+                x: nameLabel.x+nameLabel.width; y: nameLabel.y; height: nameLabel.height
+                width: Math.min(implicitWidth,nameLabel.available-nameLabel.width)
+                text: visible ? "  /  "+((player.opponent ? status.info.opponentPartner : status.info.ownPartner) || "—") : ""
+                textFormat: Text.PlainText; elide: Text.ElideRight; color: Theme.secondary
+                font.family: status.uiFontFamily; font.pixelSize: 14 * player.unit
+                verticalAlignment: Text.AlignVCenter
             }
             Text {
                 visible: player.current

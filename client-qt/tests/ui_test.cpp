@@ -189,19 +189,36 @@ public slots:
         for(int step=1;step<=12;++step)QTest::mouseMove(window,start+(end-start)*step/12,20);
         QTest::mouseRelease(window,Qt::LeftButton,Qt::NoModifier,end,20);
     }
-    void startSideLobby(bool match=false,bool watch=false) {
+    void isolateRoomSettings() {
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("RoomBookmarks");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,directory_.path());
+    }
+    bool roomParametersProtected(const QString& sample) {
+        const auto raw=QSettings().value("network/roomBookmarksV1").toByteArray();
+        return !raw.isEmpty() && !raw.contains(sample.toUtf8());
+    }
+    int listenSideLobby(bool match,bool watch,bool tag) {
         using namespace sidera;
-        matchLobby_=match;watchLobby_=watch;
+        matchLobby_=match;watchLobby_=watch;tagLobby_=tag;
         if(!sideServer_.isListening()) {
             if(!sideServer_.listen(QHostAddress::LocalHost,0))qFatal("Cannot start side fixture");
             connect(&sideServer_,&QTcpServer::newConnection,this,[this]{
                 fixturePeer_=sideServer_.nextPendingConnection();
                 QByteArray room(20,'\0');
-                room[5]=matchLobby_ ? 1 : 0;
+                room[5]=tagLobby_?2:matchLobby_?1:0;
                 fixturePeer_->write(wire::packet(0x12,room)+wire::packet(0x13,QByteArray(1,watchLobby_?7:0)));
             });
         }
-        controller_.duelSession().join("127.0.0.1",sideServer_.serverPort(),"fixture","",watch);
+        return sideServer_.serverPort();
+    }
+    bool receivedTagParameter(const QString& sample) {
+        return fixturePeer_ && fixturePeer_->peek(1024).contains(sidera::wire::utf16(sample,20));
+    }
+    void startSideLobby(bool match=false,bool watch=false,bool tag=false) {
+        const auto port=listenSideLobby(match,watch,tag);
+        controller_.duelSession().join("127.0.0.1",port,"fixture","",watch);
         if(watch)controller_.duelSession().markArenaDuel();
     }
     void sideTransition(bool start) {fixturePeer_->write(sidera::wire::packet(start?0x15:7));}
@@ -211,6 +228,17 @@ public slots:
         auto opponent=wire::utf16(QStringLiteral("月下观星者"),20);opponent.append(char(1));
         fixturePeer_->write(wire::packet(0x13,QByteArray(1,0x10))+wire::packet(0x20,own)
                             +wire::packet(0x20,opponent)+wire::packet(0x21,QByteArray(1,0x19)));
+    }
+    void showTagSeats() {
+        using namespace sidera;
+        QByteArray frames;
+        const QStringList names={QStringLiteral("星海旅人"),QStringLiteral("北辰"),QStringLiteral("弦月"),QStringLiteral("流萤")};
+        for(int i=0;i<4;++i) {
+            auto entry=wire::utf16(names[i],20);
+            entry.append(char(i));frames+=wire::packet(0x20,entry);
+            if(i)frames+=wire::packet(0x21,QByteArray(1,char((i<<4)|9)));
+        }
+        fixturePeer_->write(frames);
     }
     void roomPacket(int opcode,const QString& hex) {
         fixturePeer_->write(sidera::wire::packet(opcode,QByteArray::fromHex(hex.toLatin1())));
@@ -618,7 +646,7 @@ private:
     QTcpServer avatarServer_;
     QHash<QString,int> avatarRequests_;
     QTcpServer sideServer_;
-    bool matchLobby_=false,watchLobby_=false;
+    bool matchLobby_=false,watchLobby_=false,tagLobby_=false;
     QTcpSocket* fixturePeer_=nullptr;
 };
 

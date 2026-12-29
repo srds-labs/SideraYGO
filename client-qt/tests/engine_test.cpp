@@ -1263,6 +1263,84 @@ end
         QVERIFY(session.request().isEmpty());session.leave();QVERIFY(!session.active());QVERIFY(!session.replayMode());
         QVERIFY(!session.loadReplay(cache.chopped(1)));QVERIFY(!session.active());
     }
+    void localTagRoom() {
+        const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");
+        if(root.isEmpty())QSKIP("需要本地卡库");
+        QTcpServer portSource;
+        QVERIFY(portSource.listen(QHostAddress::LocalHost,0));
+        const auto port=portSource.serverPort();portSource.close();
+        ClientController controller;
+        QVERIFY(controller.loadData(QUrl::fromLocalFile(root)));
+        auto* service=qobject_cast<EngineService*>(controller.engine());
+        auto& host=controller.duelSession();
+        DuelSession mate,guest,partner,watch;
+        DuelSession* seats[]={&host,&mate,&guest,&partner,&watch};
+        QVERIFY(service->hostRoom(port,"p0","tag","",{{"mode",2},{"noShuffle",true},{"noCheck",true},{"time",180}}));
+        QTRY_VERIFY_WITH_TIMEOUT(host.joined() || !service->error().isEmpty(),15000);
+        QVERIFY2(host.joined(),qPrintable(service->error()+host.error()));
+        for(int i=1;i<5;++i) {
+            QVERIFY(seats[i]->join("127.0.0.1",port,QString("p%1").arg(i),"",i==4));
+            QTRY_VERIFY(seats[i]->joined());
+            QTRY_COMPARE(seats[i]->observer(),i==4);
+        }
+        QTRY_COMPARE(host.info()["watchers"].toInt(),1);
+        for(int i=0;i<4;++i) {
+            QCOMPARE(seats[i]->players().size(),4);
+            QVERIFY(seats[i]->players()[i].toMap()["self"].toBool());
+            DeckList deck;
+            for(int j=0;j<40+i;++j)deck.zones[0].append(89631139);
+            QVERIFY(seats[i]->submitDeckData(deck.data()));
+            seats[i]->setReady(true);
+            QTRY_VERIFY(seats[i]->ready());
+        }
+        QTRY_VERIFY(host.players().last().toMap()["ready"].toBool());
+        host.startDuel();
+        QSet<int> played;
+        QElapsedTimer timer;timer.start();
+        while(timer.elapsed()<15000 && played.size()<4) {
+            for(int i=0;i<5;++i) {
+                auto* s=seats[i];
+                QVERIFY2(s->active(),qPrintable(s->error()+service->error()));
+                const auto req=s->request();
+                if(req.isEmpty())continue;
+                QVERIFY(i!=4);
+                const auto mode=req["mode"].toString();
+                const auto options=req["options"].toList();
+                int choice=0;
+                if(mode=="rps")choice=i==0?1:0;
+                else if(mode=="turnOrder")choice=1;
+                else {
+                    for(int k=0;k<options.size();++k) {
+                        const auto text=options[k].toMap()["label"].toString();
+                        if(text.startsWith(QStringLiteral("结束回合"))) {
+                            QCOMPARE(s->activeSeat(0),i);
+                            QCOMPARE(s->info()["ownName"].toString(),QString("p%1").arg(i));
+                            QCOMPARE(s->state().ownDeckSize()+s->state().handSize(s->state().perspectivePlayer),40+i);
+                            played.insert(i);choice=k;break;
+                        }
+                        if(text.startsWith(QStringLiteral("不连锁")))choice=k;
+                    }
+                }
+                if(played.size()==4)break;
+                QVariantList choices;
+                for(int j=0;j<req["min"].toInt();++j)choices.append(j?j:choice);
+                QVERIFY2(s->answer(req["serial"].toInt(),choices),qPrintable(req["title"].toString()));
+            }
+            QTest::qWait(10);
+        }
+        QCOMPARE(played.size(),4);
+        QTRY_VERIFY(watch.state().turn>=4);
+        QCOMPARE(watch.state().scene()["ownHand"].toList().first().toMap()["code"].toUInt(),0u);
+        QVERIFY(partner.sendChat("team"));
+        QTRY_VERIFY(!guest.chatEntries().isEmpty());
+        const auto entry=guest.chatEntries().last().toMap();
+        QCOMPARE(entry["author"].toString(),QString("p3"));
+        QCOMPARE(entry["side"].toString(),QString("own"));
+        QVERIFY(host.surrender());
+        QTRY_VERIFY(!mate.chatNotice().isEmpty());
+        QVERIFY(mate.surrender());
+        for(auto* s:seats)QTRY_VERIFY(s->state().winner>=0);
+    }
     void localMatchAndRecordedReplay() {
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("显式指定本地卡库后运行真实引擎联机测试");
         QTcpServer reservation;QVERIFY(reservation.listen(QHostAddress::LocalHost,0));const int port=reservation.serverPort();reservation.close();
