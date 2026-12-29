@@ -108,9 +108,12 @@ Item {
                 chosen: row.selectedInstances.indexOf(modelData.instance)>=0 || (!!row.interaction && row.interaction.chosen(modelData.instance))
                 selectable: row.selectionActive || (!!row.interaction && row.interaction.selectable(modelData.instance))
                 activatable: !!row.interaction && row.interaction.activatable(modelData.instance)
+                // 环号跟随卡面移动。指针从卡面转到本卡环号时仍保持抬起、白边和置顶。
+                markerHovered: !!modelData.instance
+                    && row.interaction?.chainMarkers?.hoveredBadge?.link.traceInstance===modelData.instance
                 transform: Translate {
                     id: hoverLift
-                    y: handCard.hovered ? -handCard.hoverDistance : 0
+                    y: handCard.detailHovered ? -handCard.hoverDistance : 0
                     Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
                 }
                 // 连同原位下沿一起响应，鼠标从底边移入时不会反复抬起、落下。
@@ -131,7 +134,7 @@ Item {
                     transformOrigin: Item.Bottom
                     scale: handCard.scale; opacity: handCard.opacity
                 }
-                z: hovered ? row.cards.length+1 : announcing || showingTarget || gleam>0 || (effectActive && (!row.opponentHand || modelData.publicHand)) ? row.cards.length : index
+                z: detailHovered ? row.cards.length+1 : announcing || showingTarget || gleam>0 || (effectActive && (!row.opponentHand || modelData.publicHand)) ? row.cards.length : index
                 onClicked: row.cardActivated(modelData.instance,this)
             }
         }
