@@ -396,11 +396,10 @@ ApplicationWindow {
     // 手动查看更新可以收起发起检查的窗口，不能关掉其他页面或绕过空闲检查。
     readonly property bool homeReady: !intro.active && client.homeMode && !session.active && !homeTransition.moving
         && !client.engine.busy && !client.engine.hosting && !client.mycard.busy && !client.mycard.matching
-        && !deckEditorDialog.visible && !practiceDeckPicker.visible && !observatory.selecting && !practiceOpening.visible
-        && !homeImport.checked && !deckEditorDialog.importPending
+        && !deckEditorDialog.visible && !practiceDeckPicker.visible && !practiceOpening.visible
         && !replayLibrary.deckDocument && !replayDialog.visible && !connectionDialog.visible
         && !homeCardSearch.visible && !seriesDialog.visible && !cardReference.visible && !folderDialog.visible
-        && !homeLadder.rankingVisible && !watchList.visible && !exitDialog.visible && !mycardDialog.visible && !legacyDialog.visible
+        && !watchList.visible && !exitDialog.visible && !mycardDialog.visible && !legacyDialog.visible
     readonly property bool resourceHomeIdle: homeReady && !replayLibrary.visible && !sky.settingsOpen
     LegacyImportDialog {
         id: legacyDialog
@@ -739,7 +738,7 @@ ApplicationWindow {
                     readonly property real roomSpace: roomReserve * roomSlide
                     function homeScaleFor(w,h) {
                         const freeWidth=w-2*(homeLadder.railFor(w)+homeLadder.insetFor(w)+8)
-                        // 保留对称的进场起点，书房淡出时逐渐释放牌桌两侧的留白。
+                        // 收起两栏时同步让出空间，保留进场发牌时原有的镜头起点。
                         const full=scaleFor(w,h)
                         return full-Math.max(0,full-freeWidth/1000)*(homeTransition.moving ? homeTransition.header : 1)
                     }
@@ -763,22 +762,8 @@ ApplicationWindow {
                         height: session.watchAvailable ? 82 : 54
                         z: 100
                     }
-                    Observatory {
-                        id: observatory
-                        anchors.fill: parent; anchors.margins: -workspaceLayout.frameInset
-                        z: 3
-                        // 进房、对战与自定义背景沿用立体牌桌。
-                        readonly property bool active: window.preparingPractice && !window.inRoom
-                            && sky.stars && !sky.customBackground && !sky.previewingField
-                        opacity: active ? window.homeOpacity * (1 - duelStage.roomSlide) : 0
-                        box: practiceStorage
-                        canChoose: active && window.homeInput && window.deckAvailable && !homeTransition.moving
-                        onDeckChosen: file => deckEditorDialog.withSavedDraft(() => client.deckEditor.open(file))
-                        illumination: homeProjection.opacity * (homeProjection.sectionCount ? 1 : 0.35)
-                    }
                     HomeLadder {
                         id:homeLadder
-                        inStudy: observatory.active
                         anchors.fill:parent;z:7
                         opacity:window.homeOpacity
                         visible:window.preparingPractice && !window.inRoom && opacity>0
@@ -789,7 +774,6 @@ ApplicationWindow {
                             if(!homeLadder.canOpen || deckEditorDialog.visible)return
                             const draft=client.openRankDeck(entry.link)
                             if(!draft){homeLadder.warn("无法打开这份卡组");return}
-                            homeLadder.closeRanking()
                             window.rankEntry=entry
                             window.rankDocument=draft
                             deckEditorDialog.open()
@@ -807,9 +791,6 @@ ApplicationWindow {
                         anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
                         anchors.margins: -12
                         sideInset: homeLadder.inset + 12
-                        rankOffset: fieldStatus.homeAccountWidth
-                        showRanking: !window.inRoom
-                        onRankingRequested: homeLadder.openRanking()
                         height: 76; z: 8
                         editEnabled: window.deckAvailable
                         replayEnabled: !window.session.active && !client.engine.busy && !client.mycard.busy
@@ -858,35 +839,25 @@ ApplicationWindow {
                             return projected*py/720*duelStage.layoutDepthScale(py)
                         }
                         readonly property real closedSourceY:tabletopRig.y+duelField.y+sourceDepth(480)*duelStage.sceneScale
-                        readonly property real boxBottom: closedSourceY-Math.max(18,26*duelStage.sceneScale)
+                        readonly property real closedBottom:closedSourceY-Math.max(18,26*duelStage.sceneScale)
                         // 固定合盖投影上沿，避免顶栏内容或登录状态改变卡片大小。
                         readonly property real headerBottom: 65
-                        readonly property real closedWidth: observatory.active
-                            ? observatory.width * 0.357 : Math.min(470,duelStage.width*0.46)
+                        readonly property real closedWidth:Math.min(470,duelStage.width*0.46)
                         readonly property real openWidth:Math.min(620,practiceDeckPicker.width*0.72)
                         readonly property bool besideAccount:(duelStage.width-duelStage.roomReserve-closedWidth)/2
                             >= fieldStatus.x+fieldStatus.homeAccountWidth+8
-                        readonly property real closedMaximum: observatory.active ? observatory.height * 0.535 : Math.max(100,boxBottom-headerBottom-11
+                        readonly property real closedMaximum:Math.max(100,closedBottom-headerBottom-11
                             -(besideAccount?0:duelStage.roomSlide*(fieldStatus.y+fieldStatus.height-headerBottom)))
                         property point lightSource:Qt.point(0,0)
-                        // 在牌表完全收起时交接光源，反向中断仍按原路径返回。
-                        fromLens: observatory.active && progress < 0.5
-                        readonly property point emitter: fromLens ? observatory.lens : lightSource
-                        beamLength: emitter.y - y - height
-                        sourceX: emitter.x - x
+                        beamLength:Math.max(0,lightSource.y-y-height)
+                        sourceX:lightSource.x-x
                         maximumHeight:blend(closedMaximum,practiceDeckPicker.projectionSpace)
                         maximumWidth:blend(closedWidth,openWidth)
                         // 先求两端尺寸再插值；逐帧对约束取最小值会换挡，导致顶部先上后下。
-                        readonly property real closedUnit: unitForSize(closedWidth,closedMaximum)
-                        // 玻璃板的投影居中。用收起端点的高度定位，避免动画中的高度反过来改变起点。
-                        readonly property real closedBottom: observatory.active
-                            ? observatory.y + observatory.height * 0.418 + heightForUnit(closedUnit, closedUnit * glassRatio, 7) / 2 : boxBottom
-                        readonly property real openUnit: unitForSize(openWidth, practiceDeckPicker.projectionSpace)
-                        unit: blend(closedUnit, openUnit)
-                        secondaryUnit: observatory.active ? blend(closedUnit * glassRatio, openUnit) : unit
-                        sectionGap: observatory.active ? blend(7, 3) : 3
+                        unit:blend(unitForSize(closedWidth,closedMaximum),
+                                   unitForSize(openWidth,practiceDeckPicker.projectionSpace))
                         anchors.horizontalCenter:parent.horizontalCenter
-                        anchors.horizontalCenterOffset: observatory.active ? 31 * observatory.sx * (1-progress) : -duelStage.roomSpace/2
+                        anchors.horizontalCenterOffset:-duelStage.roomSpace/2
                         anchors.alignWhenCentered:false
                         y:blend(closedBottom,practiceDeckPicker.projectionBottom)-height
                         visible:window.preparingPractice && opacity>0
@@ -896,10 +867,10 @@ ApplicationWindow {
                         readonly property real plateOpacity: deckEditorDialog.fromProjection
                             ? Math.max(0, 1-deckEditorDialog.reveal/0.45) : editorOpacity
                         Behavior on editorOpacity {NumberAnimation {duration:180}}
-                        animatePreview: practiceDeckPicker.opened || (observatory.active && !intro.active && !deckEditorDialog.visible)
+                        animatePreview:practiceDeckPicker.opened
                         readonly property real reveal:practiceDeckPicker.projectionAmount*previewAmount
                         opacity:plateOpacity * (homeTransition.moving ? 1-homeTransition.pack : reveal)
-                        // 书房投影收向星象仪，选组和房间内收向盒背。
+                        // 投影从盒背的实际出光点展开，光束与卡表始终相连。
                         transform: Scale {
                             origin.x: homeProjection.sourceX
                             origin.y: homeProjection.height + homeProjection.beamLength
@@ -908,22 +879,9 @@ ApplicationWindow {
                         }
                         enabled:window.deckAvailable && !deckEditorDialog.visible && !loading
                             && (!practiceDeckPicker.visible || practiceDeckPicker.opened)
-                        emptyActions: DeckTransferMenu {
-                            id: homeImport
-                            objectName: "emptyDeckImport"
-                            editor: client.deckEditor
-                            allowImport: true; importOnly: true; hasCards: false
-                            onLegacyImportRequested: {
-                                practiceDeckPicker.close()
-                                legacyDialog.showManual()
-                            }
-                            onImportFileRequested: {
-                                practiceDeckPicker.close()
-                                deckEditorDialog.importDeckFile()
-                            }
-                            onImportLinkRequested: link => deckEditorDialog.withSavedDraft(() => {
-                                if (homeImport.importLink(link)) practiceDeckPicker.close()
-                            })
+                        onImportRequested:{
+                            practiceDeckPicker.close()
+                            legacyDialog.showManual()
                         }
                         onEditRequested:{
                             const file=practiceDeckPicker.opened?practiceDeckPicker.loadedPreviewFile:""
@@ -949,56 +907,6 @@ ApplicationWindow {
                         opacity: duelStage.roomSlide
                         transform: Translate { x: 38 * (1 - duelStage.roomSlide) }
                     }
-                    Image {
-                        source: "art/observatory/rail.webp"
-                        visible: practiceActions.visible && !observatory.active
-                        opacity: practiceActions.opacity
-                        z: 5
-                        width: practiceActions.width * 1588 / 1540; height: 20
-                        anchors.horizontalCenter: practiceActions.horizontalCenter
-                        y: practiceActions.y - 9 + 14 * (1 - window.homeOpacity)
-                        mipmap: true
-                    }
-                    // 铜边后槽与前挡板夹着四张入口牌，视觉起落不移动按钮热区。
-                    Item {
-                        id: groove
-                        visible: practiceActions.visible && practiceActions.rack
-                        width: 1303 * practiceActions.sx
-                        height: 39 * practiceActions.sy
-                        anchors.horizontalCenter: practiceActions.horizontalCenter
-                        y: practiceActions.y + practiceActions.height + 14 * (1 - window.homeOpacity)
-                        opacity: practiceActions.opacity
-                        z: 5
-                        Repeater {
-                            model: 12
-                            Rectangle {
-                                required property int index
-                                x: -index * 2 * practiceActions.sx
-                                width: groove.width - 2*x
-                                y: (9 - index) * practiceActions.sy
-                                height: (30 + 2*index) * practiceActions.sy
-                                radius: height/2
-                                color: Qt.rgba(0,0.006,0.021,0.15-index*0.01)
-                            }
-                        }
-                        Image {
-                            width: parent.width; height: 28 * practiceActions.sy
-                            y: 1 - height
-                            source: "art/observatory/compass.webp"
-                            sourceClipRect: Qt.rect(14,311,2144,28)
-                            mipmap: true
-                        }
-                    }
-                    Image {
-                        visible: groove.visible
-                        opacity: groove.opacity
-                        z: 7
-                        x: groove.x; y: groove.y
-                        width: groove.width; height: groove.height
-                        source: "art/observatory/compass.webp"
-                        sourceClipRect: Qt.rect(14,339,2144,82)
-                        mipmap: true
-                    }
                     RowLayout {
                         id: practiceActions
                         objectName: "practicePreparation"
@@ -1006,22 +914,16 @@ ApplicationWindow {
                         opacity: window.homeOpacity
                         enabled: window.homeInput
                         z: 6
-                        readonly property bool rack: observatory.active
-                        readonly property real sx: observatory.width * 0.653 / 1254
-                        readonly property real sy: observatory.height * 0.152 / 166
                         transform: Translate { y: 14 * (1 - window.homeOpacity) }
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: rack ? observatory.height * 0.084 + 37 * sy - workspaceLayout.frameInset : -4
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.alignWhenCentered: false
-                        width: rack ? 1230 * sx : Math.min((parent.width + 24) * 1540 / 1920, 1190)
-                        height: rack ? 129 * sy : 75
-                        spacing: rack ? 14 * sx : 0
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                        x: homeLadder.inset + homeLadder.rail + 18
+                        width: parent.width - 2 * x
+                        spacing: 0
                         uniformCellSizes: true
-                        HomeActionButton {rack:practiceActions.rack;objectName:"practiceRandomStart";text:"随机起手练习";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:client.restartPractice()}
-                        HomeActionButton {rack:practiceActions.rack;objectName:"practiceCustomStart";symbol:1;text:"自定义起手练习";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:practiceOpening.open()}
-                        HomeActionButton {rack:practiceActions.rack;objectName:"homeConnect";symbol:2;text:"自定义联机";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.mycard.busy;onClicked:connectionDialog.open()}
-                        HomeActionButton {rack:practiceActions.rack;objectName:"homeMatch";symbol:3;text:"MyCard竞技匹配";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.mycard.busy;onClicked:mycardDialog.openMatch()}
+                        HomeActionButton {objectName:"practiceRandomStart";text:"随机起手练习";Layout.fillWidth:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:client.restartPractice()}
+                        HomeActionButton {objectName:"practiceCustomStart";symbol:1;text:"自定义起手练习";Layout.fillWidth:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:practiceOpening.open()}
+                        HomeActionButton {objectName:"homeConnect";symbol:2;text:"自定义联机";Layout.fillWidth:true;available:!client.mycard.busy;onClicked:connectionDialog.open()}
+                        HomeActionButton {objectName:"homeMatch";symbol:3;text:"MyCard竞技匹配";Layout.fillWidth:true;available:!client.mycard.busy;onClicked:mycardDialog.openMatch()}
                     }
                     DuelStatusPanel {
                         id: fieldStatus; objectName: "fieldStatusPanel"
@@ -1063,8 +965,6 @@ ApplicationWindow {
                     Item { id: practiceHands; anchors.fill: tabletopRig; z: 2 }
                     Item {
                         id:tabletopRig;objectName:"tabletopCameraRig"
-                        opacity: 1 - observatory.opacity
-                        enabled: !observatory.active || practiceDeckPicker.visible
                         // 卡垫左右各留 7，纵向从 10 到 710。名牌贴合透视后的左边缘，文字保持水平。
                         function seatEdge(upper) {
                             return Math.max(22, width/2 - 493*duelField.fitScale*duelField.depthScale(upper ? 10 : 710))
@@ -1691,7 +1591,6 @@ ApplicationWindow {
         }
         Item {
             id:pileCounterLayer;objectName:"pileCounterLayer";clip:duelStage.clip
-            opacity: tabletopRig.opacity
             z:duelAnimations.collecting ? 20 : -2
             readonly property point stageOrigin:{
                 // 计数层和牌桌共用 workspace 的缩放。直接用各级布局的位移计算裁切原点，
@@ -1971,11 +1870,8 @@ ApplicationWindow {
         replayTitle: window.rankEntry ? window.rankEntry.player+" · "+window.rankEntry.deck
             : replayLibrary.deckDocument ? replayLibrary.deckTitle : ""
         onClosed: {
-            if (window.rankDocument) {
-                window.rankDocument = null
-                window.rankEntry = null
-                homeLadder.resumeRanking()
-            } else if (replayLibrary.deckDocument) replayLibrary.open()
+            if(window.rankDocument){window.rankDocument=null;window.rankEntry=null}
+            else if(replayLibrary.deckDocument)replayLibrary.open()
         }
         parent: editor.siding ? duelStage : editorLayer
         z: editor.siding ? 30 : 110

@@ -106,13 +106,6 @@ Item {
             client.enableHome()
             const sky = ui.appearance
             const dialog = findChild(ui, "appearanceDialog")
-            function checkDesk(active) {
-                compare(findChild(ui.contentItem, "observatory").active, active)
-                compare(findChild(ui.contentItem, "homeLadder").inStudy, active)
-                compare(findChild(ui.contentItem, "practiceRandomStart").rack, active)
-                compare(findChild(ui.contentItem, "homeDeckProjection").fromLens, active)
-            }
-            checkDesk(true)
             const control = name => findChild(dialog.contentItem, name)
             const field = findChild(sky, "defaultStarfield")
             const photo = findChild(sky, "customWallpaper")
@@ -144,11 +137,9 @@ Item {
             compare(toggle.parent, control("restoreStarfield").parent)
             mouseClick(control("showBackground"))
             verify(!sky.stars)
-            checkDesk(false)
             sky.chooseBackground(local)
             tryCompare(photo, "status", Image.Ready)
             verify(sky.stars && !field.visible && control("restoreStarfield").visible)
-            checkDesk(false)
             compare(photo.fillMode, Image.PreserveAspectCrop)
             compare(photo.width, sky.width)
             compare(photo.height, sky.height)
@@ -185,7 +176,6 @@ Item {
             verify(!control("appearanceReset").enabled)
             dialog.close()
             tryCompare(dialog, "visible", false)
-            checkDesk(true)
         }
     }
 }

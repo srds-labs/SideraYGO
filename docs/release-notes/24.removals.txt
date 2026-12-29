@@ -1,0 +1,5 @@
+# 录像备注改在时间下方原位编辑。回车或保存提交，Esc 取消，无需原弹窗和取消按钮。
+qml:replayEditDialog
+qml:replayEditCancel
+# 创建房间只启动本机局域网房间，移除创建位置切换。远程服务器通过加入房间进入。
+qml:roomLocation

@@ -1,6 +1,5 @@
 import QtQuick
 import QtTest
-import QtQuick.Dialogs
 import "../../qml" as App
 
 Item {
@@ -8,64 +7,6 @@ Item {
     TestCase {
         name: "LegacyImport"
         when: windowShown
-        function test_emptyHomeImport() {
-            client.enableHome()
-            const editor=client.deckEditor, original=editor.file
-            const menu=findChild(ui,"homeImportMenu"), projection=findChild(ui,"homeDeckProjection")
-            const picker=findChild(ui,"deckImportFileDialog"), options=picker.options
-            const entry=name=>findChild(menu.contentItem,name)
-            testDriver.useTemporaryReplayLibrary(true)
-            try {
-                editor.clear()
-                tryVerify(()=>!projection.loading && !projection.sectionCount && projection.enabled)
-                const button=findChild(ui,"emptyDeckImport")
-                waitForRendering(ui.contentItem)
-                mouseClick(button)
-                tryCompare(menu,"opened",true)
-                verify(entry("importLegacyLibrary").visible && !entry("exportDeckFile").visible && !entry("copyDeckLink").visible)
-                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/home-import-menu.png")
-                const discard=findChild(ui,"discardDeckChanges")
-                const answer=text=>mouseClick(findChild(discard.contentItem,"discardDeckActions").children.find(a=>a.text===text))
-                picker.options=FileDialog.DontUseNativeDialog
-                mouseClick(entry("importDeckFile"))
-                tryCompare(discard,"opened",true)
-                answer("放弃并继续")
-                tryCompare(picker,"visible",true)
-                picker.close()
-                tryCompare(picker,"visible",false)
-                tryCompare(discard,"visible",false)
-                ui.requestActivate()
-                tryCompare(ui,"active",true)
-                mouseClick(button)
-                tryCompare(menu,"opened",true)
-                waitForRendering(menu.contentItem)
-                mouseClick(entry("importDeckLink"))
-                tryCompare(menu,"entering",true)
-                const field=entry("deckLinkInput")
-                tryCompare(field,"activeFocus",true)
-                const link="ydke://rvTMAg==!!!"
-                field.text=link
-                mouseClick(entry("submitDeckLink"))
-                tryCompare(discard,"opened",true)
-                answer("返回编辑")
-                tryCompare(discard,"visible",false)
-                compare(field.text,link)
-                verify(menu.opened && editor.dirty)
-                mouseClick(entry("submitDeckLink"))
-                tryCompare(discard,"opened",true)
-                answer("放弃并继续")
-                tryCompare(menu,"visible",false)
-                tryCompare(projection,"mainCount",1)
-                compare(editor.data.main,[46986414])
-                verify(!editor.dirty && !findChild(ui,"deckEditorDialog").visible)
-            } finally {
-                picker.close()
-                picker.options=options
-                menu.close()
-                testDriver.useTemporaryReplayLibrary(false)
-                if(String(original))verify(editor.open(original))
-            }
-        }
         function test_suggestAndImport() {
             client.enableHome()
             const dialog=findChild(ui,"legacyImportDialog")
