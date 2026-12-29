@@ -49,66 +49,114 @@ Item {
         id: choose
         objectName: "observatoryCase"
         x: 1430 * room.sx; y: 625 * room.sy
-        width: 390 * room.sx; height: 124 * room.sy
+        width: 390 * room.sx
         enabled: room.canChoose
         hoverEnabled: true
         padding: 0
         text: room.box.deckName
-        Accessible.name: "切换卡组，当前卡组为" + text
+        Accessible.name: "卡组库，切换卡组，当前卡组为" + text
         onClicked: picker.showDecks()
-        ToolTip.visible: hovered && !room.selecting && room.box.showTitleTip && title.text !== text
+        ToolTip.visible: hovered && !room.selecting && room.box.showTitleTip && title.truncated
         ToolTip.text: text
         ToolTip.delay: 450
         HoverHandler { cursorShape: Qt.PointingHandCursor }
-        background: Item {
+        background: null
+        contentItem: null
+        height: (156 + 40 * drawer.amount) * room.sy
+    }
+    // 抽屉的四列盒子与面板共用一段行程，柜口固定，只裁去仍在柜内的几排。
+    Item {
+        id: drawer
+        objectName: "libraryDrawer"
+        readonly property bool open: room.canChoose && room.lit
+        property real amount: open ? 1 : 0
+        Behavior on amount {
+            SequentialAnimation {
+                PauseAnimation { duration: drawer.open ? 0 : 65 }
+                NumberAnimation {
+                    duration: drawer.open ? 340 : 255
+                    easing.type: drawer.open ? Easing.OutCubic : Easing.InOutQuad
+                }
+            }
+        }
+        x: 1470 * room.sx; y: 672 * room.sy
+        width: 400; height: 200
+        transform: Scale { xScale: 0.75 * room.sx; yScale: 0.8 * room.sy }
+        readonly property real zoom: 1 + amount * 0.06864
+        Repeater {
+            model: drawer.amount > 0 ? 9 : 0
+            Rectangle {
+                required property int index
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: face.width - 5 + 4 * index
+                height: 20 + 2 * index
+                radius: height / 2
+                y: face.y + face.height - height / 2 - 1
+                color: "#0d0306"
+                opacity: (0.19 - index * 0.02) * drawer.amount
+            }
+        }
+        Item {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: 15; width: 360; height: face.y - y + 1
+            clip: true
             Image {
-                x: -35 * room.sx; y: -15 * room.sy
-                width: 460 * room.sx; height: 185 * room.sy
-                source: "art/observatory/selector.webp"
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                source: "art/observatory/trays.png"
+                width: 360 * drawer.zoom / 1.06864; height: 66
                 mipmap: true
             }
             Rectangle {
-                x: parent.width * 0.035; width: parent.width * 0.93; height: 2
-                color: "#fff1bc"; opacity: room.lit ? 1 : 0
-                Behavior on opacity { NumberAnimation { duration: 110 } }
+                width: parent.width; height: 34
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#cf0e0507" }
+                    GradientStop { position: 1; color: "#000e0507" }
+                }
             }
         }
-        contentItem: Item {
-            CardImage {
-                x: 57 * room.sx; y: 28 * room.sy
-                width: 43 * room.sx; height: 62 * room.sy
-                rotation: 13
-                record: client.deckEditor.sections[0]?.cards[0] || ({})
-                thumbnail: true
-                asynchronous: true
-                mipmap: true
+        Image {
+            id: face
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.horizontalCenterOffset: -0.5
+            anchors.alignWhenCentered: false
+            y: 36 + 44 * drawer.amount
+            width: 333 * drawer.zoom; height: 80 * drawer.zoom
+            source: "art/observatory/front.png"
+            mipmap: true
+        }
+    }
+    Row {
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: 738.5 * room.sy - height/2
+        spacing: 11 * room.sx
+        Item {
+            width: 28 * room.sx; height: 22 * room.sy
+            anchors.verticalCenter: parent.verticalCenter
+            Repeater {
+                model: 3
+                Rectangle {
+                    required property int index
+                    x: (2 + 6*index) * room.sx
+                    width: 13 * room.sx; height: 20 * room.sy
+                    rotation: (index-1)*14
+                    color: "#163555"; border.color: "#b6def4"
+                    border.width: Math.max(1,1.4*room.sx)
+                }
             }
-            DeckTitle {
-                id: title
-                x: 119 * room.sx; width: 200 * room.sx
-                y: 17 * room.sy; height: 46 * room.sy
-                fullName: choose.text
-                maximumLineCount: 1
-                font.pixelSize: Math.max(15, Math.round(26 * room.sy))
-                font.bold: true
-                color: "#ffedc5"
-                verticalAlignment: Text.AlignVCenter
-            }
-            Text {
-                x: title.x; y: 63 * room.sy
-                text: "切换卡组"
-                color: room.lit ? "#fff8e3" : "#bfe4ff"
-                font.pixelSize: Math.max(13, Math.round(20 * room.sy))
-            }
-            Text {
-                x: 326 * room.sx; y: 17 * room.sy
-                width: 34 * room.sx; height: 46 * room.sy
-                text: "❯"; rotation: room.selecting ? 90 : -90
-                font.pixelSize: Math.max(13, 22 * room.sy)
-                color: "#f4cb84"
-                horizontalAlignment: Text.AlignHCenter
-                verticalAlignment: Text.AlignVCenter
-            }
+        }
+        Text {
+            id: title
+            objectName: "observatoryDeckName"
+            text: room.box.deckName
+            textFormat: Text.PlainText
+            font.family: "Noto Sans SC"
+            font.pixelSize: Math.round(23.6 * room.sy)
+            font.letterSpacing: 2.3 * room.sx
+            font.weight: 535
+            color: "#d1edff"
+            width: Math.min(implicitWidth, 550 * room.sx)
+            elide: Text.ElideRight
         }
     }
 

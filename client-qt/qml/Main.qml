@@ -862,11 +862,11 @@ ApplicationWindow {
                         // 固定合盖投影上沿，避免顶栏内容或登录状态改变卡片大小。
                         readonly property real headerBottom: 65
                         readonly property real closedWidth: observatory.active
-                            ? observatory.width * 0.274 : Math.min(470,duelStage.width*0.46)
+                            ? observatory.width * 0.357 : Math.min(470,duelStage.width*0.46)
                         readonly property real openWidth:Math.min(620,practiceDeckPicker.width*0.72)
                         readonly property bool besideAccount:(duelStage.width-duelStage.roomReserve-closedWidth)/2
                             >= fieldStatus.x+fieldStatus.homeAccountWidth+8
-                        readonly property real closedMaximum: observatory.active ? observatory.height * 0.384 : Math.max(100,boxBottom-headerBottom-11
+                        readonly property real closedMaximum: observatory.active ? observatory.height * 0.535 : Math.max(100,boxBottom-headerBottom-11
                             -(besideAccount?0:duelStage.roomSlide*(fieldStatus.y+fieldStatus.height-headerBottom)))
                         property point lightSource:Qt.point(0,0)
                         // 在牌表完全收起时交接光源，反向中断仍按原路径返回。
@@ -880,11 +880,13 @@ ApplicationWindow {
                         readonly property real closedUnit: unitForSize(closedWidth,closedMaximum)
                         // 玻璃板的投影居中。用收起端点的高度定位，避免动画中的高度反过来改变起点。
                         readonly property real closedBottom: observatory.active
-                            ? observatory.y + observatory.height * 0.387 + heightForUnit(closedUnit) / 2 : boxBottom
-                        unit:blend(closedUnit,
-                                   unitForSize(openWidth,practiceDeckPicker.projectionSpace))
+                            ? observatory.y + observatory.height * 0.418 + heightForUnit(closedUnit, closedUnit * glassRatio, 7) / 2 : boxBottom
+                        readonly property real openUnit: unitForSize(openWidth, practiceDeckPicker.projectionSpace)
+                        unit: blend(closedUnit, openUnit)
+                        secondaryUnit: observatory.active ? blend(closedUnit * glassRatio, openUnit) : unit
+                        sectionGap: observatory.active ? blend(7, 3) : 3
                         anchors.horizontalCenter:parent.horizontalCenter
-                        anchors.horizontalCenterOffset: observatory.active ? 58 * observatory.sx * (1-progress) : -duelStage.roomSpace/2
+                        anchors.horizontalCenterOffset: observatory.active ? 31 * observatory.sx * (1-progress) : -duelStage.roomSpace/2
                         anchors.alignWhenCentered:false
                         y:blend(closedBottom,practiceDeckPicker.projectionBottom)-height
                         visible:window.preparingPractice && opacity>0
@@ -957,6 +959,46 @@ ApplicationWindow {
                         y: practiceActions.y - 9 + 14 * (1 - window.homeOpacity)
                         mipmap: true
                     }
+                    // 铜边后槽与前挡板夹着四张入口牌，视觉起落不移动按钮热区。
+                    Item {
+                        id: groove
+                        visible: practiceActions.visible && practiceActions.rack
+                        width: 1303 * practiceActions.sx
+                        height: 39 * practiceActions.sy
+                        anchors.horizontalCenter: practiceActions.horizontalCenter
+                        y: practiceActions.y + practiceActions.height + 14 * (1 - window.homeOpacity)
+                        opacity: practiceActions.opacity
+                        z: 5
+                        Repeater {
+                            model: 12
+                            Rectangle {
+                                required property int index
+                                x: -index * 2 * practiceActions.sx
+                                width: groove.width - 2*x
+                                y: (9 - index) * practiceActions.sy
+                                height: (30 + 2*index) * practiceActions.sy
+                                radius: height/2
+                                color: Qt.rgba(0,0.006,0.021,0.15-index*0.01)
+                            }
+                        }
+                        Image {
+                            width: parent.width; height: 28 * practiceActions.sy
+                            y: 1 - height
+                            source: "art/observatory/compass.webp"
+                            sourceClipRect: Qt.rect(14,311,2144,28)
+                            mipmap: true
+                        }
+                    }
+                    Image {
+                        visible: groove.visible
+                        opacity: groove.opacity
+                        z: 7
+                        x: groove.x; y: groove.y
+                        width: groove.width; height: groove.height
+                        source: "art/observatory/compass.webp"
+                        sourceClipRect: Qt.rect(14,339,2144,82)
+                        mipmap: true
+                    }
                     RowLayout {
                         id: practiceActions
                         objectName: "practicePreparation"
@@ -964,31 +1006,22 @@ ApplicationWindow {
                         opacity: window.homeOpacity
                         enabled: window.homeInput
                         z: 6
-                        transform: [
-                            Translate { y: 14 * (1 - window.homeOpacity) },
-                            Matrix4x4 {
-                                matrix: {
-                                    const w = practiceActions.width, h = practiceActions.height
-                                    const inset = w * 0.054
-                                    return observatory.active ? Geometry.matrix([Qt.point(inset,0), Qt.point(w-inset,0),
-                                        Qt.point(w,h), Qt.point(0,h)], w, h) : Qt.matrix4x4()
-                                }
-                            }
-                        ]
+                        readonly property bool rack: observatory.active
+                        readonly property real sx: observatory.width * 0.653 / 1254
+                        readonly property real sy: observatory.height * 0.152 / 166
+                        transform: Translate { y: 14 * (1 - window.homeOpacity) }
                         anchors.bottom: parent.bottom
-                        anchors.bottomMargin: observatory.active ? observatory.height * 0.085 - workspaceLayout.frameInset : -4
+                        anchors.bottomMargin: rack ? observatory.height * 0.084 + 37 * sy - workspaceLayout.frameInset : -4
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.alignWhenCentered: false
-                        width: observatory.active ? observatory.width * 0.777 : Math.min((parent.width + 24) * 1540 / 1920, 1190)
-                        height: observatory.active ? observatory.height * 0.112 : 75
-                        // 书签整排贴合卡垫，命中区域与可见的梯形一起变换。
-                        transformOrigin: Item.Center
-                        spacing: 0
+                        width: rack ? 1230 * sx : Math.min((parent.width + 24) * 1540 / 1920, 1190)
+                        height: rack ? 129 * sy : 75
+                        spacing: rack ? 14 * sx : 0
                         uniformCellSizes: true
-                        HomeActionButton {objectName:"practiceRandomStart";text:"随机起手练习";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:client.restartPractice()}
-                        HomeActionButton {objectName:"practiceCustomStart";symbol:1;text:"自定义起手练习";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:practiceOpening.open()}
-                        HomeActionButton {objectName:"homeConnect";symbol:2;text:"自定义联机";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.mycard.busy;onClicked:connectionDialog.open()}
-                        HomeActionButton {objectName:"homeMatch";symbol:3;text:"MyCard竞技匹配";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.mycard.busy;onClicked:mycardDialog.openMatch()}
+                        HomeActionButton {rack:practiceActions.rack;objectName:"practiceRandomStart";text:"随机起手练习";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:client.restartPractice()}
+                        HomeActionButton {rack:practiceActions.rack;objectName:"practiceCustomStart";symbol:1;text:"自定义起手练习";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.engine.busy && !client.mycard.busy && client.deckEditor.data.main.length>=5;onClicked:practiceOpening.open()}
+                        HomeActionButton {rack:practiceActions.rack;objectName:"homeConnect";symbol:2;text:"自定义联机";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.mycard.busy;onClicked:connectionDialog.open()}
+                        HomeActionButton {rack:practiceActions.rack;objectName:"homeMatch";symbol:3;text:"MyCard竞技匹配";Layout.fillWidth:true;Layout.fillHeight:true;available:!client.mycard.busy;onClicked:mycardDialog.openMatch()}
                     }
                     DuelStatusPanel {
                         id: fieldStatus; objectName: "fieldStatusPanel"

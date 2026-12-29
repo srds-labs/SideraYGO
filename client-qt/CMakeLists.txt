@@ -86,7 +86,9 @@ qt_add_qml_module(SideraYGO
     qml/art/emotes/angry.png qml/art/emotes/rage.png qml/art/emotes/sneaky.png qml/art/emotes/obedient.png
     qml/art/emotes/good.png qml/art/emotes/cool.png qml/art/emotes/despise.png qml/art/emotes/shy.png
     qml/art/sidera.ico qml/art/stardust.png qml/art/stardust-violet.png
-    qml/art/observatory/reading.webp qml/art/observatory/selector.webp
+    qml/art/observatory/reading.webp qml/art/observatory/compass.webp
+    qml/art/observatory/foil.webp qml/art/observatory/inscriptions.png
+    qml/art/observatory/trays.png qml/art/observatory/front.png
     qml/art/observatory/rays.webp qml/art/observatory/gleam.webp
     qml/art/observatory/rail.webp
     qml/art/observatory/bookmark0.webp qml/art/observatory/bookmark1.webp

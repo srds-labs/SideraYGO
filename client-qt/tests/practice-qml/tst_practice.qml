@@ -158,8 +158,8 @@ Item {
             }
             checkSource()
             const glass=item("observatory")
-            verify(projection.width > glass.width*0.26 && projection.width <= glass.width*0.274+1)
-            verify(projection.mapToItem(glass,projection.width,projection.height).y <= glass.height*0.58+1)
+            verify(projection.width > glass.width*0.34 && projection.width <= glass.width*0.357+1)
+            verify(projection.mapToItem(glass,projection.width,projection.height).y <= glass.height*0.69+1)
             if(captureDirectory)console.log("首页投影",projection.width*ui.uiScale,projection.height*ui.uiScale,"单卡宽",projection.unit*ui.uiScale)
             mouseClick(item("practiceRandomStart"))
             tryVerify(()=>client.session.practiceMode,15000)
@@ -994,18 +994,24 @@ Item {
                     verify(logo.mapToItem(ladder,logo.width,0).x<item("homeEdit").mapToItem(ladder,0,0).x)
                     verify(panel.x+panel.width<projection.x-76)
                     const rise=panel.mapToItem(ladder,panel.width,0).y-panel.y
-                    verify(rise>panel.height*0.02 && rise<panel.height*0.06,"观战板仅轻微内转")
+                    const slope=rise/panel.width * (ladder.width+24)/(ladder.height+24)*1080/1920
+                    fuzzyCompare(slope, 0.11276 - (0.11276+0.10126)*0.066, 0.001, "观战标题沿书页金边内缩")
+                    const bottom=panel.mapToItem(ladder,panel.width,panel.height)
+                    fuzzyCompare((bottom.y-panel.y-panel.height)/panel.width*(ladder.width+24)/(ladder.height+24)*1080/1920,
+                                 -0.10126+(0.11276+0.10126)*0.066, 0.001, "最后一场沿下金边")
                     const room=item("observatory"),selector=item("observatoryCase")
                     const foot=selector.mapToItem(room,0,selector.height)
-                    // 右后两排格线在书房底图中的最右端为 (1400, 755)。
-                    verify(foot.x>1400*room.sx && foot.y<755*room.sy,"卡组牌不压住后排格线")
+                    // 抽屉热区在后排格线右边，最远行程不接触下方开局牌。
+                    verify(foot.x>1400*room.sx && foot.y<825*room.sy,"卡组牌不压住后排格线")
                     verify(actions.y>panel.y+panel.height)
                     verify(!ladder.rankingVisible)
-                    verify(item("watchUnit2-0").visible)
-                    verify(!item("watchUnit2-1").visible)
+                    verify(item("watchScoreHeading").visible)
+                    compare(item("watchScoreHeading").text,"D.P")
+                    verify(!findChild(panel,"watchUnit2-0"))
+                    compare(item("watchScore2-1").text,"—")
                     verify(item("watchGame4").visible)
                     verify(!findChild(ladder,"watchGame5"))
-                    compare(item("watchRank4-0").text,"#129")
+                    compare(item("watchRank4-0").text,"129")
                     verify(!findChild(panel,"watchRate0-0"))
                     if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/ladder-"+size.join("x")+".png")
                 }
@@ -1549,6 +1555,15 @@ Item {
             tryCompare(ui,"active",true)
             tryVerify(()=>!projection.loading)
             const start=projection.mapToItem(ui.contentItem,0,0)
+            const drawer=item("libraryDrawer"), knob=item("observatoryCase")
+            compare(item("observatoryDeckName").text,client.deckEditor.title)
+            mouseMove(knob,knob.width/2,knob.height/2)
+            tryCompare(drawer,"amount",1)
+            mouseMove(knob,knob.width/2,knob.height-3)
+            wait(120)
+            compare(drawer.amount,1)
+            mouseMove(projection,2,2)
+            tryCompare(drawer,"amount",0)
             mouseClick(item("observatorySphere"))
             tryCompare(panel,"opened",true)
             const list=item("studyDeckList"),search=item("studyDeckSearch")
@@ -1742,8 +1757,8 @@ Item {
             verify(closed.y>=item("homeHeader").y+item("homeHeader").height+10)
             const room=item("observatory")
             const center=projection.mapToItem(room,closed.width/2,closed.height/2)
-            fuzzyCompare(center.y,room.height*0.387,1,"牌表在玻璃板内垂直居中")
-            verify(closed.height<=room.height*0.384+1 && center.x+closed.width/2<room.width*0.70)
+            fuzzyCompare(center.y,room.height*0.418,1,"牌表在玻璃板内垂直居中")
+            verify(closed.height<=room.height*0.535+1 && center.x+closed.width/2<room.width*0.70)
             function checkMotion(opening){
                 motion.pause()
                 compare(motion.duration,320)
@@ -2044,14 +2059,15 @@ Item {
                 const room=item("observatory")
                 const topRight=prep.mapToItem(stage,prep.width,0)
                 const bottomLeft=prep.mapToItem(stage,0,prep.height)
-                verify(bottomLeft.x<point.x && topRight.x<end.x)
+                fuzzyCompare(bottomLeft.x,point.x,0.1)
+                fuzzyCompare(topRight.x,end.x,0.1)
                 fuzzyCompare(end.x,stage.width-bottomLeft.x,1)
-                fuzzyCompare(end.y-point.y,room.height*0.112,1)
+                fuzzyCompare(end.y-point.y,room.height*0.152*129/166,1)
                 fuzzyCompare(ui.uiScale,Math.min(size[0]/1100,size[1]/760,Math.min(size[0]/1280,size[1]/940)*1.2),0.0001)
                 fuzzyCompare(hud.height,guest.height,0.01,"退出登录后恢复访客卡片高度")
                 verify(point.x>=0 && end.x<=stage.width)
                 verify(end.y<=stage.height+12 && point.y>stage.height*0.65)
-                fuzzyCompare(stage.height-end.y,room.height*0.085-12,1)
+                fuzzyCompare(stage.height-end.y,room.height*(0.084+0.152*37/166)-12,1)
                 compare(box.y,500)
                 const buttons=[random,custom,connect,match]
                 for(let i=0;i<buttons.length;++i) {
@@ -2060,7 +2076,8 @@ Item {
                     compare(lidButton.text,client.deckEditor.title)
                     verify(buttons[i].mapToItem(stage,0,0).y>=lidButton.mapToItem(stage,0,lidButton.height).y)
                     verify(p.x>=-0.01 && p.x+buttons[i].width<=prep.width+1, "按钮边界 " + [p.x,buttons[i].width,prep.width])
-                    if(i)verify(p.x>buttons[i-1].mapToItem(prep,0,0).x)
+                    if(i)fuzzyCompare(p.x-buttons[i-1].mapToItem(prep,buttons[i-1].width,0).x,14*prep.sx,1)
+                    compare(item("actionCard"+i).rotation,0)
                     verify(Math.abs(buttons[i].width-buttons[0].width)<=1,"四个入口等宽 "+JSON.stringify(buttons.map(b=>b.width)))
                     verify(!buttons[i].primary,"四个首页入口采用同一种按钮样式")
                 }
@@ -2085,7 +2102,7 @@ Item {
                         "卡盒顶面必须与场地相机一致 "+JSON.stringify({actual:actual,expected:expected}))
                 }
             }
-            const projection=item("homeDeckProjection"),savedSections=client.deckEditor.sections,closedUnits={}
+            const projection=item("homeDeckProjection"),savedSections=client.deckEditor.sections
             const fullSections=[60,15,15].map((count,index)=>({cards:Array.from({length:count},(_,i)=>{
                 const cards=savedSections[index].cards.length?savedSections[index].cards:savedSections[0].cards
                 return cards[i%cards.length]
@@ -2095,13 +2112,18 @@ Item {
             for(const size of [[1100,760],[1920,1080]]) {
                 ui.width=size[0];ui.height=size[1];wait(100)
                 verify(projection.y>=20);verify(projection.height<=projection.maximumHeight+1)
-                for(const [index,name] of ["主卡组  60","额外  15","Side  15"].entries()){
+                for(const [index,name] of ["主卡组\n60","额外\n15","Side\n15"].entries()){
                     const label=item("projectedSection-"+index)
                     compare(label.text,name);verify(label.visible && !label.truncated)
-                    compare(item("projectedDeckCard-"+index+"-0").width,projection.unit)
+                    const tile=item("projectedDeckCard-"+index+"-0")
+                    fuzzyCompare(tile.width,index ? (projection.width-8)/15.45 : projection.unit,0.01)
+                    if(index) {
+                        const last=item("projectedDeckCard-"+index+"-14")
+                        verify(last.mapToItem(projection, last.width, last.height).y<=projection.height+0.1)
+                        verify(last.x>=14*tile.width)
+                    }
                     verify(label.mapToItem(projection.parent,0,0).x>=0)
                 }
-                closedUnits[size[0]]=projection.unit
                 const finalCard=item("projectedDeckCard-0-59"),p=finalCard.mapToItem(projection,0,0)
                 verify(p.y+finalCard.height<=projection.height)
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/home-60-"+size[0]+".png")
@@ -2290,7 +2312,9 @@ Item {
                 tryVerify(()=>!projected.loading && projected.mainCount===60,10000)
                 compare(projected.unit,unitBefore,"40 与 60 张卡组保持同样的单卡大小")
                 verify(projected.y>=16 && projected.y<=30,"60 张投影接近顶部，仍保留小段边距："+projected.y)
-                verify(projected.unit>closedUnits[size[0]],"开盖投影比合盖略大")
+                const expected=Math.min((projected.openWidth-8)/10.72,(picker.projectionSpace-14)/6*177/254)
+                fuzzyCompare(projected.unit,expected,0.01,"开盖按卡盒上方可用空间排满六行")
+                fuzzyCompare(projected.secondaryUnit,projected.unit,0.01,"开盖后各区恢复同尺寸")
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/deck-choices-60-"+size[0]+".png")
                 picker.previewSections=originalPreview
                 tryVerify(()=>!projected.loading && projected.mainCount===originalPreview[0].cards.length,10000)
