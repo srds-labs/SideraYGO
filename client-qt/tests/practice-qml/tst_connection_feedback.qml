@@ -72,14 +72,18 @@ Item {
             compare(warning.text, "")
             if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory + "/reopen.png")
         }
-        function hoverRoomEdit(list,i) {
-            const row=list.itemAtIndex(i),more=findChild(row,"roomEdit"+i)
-            mouseMove(row,row.width/2,row.height/2)
-            tryCompare(more,"visible",true)
-            mouseMove(more,more.width/2,more.height/2)
-            tryCompare(more,"hovered",true)
-            verify(more.visible)
-            return more
+        function editRoom(dialog,i) {
+            const list=findChild(dialog.contentItem,"roomList")
+            tryVerify(()=>!!list.itemAtIndex(i))
+            const row=list.itemAtIndex(i)
+            mouseClick(row,row.width-14,row.height/2)
+            verify(findChild(row,"roomRow"+i).checked)
+            const bookmark=findChild(dialog.contentItem,"bookmarkRoom")
+            compare(bookmark.symbol,"star-filled")
+            mouseClick(bookmark)
+            const editor=findChild(findChild(dialog.contentItem,"roomDirectory"),"roomBookmarkEditor")
+            tryCompare(editor,"opened",true)
+            compare(findChild(editor.contentItem,"roomBookmarkName").text,row.dataRow.name)
         }
         function test_roomRowHover() {
             ui.requestActivate()
@@ -92,25 +96,28 @@ Item {
             const highlight=findChild(row,"roomHighlight1")
             mouseClick(button)
             mouseMove(search,10,10)
-            for(let i=0;i<list.count;++i)
-                tryCompare(findChild(list.itemAtIndex(i),"roomEdit"+i),"visible",false)
             verify(button.checked && highlight.color.a>0)
             compare(highlight.width,row.width)
             compare(highlight.height,row.height)
-            const width=button.width,selected=highlight.color
-            const more=hoverRoomEdit(list,1)
-            compare(button.width,width)
-            compare(highlight.color,selected)
-            const other=hoverRoomEdit(list,2)
-            verify(!more.visible)
-            const hover=findChild(list.itemAtIndex(2),"roomHighlight2")
-            verify(hover.color.a>0 && hover.color!==selected)
-            compare(hover.width,other.x+other.width)
-            mouseClick(other)
+            const selected=highlight.color.toString()
+            mouseMove(row,row.width-14,row.height/2)
+            tryCompare(button,"hovered",true)
+            compare(highlight.color.toString(),selected)
+            const other=list.itemAtIndex(2),hover=findChild(other,"roomHighlight2")
+            mouseMove(other,other.width-14,other.height/2)
+            tryCompare(findChild(other,"roomRow2"),"hovered",true)
+            verify(hover.color.a>0 && hover.color.toString()!==selected)
+            compare(hover.width,other.width)
+            compare(field("roomParameter").text,"M,NC")
             const editor=findChild(field("roomDirectory"),"roomBookmarkEditor")
+            mouseClick(other,other.width-14,other.height/2)
+            verify(!editor.visible && !client.session.active)
+            compare(field("roomParameter").text,"AI")
+            compare(hover.color.toString(),selected)
+            compare(highlight.color.a,0)
+            mouseClick(field("bookmarkRoom"))
             tryCompare(editor,"opened",true)
             compare(findChild(editor.contentItem,"roomBookmarkName").text,"AI对局")
-            compare(field("roomParameter").text,"M,NC")
             editor.close();tryCompare(editor,"visible",false)
         }
         function test_defaultRoomShortcuts() {
@@ -140,7 +147,7 @@ Item {
                 verify(button.checked)
                 verify(!client.session.active && dialog.opened)
                 compare(field("bookmarkRoom").symbol,"star-filled")
-                hoverRoomEdit(list,i)
+                compare(button.width,list.itemAtIndex(i).width)
                 verify(field("bookmarkRoom").enabled)
             }
             field("roomSearch").text="M,NC"
@@ -166,11 +173,7 @@ Item {
             const custom={host:"mygo.superpre.pro",port:888,name:"个人练习",parameter:"T#本机"}
             const open=()=>{dialog.open();tryCompare(dialog,"opened",true)}
             const reopen=()=>{dialog.close();tryCompare(dialog,"visible",false);open()}
-            const edit=i=>{
-                tryVerify(()=>!!list.itemAtIndex(i))
-                mouseClick(hoverRoomEdit(list,i))
-                tryCompare(editor,"opened",true)
-            }
+            const edit=i=>editRoom(dialog,i)
             const remove=()=>{
                 mouseClick(input("removeRoomBookmark"))
                 tryCompare(editor,"visible",false)
@@ -273,7 +276,7 @@ Item {
                 compare(field("bookmarkRoom").symbol,"star")
                 mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
                 tryCompare(param,"activeFocus",true);compare(param.text,"");verify(!client.session.active)
-                mouseClick(hoverRoomEdit(list,4));tryCompare(editor,"opened",true)
+                editRoom(dialog,4)
                 input("savedRoomParameter").clear()
                 mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
                 verify(!client.roomBookmarks().rooms[0].parameter)
@@ -290,7 +293,7 @@ Item {
                 field("roomSearch").text="找不到"
                 tryCompare(list,"count",0)
                 field("roomSearch").clear();tryCompare(list,"count",7)
-                mouseClick(hoverRoomEdit(list,4));tryCompare(editor,"opened",true)
+                editRoom(dialog,4)
                 mouseClick(input("removeRoomBookmark"));tryCompare(editor,"visible",false)
                 compare(client.roomBookmarks().rooms.length,0)
             } finally {

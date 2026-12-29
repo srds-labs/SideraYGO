@@ -196,23 +196,16 @@ Rectangle {
             readonly property bool server:dataRow.server
             readonly property bool current:root.matchingRow ? dataRow.index===root.savedIndex && root.matches(dataRow)
                 : server && root.host.trim()===dataRow.host && Number(root.port)===dataRow.port
-            readonly property bool wrap:!!param.text && nameText.implicitWidth+param.implicitWidth+50>area.width
+            readonly property bool wrap:!!param.text && nameText.x+nameText.implicitWidth+8+param.implicitWidth+11>area.width
             width:list.width-10
             height:server?Math.max(root.compact?75:59,wrap?53+param.implicitHeight:0):wrap?32+param.implicitHeight:40
             Rectangle {
                 width:parent.width;height:1;visible:row.server && row.index>0 && !row.current;color:Theme.borderSoft
             }
-            HoverHandler { id:rowHover }
-            Rectangle {
-                objectName:"roomHighlight"+row.index
-                anchors.fill:parent
-                radius:7;color:row.current?"#a826587b":rowHover.hovered?"#254ea4db":"transparent"
-                Rectangle {visible:row.current;width:3;radius:2;height:parent.height-4;y:2;color:Theme.own}
-            }
             AbstractButton {
                 id:area
                 objectName:"roomRow"+row.index
-                width:parent.width-more.width;height:parent.height;hoverEnabled:true
+                anchors.fill:parent;hoverEnabled:true
                 Accessible.name:row.dataRow.name||row.dataRow.address
                 ToolTip.visible:hovered && (nameText.truncated || hostText.truncated)
                 ToolTip.text:(row.dataRow.name+" "+row.dataRow.address).trim()
@@ -221,12 +214,16 @@ Rectangle {
                     root.pickedIndex=row.dataRow.index
                     root.picked(row.dataRow.host,String(row.dataRow.port),row.dataRow.parameter||"")
                 }
-                background:null
+                background:Rectangle {
+                    objectName:"roomHighlight"+row.index
+                    radius:7;color:row.current?"#a826587b":area.hovered?"#254ea4db":"transparent"
+                    Rectangle {visible:row.current;width:3;radius:2;height:parent.height-4;y:2;color:Theme.own}
+                }
                 Text {x:11;anchors.verticalCenter:parent.verticalCenter;text:row.server?"✦":"└";color:row.server?Theme.own:Theme.muted;font.pixelSize:row.server?19:13}
                 Text {
                     id:nameText;x:row.server?37:31
                     y:row.wrap?4:row.server?(parent.height-height-hostText.height-2)/2:(parent.height-height)/2
-                    width:Math.max(0,parent.width-x-8-(row.wrap?0:param.width+6))
+                    width:Math.max(0,parent.width-x-11-(row.wrap || !param.text?0:param.width+8))
                     text:row.dataRow.name||row.dataRow.address;textFormat:Text.PlainText;elide:Text.ElideRight
                     font.pixelSize:row.server?18:16;font.bold:row.server;color:row.current?Theme.own:Theme.text
                 }
@@ -240,17 +237,10 @@ Rectangle {
                     id:param
                     text:row.dataRow.parameter?(root.concealed?"••••••":row.dataRow.parameter):""
                     textFormat:Text.PlainText;font.pixelSize:16;color:"#ffdc96";wrapMode:Text.WrapAnywhere
-                    width:Math.min(implicitWidth,area.width-nameText.x-8);x:row.wrap?nameText.x:area.width-width-6
+                    width:Math.min(implicitWidth,area.width-nameText.x-11);x:row.wrap?nameText.x:area.width-width-11
                     y:row.wrap?(row.server?hostText.y+hostText.height:nameText.y+nameText.height)+2
                         :row.server?nameText.y+(nameText.height-height)/2:(parent.height-height)/2
                 }
-            }
-            AbstractButton {
-                id:more;enabled:root.readable;objectName:"roomEdit"+row.index
-                visible:rowHover.hovered;background:null
-                width:32;height:parent.height;anchors.right:parent.right;hoverEnabled:true
-                Accessible.name:"编辑常用房间";onClicked:root.edit(row.dataRow.index)
-                contentItem:Text {text:"···";font.bold:true;color:more.hovered?"white":Theme.secondary;font.pixelSize:19;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
             }
         }
         Label {visible:list.count===0;anchors.centerIn:parent;text:root.rows.length?"没有匹配的房间":"暂无常用房间";color:Theme.muted}
