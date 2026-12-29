@@ -370,6 +370,7 @@ ApplicationWindow {
     readonly property bool homeReady: !intro.active && client.homeMode && !session.active && !homeTransition.moving
         && !client.engine.busy && !client.engine.hosting && !client.mycard.busy && !client.mycard.matching
         && !deckEditorDialog.visible && !practiceDeckPicker.visible && !observatory.selecting && !practiceOpening.visible
+        && !homeImport.checked && !deckEditorDialog.importPending
         && !replayLibrary.deckDocument && !replayDialog.visible && !connectionDialog.visible
         && !homeCardSearch.visible && !seriesDialog.visible && !cardReference.visible && !folderDialog.visible
         && !homeLadder.rankingVisible && !watchList.visible && !exitDialog.visible && !mycardDialog.visible && !legacyDialog.visible
@@ -878,9 +879,22 @@ ApplicationWindow {
                         }
                         enabled:window.deckAvailable && !deckEditorDialog.visible && !loading
                             && (!practiceDeckPicker.visible || practiceDeckPicker.opened)
-                        onImportRequested:{
-                            practiceDeckPicker.close()
-                            legacyDialog.showManual()
+                        emptyActions: DeckTransferMenu {
+                            id: homeImport
+                            objectName: "emptyDeckImport"
+                            editor: client.deckEditor
+                            allowImport: true; importOnly: true; hasCards: false
+                            onLegacyImportRequested: {
+                                practiceDeckPicker.close()
+                                legacyDialog.showManual()
+                            }
+                            onImportFileRequested: {
+                                practiceDeckPicker.close()
+                                deckEditorDialog.importDeckFile()
+                            }
+                            onImportLinkRequested: link => deckEditorDialog.withSavedDraft(() => {
+                                if (homeImport.importLink(link)) practiceDeckPicker.close()
+                            })
                         }
                         onEditRequested:{
                             const file=practiceDeckPicker.opened?practiceDeckPicker.loadedPreviewFile:""

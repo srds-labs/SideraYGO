@@ -7,20 +7,21 @@ IconAction {
     id: transfer
     objectName: "deckTransferButton"
     required property var editor
-    required property Item dialogParent
     required property bool allowImport
+    property bool importOnly: false
     required property bool hasCards
     signal importFileRequested()
+    signal legacyImportRequested()
     signal exportFileRequested()
     signal importLinkRequested(string link)
 
-    text: allowImport ? "导入导出" : "导出"
-    symbol: allowImport ? "swap" : "export"
+    text: importOnly ? "导入" : allowImport ? "导入导出" : "导出"
+    symbol: importOnly ? "import" : allowImport ? "swap" : "export"
     caption: true
-    checked: menu.visible || links.visible
+    checked: menu.visible
     implicitWidth: heading.implicitWidth + 64
     onClicked: menu.open()
-    onVisibleChanged: if (!visible) { menu.close(); links.close() }
+    onVisibleChanged: if (!visible) menu.close()
     contentItem: Row {
         spacing: 7; leftPadding: 10
         Glyph { kind: transfer.symbol; ink: transfer.ink }
@@ -103,32 +104,7 @@ IconAction {
         }
     }
     TextEdit { id: clipboard; visible: false; readOnly: true; textFormat: TextEdit.PlainText }
-    AnimatedDialog {
-        id: links
-        objectName: "deckExportLinks"
-        parent: transfer.dialogParent
-        width: Math.min(590, parent.width - 32)
-        modal: true; focus: true; title: "导出为链接"
-        onAboutToShow: {
-            webRow.link = transfer.editor.deckLink()
-            ydkeRow.link = transfer.editor.ydkeLink()
-        }
-        onClosed: feedback.stop()
-        Timer { id: feedback; interval: 1200 }
-        IconAction {
-            parent: links.header
-            anchors.right: parent.right; anchors.rightMargin: 8
-            anchors.verticalCenter: parent.verticalCenter
-            symbol: "close"; text: "关闭"; idleInk: Theme.secondary
-            onClicked: links.close()
-        }
-        ColumnLayout {
-            width: parent.width; spacing: 14
-            LinkRow { id: webRow; format: "OURYGO"; Layout.fillWidth: true }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
-            LinkRow { id: ydkeRow; format: "YDKe"; Layout.fillWidth: true }
-        }
-    }
+    Timer { id: feedback; interval: 1200 }
 
     // 放弃修改的确认框盖在输入框上，取消确认后仍可继续修改链接。
     function importLink(link) {
@@ -142,16 +118,19 @@ IconAction {
     Popup {
         id: menu
         closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
-        objectName: "deckTransferMenu"
-        property bool entering: false
+        objectName: transfer.importOnly ? "homeImportMenu" : "deckTransferMenu"
+        property string page: "menu"
+        readonly property bool entering: page === "import"
         property string problem: ""
         x: (transfer.width - width) / 2; y: transfer.height + 5
-        width: entering ? 334 : 183
-        height: entering ? form.implicitHeight + 16 : entries.implicitHeight + 12
+        leftMargin: 8; rightMargin: 8
+        width: page === "export" ? 384 : entering ? 334 : 183
+        height: page === "menu" ? entries.implicitHeight + 12 : form.implicitHeight + 16
         modal: true; dim: false; focus: true; padding: 0
         function back() {
-            if (!entering) { close(); return }
-            entering = false
+            if (page === "menu") { close(); return }
+            page = "menu"
+            feedback.stop()
             problem = ""
             contentItem.forceActiveFocus()
         }
@@ -166,7 +145,8 @@ IconAction {
             transfer.importLinkRequested(link)
         }
         onClosed: {
-            entering = false
+            page = "menu"
+            feedback.stop()
             problem = ""
             field.clear()
         }
@@ -179,7 +159,7 @@ IconAction {
             Keys.onEscapePressed: menu.back()
             Column {
                 id: entries
-                visible: !menu.entering
+                visible: menu.page === "menu"
                 x: 7; y: 6; width: parent.width - 14
                 Entry {
                     objectName: "importDeckFile"
@@ -192,7 +172,7 @@ IconAction {
                     visible: transfer.allowImport
                     symbol: "link"; text: "从链接导入"
                     onClicked: {
-                        menu.entering = true
+                        menu.page = "import"
                         field.forceActiveFocus()
                     }
                 }
@@ -205,28 +185,50 @@ IconAction {
                     }
                 }
                 Entry {
+                    objectName: "importLegacyLibrary"
+                    visible: transfer.importOnly
+                    symbol: "folder"; text: "从 YGOPro 导入"
+                    onClicked: { menu.close(); transfer.legacyImportRequested() }
+                }
+                Entry {
                     objectName: "exportDeckFile"
+                    visible: !transfer.importOnly
                     symbol: "export"; text: "导出为文件"
                     onClicked: { menu.close(); transfer.exportFileRequested() }
                 }
                 Entry {
                     objectName: "copyDeckLink"
+                    visible: !transfer.importOnly
                     enabled: transfer.hasCards
                     symbol: "link"; text: "导出为链接"
-                    onClicked: { menu.close(); links.open() }
+                    onClicked: {
+                        webRow.link = transfer.editor.deckLink()
+                        ydkeRow.link = transfer.editor.ydkeLink()
+                        menu.page = "export"
+                        menu.contentItem.forceActiveFocus()
+                    }
                 }
             }
             ColumnLayout {
                 id: form
-                visible: menu.entering
+                visible: menu.page !== "menu"
                 x: 17; y: 4; width: parent.width - 34; spacing: 7
                 RowLayout {
                     spacing: 4; Layout.leftMargin: -11
-                    IconAction { symbol: "back"; text: "返回"; onClicked: menu.back() }
-                    Label { text: "从链接导入"; color: Theme.text; font.pixelSize: 16; font.bold: true }
+                    IconAction { objectName: "deckTransferBack"; symbol: "back"; text: "返回"; onClicked: menu.back() }
+                    Label { text: menu.entering ? "从链接导入" : "导出为链接"; color: Theme.text; font.pixelSize: 16; font.bold: true }
+                }
+                ColumnLayout {
+                    objectName: "deckExportLinks"
+                    visible: menu.page === "export"
+                    Layout.fillWidth: true; spacing: 10
+                    LinkRow { id: webRow; format: "OURYGO"; Layout.fillWidth: true }
+                    Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+                    LinkRow { id: ydkeRow; format: "YDKe"; Layout.fillWidth: true }
                 }
                 TextField {
                     id: field
+                    visible: menu.entering
                     objectName: "deckLinkInput"
                     Layout.fillWidth: true; Layout.preferredHeight: 36
                     leftPadding: 4; rightPadding: 4
@@ -237,10 +239,11 @@ IconAction {
                     onAccepted: menu.submit()
                 }
                 Label {
-                    visible: !!text; text: menu.problem
+                    visible: menu.entering && !!text; text: menu.problem
                     Layout.fillWidth: true; wrapMode: Text.Wrap; color: Theme.error
                 }
                 RowLayout {
+                    visible: menu.entering
                     Layout.topMargin: 4; spacing: 5
                     Item { Layout.fillWidth: true }
                     UiButton { text: "取消"; Layout.preferredWidth: 70; font.pixelSize: 14; onClicked: menu.close() }

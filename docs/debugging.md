@@ -225,7 +225,9 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 组卡工具栏的 `DeckTransferMenu` 统一提供文件与链接导入导出。录像牌表只可导出。「从链接导入」在本机识别 OURYGO v1、v0 和 [YDKe](https://github.com/ProjectIgnis/ydke.js)，不访问链接。导入前先校验，再确认是否放弃当前修改，写入库内新文件成功后才切换牌表。重名附加序号，无有效名称时使用「导入的卡组」。OURYGO 按卡号合并重复卡，保留各区首次出现顺序和张数。YDKe 不带名称，和 YDK 文件一样保留逐张顺序。
 
-「导出为链接」打开时读取当前编辑稿，分别显示 OURYGO 和 YDKe，点每行右侧的「复制」才将对应完整链接写入剪贴板。用 `shareEditedDeck`、`importDeckLinkFormats`、`ydkeDeckLinks`、`invalidDeckLinkPreservesDraft` 和 `DeckEditing` 的链接、菜单用例覆盖编解码、本地保存、撤销保护和离屏剪贴板。`ReplayDeck::test_openBothPlayersAndReturn` 检查从录像导出的是所选一方的牌表。
+「导出为链接」和「从链接导入」共用菜单与返回键。点击左上角返回或按 Esc 回到菜单，左键点击外部收起。导出时原地展开并读取当前编辑稿，分别显示 OURYGO 和 YDKe，点每行右侧的「复制」才将对应完整链接写入剪贴板。用 `shareEditedDeck`、`importDeckLinkFormats`、`ydkeDeckLinks`、`invalidDeckLinkPreservesDraft` 和 `DeckEditing` 的链接、菜单用例覆盖编解码、本地保存、撤销保护和离屏剪贴板。
+
+首页空投影共用导入菜单，保留「从 YGOPro 导入」迁移入口。`LegacyImport::test_emptyHomeImport` 核对文件选择、链接导入、返回编辑和投影刷新。`ReplayDeck::test_openBothPlayersAndReturn` 和 `PracticeHome::test_rankDeckCopyAndWatchList` 分别检查录像双方和天梯副本的链接，防止误用首页牌表。
 
 组卡器的「另存为」把当前草稿按原顺序写入新卡组，沿用库内原文件夹。写入完成后切到副本并清空撤销记录，重名时保留原稿。「导出」只写所选 YDK，不切换当前卡组。删除前核对库内路径和上次保存的牌表，确认后移到系统回收站，失败时保留原稿。用 `saveDeckCopyAndRecycle` 和 `test_saveAsAndDeleteDeck` 检查重名、草稿、副本独立性和删除后的选中项。测试在临时目录模拟回收，截图为 `deck-save-as.png` 和 `deck-delete.png`。
 

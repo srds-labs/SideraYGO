@@ -97,7 +97,7 @@ Item {
     property real sourceX:width/2
     property var beamOccluder:null
     function refreshBeam(){beam.requestPaint()}
-    signal importRequested()
+    property alias emptyActions: actions.data
     signal editRequested()
     readonly property bool inspecting:pointer.containsMouse
     property real hoverLift:projection.inspecting?3:0
@@ -152,9 +152,9 @@ Item {
         }
     }
     Row {
+        id: actions
         anchors.centerIn:parent; visible:projection.sectionCount===0
         IconAction { objectName:"emptyDeckNew";symbol:"new";text:"新建卡组";caption:true;onClicked:projection.editRequested() }
-        IconAction { objectName:"emptyDeckImport";symbol:"import";text:"导入";caption:true;onClicked:projection.importRequested() }
     }
     Repeater {
         id:buffers;model:2
