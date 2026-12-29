@@ -99,7 +99,8 @@ Item {
                 verify(button.checked)
                 verify(!client.session.active && dialog.opened)
                 compare(field("bookmarkRoom").symbol,"star-filled")
-                verify(!findChild(list.itemAtIndex(i),"roomEdit"+i).visible)
+                verify(findChild(list.itemAtIndex(i),"roomEdit"+i).visible)
+                verify(field("bookmarkRoom").enabled)
             }
             field("roomSearch").text="M,NC"
             tryCompare(list,"count",2)
@@ -113,6 +114,78 @@ Item {
             compare(field("bookmarkRoom").symbol,"star")
             verify(field("bookmarkRoom").enabled)
             compare(client.roomBookmarks().rooms.length,0)
+        }
+        function test_manageDefaultRooms() {
+            ui.requestActivate()
+            const dialog=findChild(ui,"connectionDialog")
+            const field=name=>findChild(dialog.contentItem,name)
+            const directory=field("roomDirectory"),list=field("roomList")
+            const editor=findChild(directory,"roomBookmarkEditor")
+            const input=name=>findChild(editor.contentItem,name)
+            const custom={host:"mygo.superpre.pro",port:888,name:"个人练习",parameter:"T#本机"}
+            const open=()=>{dialog.open();tryCompare(dialog,"opened",true)}
+            const reopen=()=>{dialog.close();tryCompare(dialog,"visible",false);open()}
+            const edit=i=>{
+                tryVerify(()=>!!list.itemAtIndex(i))
+                mouseClick(findChild(list.itemAtIndex(i),"roomEdit"+i))
+                tryCompare(editor,"opened",true)
+            }
+            const remove=()=>{
+                mouseClick(input("removeRoomBookmark"))
+                tryCompare(editor,"visible",false)
+            }
+            try {
+                verify(client.saveRoomBookmarks([custom]))
+                open()
+                tryCompare(list,"count",7)
+                mouseClick(findChild(list.itemAtIndex(3),"roomRow3"))
+                mouseClick(field("bookmarkRoom"))
+                tryCompare(editor,"opened",true)
+                compare(input("roomBookmarkName").text,"双打")
+                remove()
+                compare(field("roomParameter").text,"")
+                reopen()
+                tryCompare(list,"count",6)
+                verify(!list.model.some(r=>r.parameter==="T"))
+                verify(list.model.some(r=>r.parameter==="AI"))
+                edit(2)
+                input("roomBookmarkName").text="练习 AI"
+                mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
+                edit(0)
+                compare(editor.linked.length,1)
+                verify(input("linkedRoomNotice").visible)
+                verify(input("linkedRoomNotice").text.includes("不检查卡组"))
+                remove()
+                reopen()
+                tryCompare(list,"count",4)
+                verify(!list.model.some(r=>r.name==="萌卡超先行服" || r.parameter==="M,NC"))
+                verify(list.model.some(r=>r.name==="练习 AI"))
+                verify(list.model.some(r=>r.parameter===custom.parameter))
+                compare(client.roomBookmarks().rooms.length,1)
+                mouseClick(field("restoreDefaultRooms"))
+                tryCompare(list,"count",7)
+                verify(!field("restoreDefaultRooms").visible)
+                verify(list.model.some(r=>r.name==="练习 AI"))
+                compare(client.roomBookmarks().rooms[0].parameter,custom.parameter)
+                verify(!client.session.active)
+                verify(client.saveRoomBookmarks([]))
+                verify(client.saveRoomPresets([directory.defaults[5]]))
+                reopen()
+                tryCompare(list,"count",1)
+                mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
+                edit(0);remove();reopen()
+                tryCompare(list,"count",0)
+                compare(field("serverAddress").text,"")
+                compare(field("roomPort").text,"")
+                mouseClick(field("restoreDefaultRooms"))
+                tryCompare(list,"count",6)
+                compare(field("serverAddress").text,"mygo.superpre.pro")
+                compare(field("roomPort").text,"888")
+            } finally {
+                editor.close()
+                client.saveRoomPresets(directory.defaults)
+                client.saveRoomBookmarks([])
+            }
         }
         function test_savedRoomParameters() {
             ui.requestActivate()

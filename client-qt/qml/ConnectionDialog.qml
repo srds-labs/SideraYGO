@@ -188,14 +188,14 @@ AnimatedDialog {
             columns:dialog.joining?2:4;rowSpacing:dialog.joining?15:8;columnSpacing:dialog.joining?17:12
             Field {
                 id: address; objectName: "serverAddress"; visible: !dialog.creating
-                text: directory.presets[0].host;caption:"服务器";maximumLength:255;Layout.preferredWidth:dialog.joining?272:180
+                text: directory.rows[0]?.host || "";caption:"服务器";maximumLength:255;Layout.preferredWidth:dialog.joining?272:180
                 onTextEdited:{dialog.resetFeedback();if(dialog.joining)password.clear()}
             }
             FieldLabel { visible:dialog.creating;text: "端口" }
             Field {
                 id: port; objectName: "roomPort"
                 Layout.preferredWidth: dialog.joining?128:180; Layout.columnSpan: dialog.creating ? 3 : 1
-                text:String(directory.presets[0].port);caption:"端口"
+                text:directory.rows.length?String(directory.rows[0].port):"";caption:"端口"
                 onTextEdited:{dialog.resetFeedback();if(dialog.joining)password.clear()}
                 validator: RegularExpressionValidator { regularExpression: /[0-9]{1,5}/ }
                 property string otherPort: "7911"
@@ -291,7 +291,7 @@ AnimatedDialog {
                 if (localAttempt && client.engine.error) return client.engine.error
                 return dialog.session.error
             }
-            text: dialog.validationError || failure || (dialog.joining && !directory.readable?"无法读取常用房间":"") || (startingHost || client.engine.hosting ? client.engine.status : "")
+            text: dialog.validationError || failure || (dialog.joining?(directory.readable?directory.saveError:"无法读取常用房间"):"") || (startingHost || client.engine.hosting ? client.engine.status : "")
             color: dialog.validationError || failure ? Theme.error : Theme.accent(dialog.Window.window)
             textFormat: Text.PlainText
             wrapMode: dialog.playing ? Text.NoWrap : Text.Wrap
@@ -304,13 +304,12 @@ AnimatedDialog {
         RowLayout {
             Layout.fillWidth:true
             IconAction {
-                visible:dialog.joining && !dialog.session.active;enabled:directory.readable && !builtIn
+                visible:dialog.joining && !dialog.session.active;enabled:directory.readable
                 id:bookmark
                 objectName:"bookmarkRoom";caption:true;font.pixelSize:16
                 readonly property bool saved:!!directory.matchingRow
-                readonly property bool builtIn:saved && directory.savedIndex<0
                 text:saved?"已存为常用":"存为常用"
-                hint:builtIn?"常用服务器":saved?"编辑常用房间":text
+                hint:saved?"编辑常用房间":text
                 symbol:saved?"star-filled":"star"
                 iconSize:22
                 graphic:ControlIcon {
