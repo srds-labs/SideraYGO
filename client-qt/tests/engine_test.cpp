@@ -26,7 +26,7 @@ private slots:
                 QByteArray result=delta?"YQPD1\n":"YQPR1\n";
                 for(const auto& frame:frames){wire::u32(result,frame.size());result+=frame;}return result;
             };
-            const QVariantMap takeover{{"perspective",perspective},{"first","first"},{"second","second"}};
+            const QVariantMap takeover{{"perspective",perspective},{"players",QJsonArray{"first","second"}}};
             QVERIFY(session.loadPractice(cache({QByteArray::fromHex("040005401f0000401f00002800000028000000")},false),true,false,{}, {},takeover));
             QByteArray chain;wire::u8(chain,16);wire::u8(chain,player);wire::u8(chain,1);wire::u8(chain,0);
             chain.append(8,'\0');wire::u8(chain,0);wire::u8(chain,0);wire::u32(chain,55144522);
@@ -63,7 +63,7 @@ private slots:
             wire::u8(move,0);wire::u8(move,4);wire::u8(move,slot);wire::u8(move,1);wire::u32(move,0);frames.append(move);
         }
         frames.append(QByteArray::fromHex("0b0000016400000000400000000000000000"));
-        const QVariantMap takeover{{"perspective",0},{"first","first"},{"second","second"}};
+        const QVariantMap takeover{{"perspective",0},{"players",QJsonArray{"first","second"}}};
         QVERIFY(session.loadPractice(cache(frames,false),true,false,{}, {},takeover));
         QVERIFY(session.answer(session.request()["serial"].toInt(),{0}));
         const auto hint=QByteArray::fromHex("02030000020000");
@@ -1263,7 +1263,13 @@ end
         QVERIFY(session.request().isEmpty());session.leave();QVERIFY(!session.active());QVERIFY(!session.replayMode());
         QVERIFY(!session.loadReplay(cache.chopped(1)));QVERIFY(!session.active());
     }
+    void localTagRoom_data() {
+        QTest::addColumn<int>("order");
+        QTest::newRow("first")<<0;
+        QTest::newRow("second")<<1;
+    }
     void localTagRoom() {
+        QFETCH(int,order);
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");
         if(root.isEmpty())QSKIP("需要本地卡库");
         QTcpServer portSource;
@@ -1273,6 +1279,9 @@ end
         QVERIFY(controller.loadData(QUrl::fromLocalFile(root)));
         auto* service=qobject_cast<EngineService*>(controller.engine());
         auto& host=controller.duelSession();
+        QTemporaryDir autoLibrary;QVERIFY(autoLibrary.isValid());
+        controller.setManagedUserRoot(autoLibrary.path());
+        controller.setAutoSaveReplays(true);
         DuelSession mate,guest,partner,watch;
         DuelSession* seats[]={&host,&mate,&guest,&partner,&watch};
         QVERIFY(service->hostRoom(port,"p0","tag","",{{"mode",2},{"noShuffle",true},{"noCheck",true},{"time",180}}));
@@ -1290,11 +1299,12 @@ end
             QTRY_COMPARE(seats[i]->observer(),i==4);
         }
         QTRY_COMPARE(host.info()["watchers"].toInt(),1);
+        const quint32 cards[]={89631139,53129443,46986414,14558127};
         for(int i=0;i<4;++i) {
             QCOMPARE(seats[i]->players().size(),4);
             QVERIFY(seats[i]->players()[i].toMap()["self"].toBool());
             DeckList deck;
-            for(int j=0;j<40+i;++j)deck.zones[0].append(89631139);
+            for(int j=0;j<40+i;++j)deck.zones[0].append(cards[i]);
             QVERIFY(seats[i]->submitDeckData(deck.data()));
             seats[i]->setReady(true);
             QTRY_VERIFY(seats[i]->ready());
@@ -1314,7 +1324,7 @@ end
                 const auto options=req["options"].toList();
                 int choice=0;
                 if(mode=="rps")choice=i==0?1:0;
-                else if(mode=="turnOrder")choice=1;
+                else if(mode=="turnOrder")choice=order;
                 else {
                     for(int k=0;k<options.size();++k) {
                         const auto text=options[k].toMap()["label"].toString();
@@ -1346,6 +1356,114 @@ end
         QTRY_VERIFY(!mate.chatNotice().isEmpty());
         QVERIFY(mate.surrender());
         for(auto* s:seats)QTRY_VERIFY(s->state().winner>=0);
+        QTemporaryDir temp;QVERIFY(temp.isValid());
+        const auto file=QUrl::fromLocalFile(temp.filePath("tag.yrp"));
+        QTRY_COMPARE(host.replays().size(),1);
+        QTRY_COMPARE(watch.replays().size(),1);
+        // 手动另存也会在托管录像库留一份副本，先单独核对自动保存。
+        const auto automatic=QDir(autoLibrary.filePath("replay")).entryInfoList({"*.yrp"},QDir::Files);
+        QCOMPARE(automatic.size(),1);
+        const auto autoSetup=readReplaySetup(automatic.first().absoluteFilePath());
+        QVERIFY(host.saveReplay(0,file));
+        const auto spectator=QUrl::fromLocalFile(temp.filePath("watch.yrp"));
+        QVERIFY(watch.saveReplay(0,spectator));
+        for(auto* s:seats)s->leave();
+        QTRY_VERIFY(!service->hosting());
+        const auto setup=readReplaySetup(file.toLocalFile());
+        QVERIFY(setup.tag);
+        QCOMPARE(autoSetup.players(),setup.players());
+        QCOMPARE(autoSetup.recordedWinner(),setup.recordedWinner());
+        ygo::Replay legacy;QVERIFY(legacy.OpenReplay(file.toLocalFile().toStdWString().c_str()));
+        QCOMPARE(legacy.decks.size(),size_t(4));
+        legacy.SkipInfo();
+        QByteArray decoded(setup.actions.size(),0);
+        QVERIFY(legacy.ReadData(decoded.data(),decoded.size()));
+        QCOMPARE(decoded,setup.actions);
+        const int offset=setup.first=="p0"?0:2;
+        QCOMPARE(offset,order*2);
+        const int winner=offset?0:1;
+        QCOMPARE(setup.recordedWinner(),winner);
+        QCOMPARE(setup.room["mode"].toInt(),2);
+        QCOMPARE(setup.chat.size(),1);
+        QCOMPARE(setup.chat[0].toArray()[4].toInt(),3^offset);
+        const auto observed=readReplaySetup(spectator.toLocalFile());
+        QVERIFY(observed.room["spectator"].toBool());
+        QCOMPARE(observed.players(),setup.players());
+        QCOMPARE(observed.recordedWinner(),winner);
+        QCOMPARE(observed.chat[0].toArray()[4].toInt(),3^offset);
+        const auto fallback=replayEventCache(spectator.toLocalFile());
+        QVERIFY(!fallback.isEmpty());
+        QVERIFY(watch.loadReplay(fallback));
+        watch.seekReplay(watch.replayLength());
+        QCOMPARE(watch.state().winner,winner);
+        QCOMPARE(watch.info()["ownName"].toString(),QString("p%1").arg(1^offset));
+        watch.leave();
+        ReplayIndex index(nullptr);CardCatalog catalog;
+        index.scan(temp.path(),catalog);
+        QTRY_VERIFY(!index.busy());
+        index.filter("双打 p0 p1 p2 p3");
+        QCOMPARE(index.rowCount(),2);
+        const auto row=index.get(0);
+        QCOMPARE(row["winner"].toInt(),winner);
+        const QStringList keys={"first","second","firstPartner","secondPartner"};
+        const int seatsByDeck[]={0,3,1,2};
+        for(int i=0;i<4;++i) {
+            const int seat=seatsByDeck[i]^offset;
+            QCOMPARE(row[keys[i]].toMap()["name"].toString(),QString("p%1").arg(seat));
+            QCOMPARE(index.deck(0,i).zones[0].size(),40+seat);
+        }
+        QVERIFY(service->openReplay(file));
+        QTRY_VERIFY_WITH_TIMEOUT(!service->busy(),15000);
+        QVERIFY2(host.replayMode(),qPrintable(service->error()+host.error()));
+        host.playReplay(false);
+        QCOMPARE(host.replayTurnCount(),4);
+        for(int turn:{1,2,3,4,2,4}) {
+            host.seekReplayTurn(turn);
+            for(int team:{0,1}) {
+                const int seat=(team?(turn==2 || turn==3?2:3):(turn>=3?1:0))^offset;
+                QCOMPARE(host.info()["ownName"].toString(),QString("p%1").arg(seat));
+                QCOMPARE(host.info()["ownPartner"].toString(),QString("p%1").arg(seat^1));
+                QCOMPARE(host.state().ownDeckSize()+host.state().handSize(team),40+seat);
+                const auto hand=host.state().scene()["ownHand"].toList();
+                QVERIFY(!hand.isEmpty());
+                QCOMPARE(hand.first().toMap()["code"].toUInt(),cards[seat]);
+                host.swapReplayView();
+            }
+        }
+        host.seekReplay(host.replayLength()-1);
+        QSignalSpy animations(&host,&DuelSession::animationRequested);
+        host.stepReplay();
+        QCOMPARE(host.state().winner,winner);
+        QVERIFY(!animations.isEmpty());
+        QCOMPARE(animations.last()[0].toMap()["winnerName"].toString(),winner?QStringLiteral("后攻队"):QStringLiteral("先攻队"));
+        QCOMPARE(host.chatEntries().last().toMap()["author"].toString(),QString("p3"));
+        QCOMPARE(host.chatEntries().last().toMap()["self"].toBool(),winner==0);
+        host.swapReplayView();
+        QCOMPARE(host.chatEntries().last().toMap()["self"].toBool(),winner==1);
+        host.seekReplayTurn(3);
+        QVERIFY(service->takeOverReplay());
+        QTRY_VERIFY_WITH_TIMEOUT(!service->busy(),15000);
+        QVERIFY2(host.takeoverMode(),qPrintable(service->error()));
+        QCOMPARE(host.info()["ownName"].toString(),QString("p%1").arg(2^offset));
+        QVERIFY(service->swapTakeoverView());
+        QCOMPARE(host.info()["ownName"].toString(),QString("p%1").arg(1^offset));
+        const auto branch=QUrl::fromLocalFile(temp.filePath("branch.yrp"));
+        QVERIFY(service->savePracticeReplay(branch));
+        const auto saved=readReplaySetup(branch.toLocalFile());
+        QCOMPARE(saved.players(),setup.players());
+        for(int i=0;i<4;++i)for(int z:{0,1})QCOMPARE(saved.decks[i][z],setup.decks[i][z]);
+        QCOMPARE(saved.recordedWinner(),-1);
+        QVERIFY(service->returnToReplay());
+        QCOMPARE(host.state().turn,3);
+        QCOMPARE(host.replayPerspective(),1);
+        host.leave();
+        QVERIFY(service->openReplay(branch));
+        QTRY_VERIFY_WITH_TIMEOUT(!service->busy(),15000);
+        QVERIFY2(host.replayMode(),qPrintable(service->error()+host.error()));
+        host.seekReplay(host.replayLength());
+        QCOMPARE(host.state().turn,3);
+        QCOMPARE(host.state().winner,-1);
+        QCOMPARE(host.info()["ownName"].toString(),QString("p%1").arg(1^offset));
     }
     void localMatchAndRecordedReplay() {
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("显式指定本地卡库后运行真实引擎联机测试");

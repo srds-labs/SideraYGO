@@ -153,8 +153,8 @@ ReplaySetup parseReplaySetup(const QByteArray& bytes) {
     setup.startTime=header.u32();
     const auto props=header.take(8);
     if((setup.magic!=0x31707279 && setup.magic!=0x32707279) || version<0x12d0
-        || (version>=0x1353 && !(flags&16)) || (flags&~17u))
-        throw wire::Error("不支持此录像格式，目前支持单人对战 YRP1 / YRP2");
+        || (version>=0x1353 && !(flags&16)) || (flags&~19u))
+        throw wire::Error("不支持此录像格式，目前支持单打和双打 YRP1 / YRP2");
     if(setup.practice && (setup.magic!=0x31707279 || flags!=16))throw wire::Error("练习录像格式无效");
     if(setup.magic==0x32707279) {
         for(auto& value:setup.seeds)value=header.u32();
@@ -208,17 +208,22 @@ ReplaySetup parseReplaySetup(const QByteArray& bytes) {
     if(body.size()>bodyLimit)throw wire::Error("录像内容过大");
     wire::Reader r(body);
     setup.first=wire::text(r.take(40));
+    setup.tag=bool(flags&2);
+    if(setup.tag) {
+        setup.firstPartner=wire::text(r.take(40));
+        setup.secondPartner=wire::text(r.take(40));
+    }
     setup.second=wire::text(r.take(40));
     setup.lp=r.i32();setup.hand=r.i32();setup.draw=r.i32();setup.options=r.u32();
-    if(setup.lp<=0 || setup.hand<0 || setup.hand>100 || setup.draw<0 || setup.draw>100 || (setup.options&0x20))
+    if(setup.lp<=0 || setup.hand<0 || setup.hand>100 || setup.draw<0 || setup.draw>100 || bool(setup.options&0x20)!=setup.tag)
         throw wire::Error("录像决斗参数不受支持");
-    for(auto& player:setup.decks)for(auto& deck:player) {
+    for(int block=0;block<setup.playerCount();++block)for(auto& deck:setup.decks[setup.deckIndex(block)]) {
         const auto count=r.u32();
         if(count>100)throw wire::Error("录像卡组数量无效");
         for(quint32 i=0;i<count;++i)deck.append(r.u32());
     }
     // 旧版练习没有来源字段，须同时匹配双方固定名称和机器人的整套牌表。
-    if(setup.origin==ReplayOrigin::Unknown && setup.first==QStringLiteral("练习") && setup.second==QStringLiteral("机器人")
+    if(!setup.tag && setup.origin==ReplayOrigin::Unknown && setup.first==QStringLiteral("练习") && setup.second==QStringLiteral("机器人")
        && setup.decks[1][0]==QVector<quint32>(40,89631155) && setup.decks[1][1]==QVector<quint32>(15,23995346))
         setup.origin=ReplayOrigin::Practice;
     setup.actions=r.take(r.left());

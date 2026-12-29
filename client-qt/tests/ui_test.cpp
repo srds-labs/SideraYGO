@@ -296,6 +296,23 @@ public slots:
         }
         controller_.setManagedUserRoot(enabled?root:QString());
     }
+    void useTagReplayLibrary(bool enabled) {
+        using namespace sidera;
+        const auto root=directory_.filePath("tag-library");
+        if(enabled) {
+            QDir().mkpath(root+"/replay");
+            QByteArray replay="yrp1";
+            for(int x:{0x1362,18,1,0,1700000200,0,0})wire::u32(replay,x);
+            for(const auto* name:{"Sirius","Vega","Atlas","Luna"})replay+=wire::utf16(name,20);
+            for(int x:{8000,5,1,0x50020})wire::u32(replay,x);
+            for(int code:{53129443,89631139,23434538,10045474})
+                for(int x:{5,code,code,14558127,code,code,0})wire::u32(replay,x);
+            QFile file(root+"/replay/tag.yrp");
+            if(!file.open(QIODevice::WriteOnly))qFatal("Cannot create tag fixture");
+            file.write(attachReplayChat(replay,{},{},{{"source","ordinary"},{"winner",1},{"winReason",0}}));
+        }
+        controller_.setManagedUserRoot(enabled?root:QString());
+    }
     bool usePlayableReplayLibrary(bool enabled) {
         const auto root=directory_.filePath("playable");
         if(enabled && (!QDir().mkpath(root+"/replay") ||

@@ -180,6 +180,46 @@ Item {
                 testDriver.useMatchReplayLibrary(false)
             }
         }
+        function test_tagReplay() {
+            const library=findChild(ui,"replayLibrary")
+            const list=findChild(library.contentItem,"localReplayList")
+            const editor=findChild(ui,"deckEditorDialog")
+            testDriver.useTagReplayLibrary(true)
+            try {
+                library.open()
+                tryCompare(library,"opened",true)
+                tryCompare(library.catalog,"busy",false)
+                tryCompare(list,"count",1)
+                tryVerify(()=>!!list.itemAtIndex(0))
+                const row=list.itemAtIndex(0)
+                compare(findChild(row,"replayType").text,"双打")
+                const members=[row.record.first,row.record.second,row.record.firstPartner,row.record.secondPartner]
+                const names=["Sirius","Luna","Vega","Atlas"]
+                const codes=[53129443,23434538,89631139,10045474]
+                for(let i=0;i<4;i++){
+                    compare(members[i].name,names[i])
+                    compare(members[i].opening,[codes[i],codes[i],14558127,codes[i],codes[i]])
+                    compare(findChild(row,"replayCrown-"+i).visible,i%2===1)
+                    const button=findChild(row,"replayDeck-"+i)
+                    verify(button.visible && button.enabled)
+                    verify(button.mapToItem(row,0,button.height).y<=row.height)
+                }
+                if(captureDirectory){
+                    wait(200)
+                    grabImage(ui.contentItem).save(captureDirectory+"/tag-library.png")
+                }
+                mouseClick(findChild(row,"replayDeck-3"))
+                tryCompare(editor,"opened",true)
+                verify(editor.title.includes("Atlas"))
+                compare(editor.editor.data.main,[10045474,10045474,10045474,10045474,14558127])
+                mouseClick(findChild(editor,"returnToReplayLibrary"))
+                tryCompare(library,"opened",true)
+            } finally {
+                library.close()
+                tryCompare(library,"visible",false)
+                testDriver.useTagReplayLibrary(false)
+            }
+        }
         function test_openBothPlayersAndReturn() {
             const library=findChild(ui,"replayLibrary")
             const editor=findChild(ui,"deckEditorDialog")

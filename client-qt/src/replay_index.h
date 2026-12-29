@@ -52,9 +52,10 @@ private:
         QString keywords;
         MatchKey match;
         int number=0;
-        DeckList decks[2];
-        QString keys[2];
-        QVector<quint32> mains[2];
+        int playerCount=0;
+        DeckList decks[4];
+        QString keys[4];
+        QVector<quint32> mains[4];
     };
     void requestTitles();
     void applyTitles(const QSet<QString>& keys);

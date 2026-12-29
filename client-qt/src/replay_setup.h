@@ -9,7 +9,7 @@
 #include <QVector>
 
 namespace sidera {
-// 录像库和引擎共用标准单人 YRP 的开局数据。只有播放时才消费后面的响应。
+// 录像库和引擎共用标准 YRP 的开局数据。只有播放时才消费后面的响应。
 using ReplayCardIds=QHash<quint32,quint32>;
 ReplayCardIds loadReplayCardIds(const QString& directory);
 // 联机和录像的私有询问、区域刷新数量不同，只按双方可见的事件定位。
@@ -50,9 +50,17 @@ struct ReplaySetup {
     ReplayGame game;
     quint32 magic, seed, startTime, options;
     quint32 seeds[8]{};
-    QString first, second;
+    // 列表和牌组下标 0、1 是两队首发，2、3 是对应队友。
+    // YRP 昵称按房间座位写入，后攻队由最后一席首发。
+    bool tag=false;
+    QString first,second,firstPartner,secondPartner;
+    int playerCount() const {return tag?4:2;}
+    QJsonArray players() const {
+        return tag?QJsonArray{first,firstPartner,secondPartner,second}:QJsonArray{first,second};
+    }
+    int deckIndex(int block) const {return tag?block/2+2*(block%2):block;}
     int lp, hand, draw;
-    QVector<quint32> decks[2][2];
+    QVector<quint32> decks[4][2];
     QByteArray actions;
     // 正文实际已消耗的末端、房间/比赛/聊天段的起点。索引和引擎无需解开中间的事件。
     qsizetype bodyEnd=0,metadataOffset=0;

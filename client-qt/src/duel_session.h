@@ -180,9 +180,9 @@ public:
     bool observer() const { return seat_>=seatCount(); }
     int roomTeam() const { return observer()?0:tagDuel()?seat_/2:seat_; }
     int activeSeat(int side) const {
-        const int team=roomTeam()^side;
+        const int team=(replayMode_ || takeoverMode_?state_.perspectivePlayer:roomTeam())^side;
         if(!tagDuel())return team;
-        return team*2+(state_.started || state_.winner>=0 ? state_.tagPartner[state_.perspectivePlayer^side] : 0);
+        return team*2+(replayMode_ || takeoverMode_ || state_.started || state_.winner>=0 ? state_.tagPartner[state_.perspectivePlayer^side] : 0);
     }
     int tagSeatTarget() const { return inLobby() && seatChangeTimer_.isActive() ? targetSeat_ : -1; }
     Q_INVOKABLE void changeTagSeat(int target);
@@ -472,7 +472,7 @@ private:
     struct ReplayRound {
         qint64 started=0;
         int number=0;
-        QString first,second;
+        QStringList players;
         QJsonArray chat;
         QJsonObject room;
         ReplayEvents events;

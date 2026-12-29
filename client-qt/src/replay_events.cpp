@@ -33,7 +33,7 @@ Action classify(const QByteArray& b) {
     case 60:case 61:case 62:case 63:case 64:case 65:case 70:case 71:case 72:case 73:
     case 74:case 75:case 76:case 80:case 81:case 83:case 90:case 91:case 92:case 93:
     case 94:case 95:case 96:case 97:case 100:case 101:case 102:case 110:case 111:
-    case 112:case 113:case 114:case 120:case 130:case 131:case 133:case 160:case 165:
+    case 112:case 113:case 114:case 120:case 130:case 131:case 133:case 160:case 161:case 165:
         return Action::Keep;
     default:return Action::Invalid; // 包含重连/中途观战的场面快照 MSG_RELOAD_FIELD。
     }
@@ -141,13 +141,13 @@ bool validate(const QByteArray& frames,const ReplaySetup& setup,Mode mode,QByteA
             }
             if(classify(b)!=Action::Keep)return false;
             const int kind=quint8(b[0]);
-            if((count==1)!=(kind==4))return false;
+            if((kind==161 && !setup.tag) || (count==1)!=(kind==4))return false;
             if(kind==4) {
                 wire::Reader start(b);
                 start.skip(1);
                 if(start.u8()!=0 || start.u8()!=((setup.options>>16)&255)
                    || start.i32()!=setup.lp || start.i32()!=setup.lp)return false;
-                for(const auto& player:setup.decks)for(const auto& deck:player)
+                for(int p:{0,1})for(const auto& deck:setup.decks[p])
                     if(start.u16()!=deck.size())return false;
                 start.end();
             } else if(kind==90 && !turn) {
@@ -292,7 +292,7 @@ static QByteArray validatedEvents(const ReplaySetup& setup,const QByteArray& byt
         if(ZSTD_decompress(events.data(),events.size(),packed.constData(),packed.size())!=size
             || !validate(events,setup,Mode::Playback,frames,winner))return {};
         if(winner)return {};
-        const auto metadata=QJsonDocument(QJsonObject{{"players",QJsonArray{setup.first,setup.second}},{"chat",setup.chat}})
+        const auto metadata=QJsonDocument(QJsonObject{{"players",setup.players()},{"chat",setup.chat}})
             .toJson(QJsonDocument::Compact);
         return "YGEC1\n"+wire::integer(metadata.size())+metadata+frames;
     } catch(const wire::Error&) {return {};}

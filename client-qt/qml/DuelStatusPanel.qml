@@ -20,7 +20,8 @@ Item {
     property var videoPortraits: []
     property bool replayMode: false
     readonly property var replayCache: replayMode ? new Map() : null
-    function portraits() { return [own.snapshot(),other.snapshot()] }
+    // 视频只存两个固定头像，双打换人后会指向错误成员，沿用默认头像。
+    function portraits() { return info.tag ? [] : [own.snapshot(),other.snapshot()] }
     readonly property real clockTop: lifeTop + 49
     readonly property real clockHeight: 31
     readonly property string uiFontFamily: "Microsoft YaHei UI"

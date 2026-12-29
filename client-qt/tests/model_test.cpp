@@ -41,6 +41,28 @@ private:
         QSqlDatabase::removeDatabase(connection);
     }
 private slots:
+    void tagReplayFormat() {
+        QByteArray raw="yrp1";
+        for(int n:{0x1362,18,7,0,0,0,0})wire::u32(raw,n);
+        for(const auto* name:{"A","B","C","D"})raw+=wire::utf16(name,20);
+        for(int n:{8000,1,1,0x50020})wire::u32(raw,n);
+        for(int id:{10,20,40,30})for(int n:{1,id,1,id+1})wire::u32(raw,n);
+        for(const auto& bytes:{raw,compressedReplay(raw)}) {
+            const auto setup=parseReplaySetup(bytes);
+            QVERIFY(setup.tag);
+            QCOMPARE(setup.players(),(QJsonArray{"A","B","C","D"}));
+            QCOMPARE(setup.recordedWinner(),-1);
+            const int ids[]={10,40,20,30};
+            for(int i=0;i<4;++i) {
+                QCOMPARE(setup.decks[i][0].value(0),quint32(ids[i]));
+                QCOMPARE(setup.decks[i][1].value(0),quint32(ids[i]+1));
+            }
+            QVERIFY(setup.actions.isEmpty());
+        }
+        QVERIFY_THROWS_EXCEPTION(wire::Error,parseReplaySetup(raw.chopped(1)));
+        raw[32+4*40+12]=0;
+        QVERIFY_THROWS_EXCEPTION(wire::Error,parseReplaySetup(raw));
+    }
     void replayEventFileBoundaries() {
         const auto initial=QByteArray::fromHex("040005401f0000401f00000200000002000000");
         const auto own=QByteArray::fromHex("5a000165000000"),hidden=QByteArray::fromHex("5a010100000000");

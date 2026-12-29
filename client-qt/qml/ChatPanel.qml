@@ -121,8 +121,12 @@ Item {
                     y: bubbleRow.y
                     x: bubbleRow.selfMessage ? line.width - width : 0
                     lookupEnabled: false
-                    sharedSource: line.modelData.side === "own" ? panel.ownAvatar
-                        : line.modelData.side === "opponent" ? panel.opponentAvatar : ""
+                    sharedSource: {
+                        const info=panel.session?.info
+                        const own=line.modelData.side === "own"
+                        if(info?.tag && line.modelData.author !== (own ? info.ownName : info.opponentName))return ""
+                        return own ? panel.ownAvatar : line.modelData.side === "opponent" ? panel.opponentAvatar : ""
+                    }
                 }
                 ChatMessage {
                     id: bubbleRow

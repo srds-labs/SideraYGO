@@ -480,7 +480,7 @@ bool EngineService::takeOverReplay() {
         for(int i=0;i<count;++i) {const int n=r.u8();if(!n)throw wire::Error("录像响应缺失");prefix.append(r.take(n));}
         takeoverReturnPosition_=session_.replayPosition();takeoverReturnView_=session_.replayPerspective();
         takeoverReturnSpeed_=session_.replaySpeed();
-        takeoverInfo_={{"perspective",session_.replayPerspective()},{"first",origin.first},{"second",origin.second}};
+        takeoverInfo_={{"perspective",session_.replayPerspective()},{"players",origin.players()}};
         takeoverInfo_["room"]=QJsonObject{{"source","takeover"},{"startLP",origin.lp},{"startHand",origin.hand},
             {"drawCount",origin.draw},{"options",qint64(origin.options)}};
         takeoverPrefix_=prefix;practiceResponses_=prefix;practiceCheckpoints_.clear();handAdditions_.clear();practiceReplay_.clear();practiceDeck_.clear();

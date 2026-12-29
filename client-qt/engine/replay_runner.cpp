@@ -44,10 +44,28 @@ QByteArray nextMessage(wire::Reader& input) {
     case 36:r.skip(1);array(8);break;
     case 83:array(4);break;
     case 130:case 131:r.skip(1);array(1);break;
+    case 161:{r.skip(2);const int extra=r.u8();r.skip(1);const int hand=r.u8();r.skip(4+4*(hand+extra));break;}
     case 163:case 164:{const int n=r.u16();r.skip(n+1);break;}
     default:throw wire::Error("录像包含暂不支持的引擎消息");
     }
     const int used=int(bytes.size())-r.left();input=wire::Reader(bytes.mid(used));return bytes.left(used);
+}
+// 回放与接管必须按原版写入顺序创建卡片，MSG_START 只描述此刻在场的两位。
+void loadReplayDecks(intptr_t duel,const ReplaySetup& setup,QByteArray* body=nullptr) {
+    for(int p:{0,1})set_player_info(duel,p,setup.lp,setup.openingCount(p),setup.draw);
+    for(int block=0;block<setup.playerCount();++block) {
+        const int seat=setup.deckIndex(block),team=seat%2;
+        for(int zone:{0,1}) {
+            const auto& deck=setup.decks[seat][zone];
+            if(body)wire::u32(*body,deck.size());
+            for(auto code:deck) {
+                const int location=zone?LOCATION_EXTRA:LOCATION_DECK;
+                if(seat>=2)new_tag_card(duel,code,team,location);
+                else new_card(duel,code,team,team,location,0,POS_FACEDOWN_DEFENSE);
+                if(body)wire::u32(*body,code);
+            }
+        }
+    }
 }
 QString coreError;
 // 核心可能在发出提示后、执行费用前暂停，下一次 Lua 调用的参数已入队。
@@ -127,7 +145,7 @@ class PracticeRunner {
             wire::u32(header,additions.size());
             for(const auto& add:additions){wire::u32(header,add.response);wire::u32(header,add.code);}
         }
-        for(const quint32 value:{takeover?origin.magic:0x31707279u,quint32(PRO_VERSION),16u,replaySeed,quint32(replayBody.size()),0u})wire::u32(header,value);
+        for(const quint32 value:{takeover?origin.magic:0x31707279u,quint32(PRO_VERSION),takeover && origin.tag?18u:16u,replaySeed,quint32(replayBody.size()),0u})wire::u32(header,value);
         header.append(8,'\0');
         if(takeover && origin.magic==0x32707279u) {
             for(auto seed:origin.seeds)wire::u32(header,seed);
@@ -163,15 +181,10 @@ public:
     set_card_reader(ygo::DataManager::CardReader);set_script_reader(ygo::DataManager::ScriptReaderEx);set_message_handler(logMessage);
     duel=takeover && origin.magic==0x32707279u?create_duel_v2(origin.seeds):create_duel(random());if(!duel)throw wire::Error("无法启动练习引擎");
     if(takeover) {
-        replayBody=wire::utf16(origin.first,20)+wire::utf16(origin.second,20);
+        replayBody.clear();
+        for(const auto& name:origin.players())replayBody+=wire::utf16(name.toString(),20);
         for(int value:{origin.lp,origin.hand,origin.draw,int(origin.options)})wire::u32(replayBody,value);
-        for(int p=0;p<2;++p) {
-            set_player_info(duel,p,origin.lp,origin.openingCount(p),origin.draw);
-            for(int z=0;z<2;++z) {
-                wire::u32(replayBody,origin.decks[p][z].size());
-                for(auto code:origin.decks[p][z]) {new_card(duel,code,p,p,z?64:1,0,8);wire::u32(replayBody,code);}
-            }
-        }
+        loadReplayDecks(duel,origin,&replayBody);
     } else {
     QVector<quint32> cards;for(const auto& code:main)cards.append(quint32(code.toDouble()));
     for(const auto& code:opening)if(!cards.removeOne(quint32(code.toDouble())))throw wire::Error("起手卡片超出主卡组实际张数");
@@ -198,7 +211,7 @@ public:
     auto frame=[&](const QByteArray& bytes){if(out.size()>64*1024*1024 || out.write(wire::integer(bytes.size()))!=4 || out.write(bytes)!=bytes.size())throw wire::Error("练习缓存写入失败");};
     if(reset) {
         QByteArray initial;wire::u8(initial,4);wire::u8(initial,0);wire::u8(initial,takeover?(origin.options>>16)&255:5);wire::u32(initial,takeover?origin.lp:8000);wire::u32(initial,takeover?origin.lp:8000);
-        if(takeover)for(const auto& player:origin.decks)for(const auto& deck:player)wire::u16(initial,deck.size());
+        if(takeover)for(int p:{0,1})for(const auto& deck:origin.decks[p])wire::u16(initial,deck.size());
         else {wire::u16(initial,main.size());wire::u16(initial,extra.size());wire::u16(initial,40);wire::u16(initial,15);}
         frame(initial);
         start_duel(duel,takeover?origin.options:5<<16);
@@ -295,14 +308,14 @@ void replay(const QString& file,const QString& output,const QString& playerRoot)
     std::mt19937 rng(setup.seed);intptr_t duel=setup.magic==0x32707279?create_duel_v2(setup.seeds):create_duel(rng());
     if(!duel)throw wire::Error("无法创建录像引擎");
     struct Guard {intptr_t value;~Guard(){end_duel(value);}} guard{duel};
-    for(int p=0;p<2;++p){set_player_info(duel,p,setup.lp,setup.openingCount(p),setup.draw);for(int z=0;z<2;++z)for(auto code:decks[p][z])new_card(duel,code,p,p,z?64:1,0,8);}
+    loadReplayDecks(duel,setup);
     QSaveFile out(output);if(!out.open(QIODevice::WriteOnly))throw wire::Error("无法创建录像缓存");
     auto write=[&](const QByteArray& b){if(out.size()+b.size()>64*1024*1024 || out.write(b)!=b.size())throw wire::Error("录像缓存写入失败或超出限制");};
-    write("YGEC1\n");const auto meta=QJsonDocument(QJsonObject{{"players",QJsonArray{setup.first,setup.second}},{"chat",setup.chat}}).toJson(QJsonDocument::Compact);write(wire::integer(meta.size()));write(meta);
+    write("YGEC1\n");const auto meta=QJsonDocument(QJsonObject{{"players",setup.players()},{"chat",setup.chat}}).toJson(QJsonDocument::Compact);write(wire::integer(meta.size()));write(meta);
     int playbackStep=0;QJsonArray decisions;
     auto frame=[&](const QByteArray& b){if(quint8(b[0])!=6 || !playbackStep)++playbackStep;write(wire::integer(b.size()));write(b);};
     QByteArray initial;wire::u8(initial,4);wire::u8(initial,0);wire::u8(initial,(setup.options>>16)&255);wire::u32(initial,setup.lp);wire::u32(initial,setup.lp);
-    for(const auto& player:decks)for(const auto& deck:player)wire::u16(initial,deck.size());frame(initial);
+    for(int p:{0,1})for(const auto& deck:decks[p])wire::u16(initial,deck.size());frame(initial);
     QByteArray buffer(2*1024*1024,0);
     auto refreshZone=[&](int p,int l,int flags) {
         const int length=query_field_card(duel,p,l,flags,reinterpret_cast<unsigned char*>(buffer.data()),0);

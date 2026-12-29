@@ -71,7 +71,7 @@ AnimatedDialog {
         if (loading || deckDocument) return
         deckDocument = client.openReplayDeck(row,seat)
         if (!deckDocument) return
-        deckTitle = (info.name || (seat ? "后攻" : "先攻")) + " · " + (seriesName(info) || "录像卡组")
+        deckTitle = (info.name || (seat % 2 ? "后攻" : "先攻")) + " · " + (seriesName(info) || "录像卡组")
         close()
     }
     function seriesName(info) {
@@ -390,7 +390,7 @@ AnimatedDialog {
                 c.lineWidth=1.35; c.beginPath(); c.moveTo(4.7,16.2); c.lineTo(15.3,16.2); c.stroke()
             }
         }
-        readonly property bool won: winner===seat
+        readonly property bool won: winner === seat % 2
         required property var info
         required property color ink
         required property int seat
@@ -414,7 +414,7 @@ AnimatedDialog {
                 height: 22
                 enabled: player.info.mainCount > 0 || player.info.extraCount > 0
                 hoverEnabled: true
-                Accessible.name: "打开" + (player.info.name || (player.seat ? "后攻" : "先攻")) + "的卡组"
+                Accessible.name: "打开" + (player.info.name || (player.seat % 2 ? "后攻" : "先攻")) + "的卡组"
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 background: Rectangle {
                     radius: 5; color: player.ink
@@ -657,7 +657,7 @@ AnimatedDialog {
                 readonly property bool grouped: !!record.game
                 readonly property bool spectator: !!record.spectator
                 width: list.width - 12
-                height: 91
+                height: record.tagReplay ? 173 : 91
                 padding: 0
                 hoverEnabled: true
                 Accessible.name: (spectator ? "播放观战录像 " : "播放 ") + (grouped ? "G" + record.game + " " : "") + record.name
@@ -711,7 +711,7 @@ AnimatedDialog {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 1
                         readonly property bool automaticName: /^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d( G\d+)?$/.test(row.record.name)
-                        readonly property string source: row.record.origin === "对局" ? "其他" : (row.record.origin || "")
+                        readonly property string source: row.record.tagReplay ? "双打" : row.record.origin === "对局" ? "其他" : (row.record.origin || "")
                         readonly property color tone: library.categories.find(c => c.origin === row.record.origin)?.tone || library.brand
                         Row {
                             objectName: "replayDateTime"
@@ -807,13 +807,19 @@ AnimatedDialog {
                         x: library.timeWidth + 30
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !row.record.problem
-                        Player { winner: row.record.winner ?? -1; info: row.record.first || ({"opening":[]}); ink: library.lead; rowIndex: row.index; seat: 0 }
+                        Column {
+                            Player { winner: row.record.winner ?? -1; info: row.record.first || ({"opening":[]}); ink: library.lead; rowIndex: row.index; seat: 0 }
+                            Player { visible: !!row.record.tagReplay; winner: row.record.winner ?? -1; info: row.record.firstPartner || ({"opening":[]}); ink: library.lead; rowIndex: row.index; seat: 2 }
+                        }
                         Line {
-                            width: 44; height: 82; text: (row.record.winner ?? -1) < 0 ? "VS" : ""; color: "#8f94b5"
+                            width: 44; height: row.record.tagReplay ? 164 : 82; text: (row.record.winner ?? -1) < 0 ? "VS" : ""; color: "#8f94b5"
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                             font.pixelSize: 13; font.italic: true; font.bold: true
                         }
-                        Player { winner: row.record.winner ?? -1; info: row.record.second || ({"opening":[]}); ink: library.reply; rowIndex: row.index; seat: 1 }
+                        Column {
+                            Player { winner: row.record.winner ?? -1; info: row.record.second || ({"opening":[]}); ink: library.reply; rowIndex: row.index; seat: 1 }
+                            Player { visible: !!row.record.tagReplay; winner: row.record.winner ?? -1; info: row.record.secondPartner || ({"opening":[]}); ink: library.reply; rowIndex: row.index; seat: 3 }
+                        }
                     }
                     Column {
                         x: library.timeWidth + 30

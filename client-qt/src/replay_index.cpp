@@ -24,6 +24,7 @@
 
 namespace sidera {
 namespace {
+constexpr const char* playerKeys[]={"first","second","firstPartner","secondPartner"};
 constexpr int resultLimit=4*1024*1024;
 bool readResults(const QString& path,QJsonObject& results) {
     QFile file(path);
@@ -224,7 +225,7 @@ class LegacyMatches {
             QStringList pair{setup.first.trimmed(),setup.second.trimmed()};
             pair.sort();
             // 最后一局也必须在整批开始落盘前开局。新格式、已整理或有歧义时整批不推断。
-            if(setup.origin!=ReplayOrigin::Unknown || !setup.room.isEmpty() || !setup.game.match.isNull()
+            if(setup.tag || setup.origin!=ReplayOrigin::Unknown || !setup.room.isEmpty() || !setup.game.match.isNull()
                || pair.first().isEmpty() || pair.first()==pair.last()
                || (!players.isEmpty() && pair!=players) || setup.startTime<=previous
                || setup.startTime>batch.saved || batch.saved-setup.startTime>4*3600)return;
@@ -270,7 +271,8 @@ public:
 
 QVariantMap summarizePlayer(const ReplaySetup& setup,int seat,const CardCatalog& catalog,
                             const DeckNaming& naming,QStringList& keywords) {
-    const auto name=(seat?setup.second:setup.first).simplified();
+    const QString* names[]={&setup.first,&setup.second,&setup.firstPartner,&setup.secondPartner};
+    const auto name=names[seat]->simplified();
     keywords.append(name);
     const auto& deck=setup.decks[seat];
     QSet<quint32> seen;
@@ -361,12 +363,15 @@ void ReplayIndex::scan(const QString& directory,const CardCatalog& catalog) {
                 }
                 record["origin"]=label;
                 keywords<<label;
+                entry.playerCount=setup.playerCount();
+                record["tagReplay"]=setup.tag;
+                if(setup.tag)keywords<<QStringLiteral("双打")<<"2v2";
                 const bool spectator=setup.room.value("spectator").toBool();
                 record["spectator"]=spectator;
                 if(spectator)keywords<<QStringLiteral("观战录像");
                 for(const auto& edit:setup.additions)keywords<<catalog.cardName(edit.code)<<QString::number(edit.code);
                 // 网站负责旧卡密与异画归一。只提取原始主卡，打散起手顺序，保留投入张数。
-                if(website)for(int seat=0;seat<2;++seat) {
+                if(website)for(int seat=0;seat<entry.playerCount;++seat) {
                     auto& main=entry.mains[seat];
                     main=setup.decks[seat][0];
                     if(main.isEmpty() || std::any_of(main.cbegin(),main.cend(),[](quint32 n){return !n || n>=1u<<27;}))continue;
@@ -385,10 +390,10 @@ void ReplayIndex::scan(const QString& directory,const CardCatalog& catalog) {
                     record.insert("started",time);
                     keywords<<time;
                 }
-                record.insert("first",summarizePlayer(setup,0,catalog,naming,keywords));
-                record.insert("second",summarizePlayer(setup,1,catalog,naming,keywords));
+                for(int seat=0;seat<entry.playerCount;++seat)
+                    record.insert(playerKeys[seat],summarizePlayer(setup,seat,catalog,naming,keywords));
                 // 留下和起手、卡组名相同的修复后牌表，不缓存录像响应，也不传给每个列表项。
-                for(int seat=0;seat<2;++seat)for(int zone=0;zone<2;++zone)
+                for(int seat=0;seat<entry.playerCount;++seat)for(int zone=0;zone<2;++zone)
                     entry.decks[seat].zones[zone]=std::move(setup.decks[seat][zone]);
             } catch(const wire::Error& e) {
                 record.insert("problem",QString::fromUtf8(e.what()));
@@ -410,11 +415,12 @@ bool ReplayIndex::matches(const Entry& entry) const {
     if(origin_==QStringLiteral("观战")) {
         if(!entry.record.value("spectator").toBool())return false;
     } else if(!origin_.isEmpty() && entry.record.value("origin").toString()!=origin_)return false;
-    for(const auto& term:terms_)
-        if(!entry.keywords.contains(term) && !entry.record.value("name").toString().contains(term,Qt::CaseInsensitive)
-           && !entry.record.value("first").toMap().value("series").toString().contains(term,Qt::CaseInsensitive)
-           && !entry.record.value("second").toMap().value("series").toString().contains(term,Qt::CaseInsensitive))
-            return false;
+    for(const auto& term:terms_) {
+        if(entry.keywords.contains(term) || entry.record.value("name").toString().contains(term,Qt::CaseInsensitive))continue;
+        if(std::none_of(playerKeys,playerKeys+entry.playerCount,[&](const char* key) {
+            return entry.record.value(key).toMap().value("series").toString().contains(term,Qt::CaseInsensitive);
+        }))return false;
+    }
     return true;
 }
 
@@ -479,10 +485,10 @@ QString ReplayIndex::changeFile(const QUrl& file,Action action,QString name) {
 void ReplayIndex::append(const Batch& batch) {
     const int first=scanned();
     for(auto entry:batch) {
-        if(websiteTitles_)for(int seat=0;seat<2;++seat) {
+        if(websiteTitles_)for(int seat=0;seat<entry.playerCount;++seat) {
             const auto name=titles_.value(entry.keys[seat]).toObject().value("name").toString();
             if(name.isEmpty())continue;
-            const auto side=seat?"second":"first";
+            const auto side=playerKeys[seat];
             auto player=entry.record.value(side).toMap();
             player["series"]=name;entry.record[side]=player;
         }
@@ -553,10 +559,10 @@ void ReplayIndex::applyTitles(const QSet<QString>& keys) {
     for(int i=0;i<entries_.size();++i) {
         auto& entry=entries_[i];
         const bool before=matches(entry);
-        for(int seat=0;seat<2;++seat) {
+        for(int seat=0;seat<entry.playerCount;++seat) {
             if(!keys.contains(entry.keys[seat]))continue;
             const auto name=titles_.value(entry.keys[seat]).toObject().value("name").toString();
-            const auto side=seat?"second":"first";
+            const auto side=playerKeys[seat];
             auto player=entry.record.value(side).toMap();
             if(player.value("series")==name)continue;
             player["series"]=name;entry.record[side]=player;
@@ -609,7 +615,7 @@ void ReplayIndex::requestTitles() {
             titleRevision_=revision;
             // 按主卡组摘要去重并打散录像顺序，不传文件、玩家、额外或两人配对关系。
             QMap<QString,QVector<quint32>> missing;
-            for(const auto& entry:std::as_const(entries_))for(int seat=0;seat<2;++seat) {
+            for(const auto& entry:std::as_const(entries_))for(int seat=0;seat<entry.playerCount;++seat) {
                 const auto& key=entry.keys[seat];
                 if(key.isEmpty())continue;
                 const auto cached=titles_.value(key).toObject();
@@ -657,8 +663,9 @@ QVariantMap ReplayIndex::get(int row) const {
 }
 
 DeckList ReplayIndex::deck(int row,int seat) const {
-    if(row<0 || row>=rowCount() || seat<0 || seat>1)return {};
-    return entries_.at(visible_.at(row).current()).decks[seat];
+    if(row<0 || row>=rowCount() || seat<0)return {};
+    const auto& entry=entries_.at(visible_.at(row).current());
+    return seat<entry.playerCount?entry.decks[seat]:DeckList{};
 }
 
 QVariant ReplayIndex::data(const QModelIndex& index,int role) const {
