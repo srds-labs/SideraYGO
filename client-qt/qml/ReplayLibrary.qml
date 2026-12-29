@@ -902,7 +902,8 @@ AnimatedDialog {
                 visible: !!library.exporter && (!!library.exporter.busy || !!String(library.exporter.folder))
                 symbol: library.exporter?.busy ? "close" : "folder"
                 caption: true
-                text: library.exporter?.busy ? "取消导出 " + library.exporter.progress + "%" : "视频目录"
+                text: library.exporter?.pendingPortraits?.length ? "取消导出"
+                    : library.exporter?.busy ? "取消导出 " + library.exporter.progress + "%" : "视频目录"
                 onClicked: library.exporter.busy ? library.exporter.cancel() : Qt.openUrlExternally(library.exporter.folder)
             }
             UiButton {

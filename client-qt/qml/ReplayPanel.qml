@@ -17,6 +17,7 @@ Rectangle {
     readonly property int endStep: lastStep || session.replayLength
     readonly property bool clipped: firstStep>1 || endStep<session.replayLength
     readonly property bool exporting: !!exporter && exporter.busy
+    readonly property bool loadingPortraits: exporting && !!exporter.pendingPortraits?.length
     readonly property bool hasVideo: !!exporter && !!String(exporter.folder)
     readonly property string savedPath: exporter?.savedPath || ""
     property bool showingSaved: false
@@ -437,7 +438,7 @@ Rectangle {
                             if (!panel.exporter) return
                             const chat=panel.availableChat && withChat.checked
                             panel.exporter.start(panel.firstStep,panel.endStep,panel.session.replaySpeed,chat,
-                                panel.scoreboard?.portraits() || [],chat ? panel.chatPanel?.observerPortraits() || {} : {})
+                                panel.scoreboard?.portraits() || [],chat ? panel.chatPanel?.observerPortraits() || {} : {},true)
                         }
                     }
                     Rectangle{visible:videoFolder.visible;Layout.preferredWidth:panel.dividerHeight;Layout.preferredHeight:16;color:"#426e92af"}
@@ -470,10 +471,14 @@ Rectangle {
                     }
                     Item {
                         visible:panel.exporting;Layout.fillHeight:true;Layout.fillWidth:true;Layout.leftMargin:10
-                        Text {text:panel.exporting?"正在导出  "+panel.exporter.progress+"%":"";color:panel.cool;font.pixelSize:13;y:5}
-                        Rectangle{y:27;height:3;radius:2;width:parent.width;color:"#526884";Rectangle{height:3;radius:2;width:panel.exporting?parent.width*panel.exporter.progress/100:0;color:panel.accent}}
+                        Text {
+                            objectName:"exportProgress"
+                            text:panel.loadingPortraits ? "正在加载头像" : panel.exporting ? "正在导出  "+panel.exporter.progress+"%" : ""
+                            color:panel.cool;font.pixelSize:13;y:panel.loadingPortraits?(parent.height-height)/2:5
+                        }
+                        Rectangle{visible:!panel.loadingPortraits;y:27;height:3;radius:2;width:parent.width;color:"#526884";Rectangle{height:3;radius:2;width:panel.exporting?parent.width*panel.exporter.progress/100:0;color:panel.accent}}
                     }
-                    UiButton {visible:panel.exporting;text:"取消导出";onClicked:panel.exporter.cancel()}
+                    UiButton {objectName:"cancelVideoExport";visible:panel.exporting;text:"取消导出";onClicked:panel.exporter.cancel()}
                 }
             }
             // 只替换这两行的内容，保留选段和聊天开关的状态。

@@ -2035,7 +2035,34 @@ end
         QCOMPARE(s.chatEntries()[3].toMap()["author"].toString(),QStringLiteral("观战者"));
         ReplayVideo video(client,temp.path(),QCoreApplication::applicationDirPath()+"/SideraYGO.exe");
         const auto image=QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
-        video.start(1,1,1.5,true,{},{{"watcher",image},{"unrelated",image}});
+        QStringList faces;
+        for(int i=0;i<s.seatCount();++i)faces.append(image);
+        // 即使四个座位都在等，也不能漏掉排在后面的观战者。
+        video.start(1,1,1.5,true,{},{},true);
+        const auto batch=video.pendingPortraits();
+        QVERIFY(!batch.isEmpty() && batch.size()<=4);
+        if(!batch.contains("watcher")) {
+            QCOMPARE(batch.size(),4);
+            video.providePortrait(2,batch[2],image);
+            QCOMPARE(video.pendingPortraits()[2],QString("watcher"));
+        }
+        video.cancel();
+        QVERIFY(!video.busy());
+        // 关闭聊天或选段外的发言都不应触发头像等待。
+        video.start(2,2,1.5,true,faces,{},true);
+        QVERIFY(video.pendingPortraits().isEmpty());
+        video.cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(!video.busy(),10000);
+        video.start(1,1,1.5,false,faces,{},true);
+        QVERIFY(video.pendingPortraits().isEmpty());
+        video.cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(!video.busy(),10000);
+        video.start(1,1,1.5,true,faces,{{"unrelated",image}},true);
+        QCOMPARE(video.pendingPortraits(),QStringList{"watcher"});
+        video.providePortrait(0,"unrelated",image);
+        QCOMPARE(video.pendingPortraits(),QStringList{"watcher"});
+        video.providePortrait(0,"watcher",image);
+        QVERIFY(video.pendingPortraits().isEmpty());
         QVERIFY(video.busy());
         QDir folder(temp.filePath("Sidera YGO"));
         const auto jobs=folder.entryList(QDir::Dirs|QDir::Hidden|QDir::NoDotAndDotDot);
@@ -2070,6 +2097,18 @@ end
         s.seekReplay(4);
         s.swapReplayView();
         ReplayVideo video(client,temp.path(),QCoreApplication::applicationDirPath()+"/SideraYGO.exe");
+        video.start(1,s.replayLength(),1.5,false,{},{},true);
+        QVERIFY(video.busy());
+        const auto info=s.info();
+        const auto expected=s.tagDuel()?info["tagNames"].toStringList()
+            :QStringList{info["ownName"].toString(),info["opponentName"].toString()};
+        auto names=expected;
+        names.removeIf([](const QString& name){return name.trimmed().isEmpty();});
+        names.removeDuplicates();
+        QCOMPARE(video.pendingPortraits(),names);
+        video.cancel();
+        QTRY_VERIFY_WITH_TIMEOUT(!video.busy(),10000);
+        QVERIFY(video.pendingPortraits().isEmpty());
         video.start(1,s.replayLength(),1.5);
         QVERIFY(video.busy());
         video.cancel();
@@ -2086,15 +2125,32 @@ end
         // 另一方没有头像时仍保留原来的位置，退出回放也不影响本次导出。
         QStringList portraits{QString(),QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")};
         if(s.tagDuel())portraits.append(QStringList{portraits.last(),QString()});
-        video.start(2,4,1.5,false,portraits);
+        auto partial=portraits;
+        const auto delayed=partial[1];
+        if(!expected[1].trimmed().isEmpty())partial[1].clear();
+        QStringList missing;
+        for(int i=0;i<expected.size();++i) {
+            if(!partial[i].isEmpty() || expected[i].trimmed().isEmpty())continue;
+            if(!missing.contains(expected[i]))missing.append(expected[i]);
+            if(expected[i]==expected[1])portraits[i]=delayed;
+        }
+        video.start(2,4,1.5,false,partial,{},true);
         QVERIFY(video.busy());
+        QCOMPARE(video.pendingPortraits(),missing);
+        s.swapReplayView();
+        s.leave();
+        const auto pending=video.pendingPortraits();
+        for(int i=0;i<pending.size();++i) {
+            QVERIFY(video.busy());
+            video.providePortrait(i,pending[i],pending[i]==expected[1]?delayed:QString());
+        }
+        QVERIFY(video.pendingPortraits().isEmpty());
         const auto jobs=folder.entryList(QDir::Dirs|QDir::Hidden|QDir::NoDotAndDotDot);
         QCOMPARE(jobs.size(),1);
         QFile snapshot(folder.filePath(jobs.first()+"/portraits.json"));
         QVERIFY(snapshot.open(QIODevice::ReadOnly));
         QCOMPARE(QJsonDocument::fromJson(snapshot.readAll()).array(),QJsonArray::fromStringList(portraits));
         snapshot.close();
-        s.leave();
         QTRY_VERIFY_WITH_TIMEOUT(!video.busy(),60000);
         QVERIFY2(video.error().isEmpty(),qPrintable(video.error()));
         QVERIFY(video.progress()>0);

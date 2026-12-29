@@ -40,6 +40,7 @@ class ClientController;
 class ReplayVideo final : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(QStringList pendingPortraits READ pendingPortraits NOTIFY changed)
     Q_PROPERTY(int progress READ progress NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QUrl folder READ folder NOTIFY changed)
@@ -48,6 +49,7 @@ public:
     explicit ReplayVideo(ClientController& client,QString movies={},QString program={});
     ~ReplayVideo() override;
     bool busy() const {return bool(job_);}
+    QStringList pendingPortraits() const {return pending_;}
     int progress() const {return progress_;}
     QString error() const {return error_;}
     QUrl result() const {return result_;}
@@ -55,16 +57,20 @@ public:
     QString savedPath() const;
     Q_INVOKABLE bool revealVideo() const;
     Q_INVOKABLE void start(int first,int last,double speed,bool chat=false,const QStringList& portraits={},
-                           const QVariantMap& observers={});
+                           const QVariantMap& observers={},bool waitForPortraits=false);
+    Q_INVOKABLE void providePortrait(int slot,const QString& name,const QString& png);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearError();
 signals:
     void changed();
 private:
+    void encode();
     void complete(int code);
     ClientController& client_;
     QProcess process_;
-    QTimer timeout_;
+    QTimer timeout_,portraitTimeout_;
+    QStringList arguments_,seatNames_,portraits_,pending_,queued_;
+    QVariantMap observerImages_;
     std::unique_ptr<QTemporaryDir> job_;
     QString movies_,program_,baseName_,error_;
     QUrl result_;

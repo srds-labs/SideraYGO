@@ -154,6 +154,32 @@ ApplicationWindow {
     readonly property var frameWorkQueue: visible && !videoRendering ? frameJobs : null
     FrameWorkQueue { id: frameJobs; suspended: !window.frameWorkQueue || window.visibility===Window.Minimized }
     property var videoExport: null
+    // 导出任务独立于回放窗口。优先复用当前头像，离开回放后仍可补齐未加载的昵称。
+    Repeater {
+        id: exportPortraits
+        readonly property var names: window.videoExport?.pendingPortraits || []
+        model: names.length
+        delegate: AccountAvatar {
+            id: exportFace
+            required property int index
+            objectName: "exportPortrait-"+index
+            width: 64; height: width; cornerRadius: 12; opacity: 0
+            accountName: exportPortraits.names[index] || ""
+            readonly property var sourceFace: fieldStatus.replayAvatar(accountName) || duelChat.replayAvatar(accountName)
+            readonly property var cached: duelChat.thumbnails?.get(accountName)
+            lookupEnabled: window.avatarLookupEnabled && !!accountName && !sourceFace && cached===undefined
+            onAccountNameChanged: imageSource=""
+            Timer {
+                interval: 50; repeat: true; running: !!exportFace.accountName
+                onTriggered: {
+                    const face=exportFace.sourceFace || exportFace
+                    const png=face.snapshot() || exportFace.cached
+                    if (!png && (face.lookupPending || face.status===Image.Ready)) return
+                    window.videoExport.providePortrait(exportFace.index,exportFace.accountName,png || "")
+                }
+            }
+        }
+    }
     property bool exitApproved: false
     property var rankDocument: null
     property var rankEntry: null

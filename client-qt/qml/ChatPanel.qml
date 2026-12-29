@@ -17,6 +17,14 @@ Item {
     readonly property int replaySteps: replaying ? session.replayLength : 0
     readonly property var observerNames: replaySteps ? session.replayObservers(1,replaySteps) : []
     readonly property var thumbnails: replaying ? new Map() : null
+    function replayAvatar(name) {
+        if (!replaying || !name) return null
+        for (let i=0;i<observers.count;++i) {
+            const face=observers.itemAt(i)
+            if (face?.accountName===name) return face
+        }
+        return null
+    }
     function observerPortraits() {
         const images=Object.create(null)
         thumbnails?.forEach((png,name)=>images[name]=png)
@@ -45,7 +53,8 @@ Item {
                     const png=portrait.snapshot()
                     // 查无头像时立即让给下一人。图片挂起时也不能卡住整条队列。
                     if (!png && (portrait.lookupPending || portrait.status===Image.Ready) && ++ticks<120) return
-                    if (png && panel.thumbnails) {
+                    // 空串表示本次已确认缺图，导出时无需重新查询。
+                    if (panel.thumbnails) {
                         panel.thumbnails.set(portrait.accountName,png)
                         panel.thumbnailsChanged()
                     }

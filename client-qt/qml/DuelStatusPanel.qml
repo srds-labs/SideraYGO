@@ -47,6 +47,17 @@ Item {
             for (let i=0;i<4;++i) sources.push(tagAvatars.itemAt(i)?.readySource || "")
         return sources
     }
+    function replayAvatar(name) {
+        if (!replayMode || !name) return null
+        if (preloadTag) {
+            for (let i=0;i<tagAvatars.count;++i) {
+                const face=tagAvatars.itemAt(i)
+                if (face?.accountName===name) return face
+            }
+            return null
+        }
+        return own.accountName===name ? own.avatarItem : other.accountName===name ? other.avatarItem : null
+    }
     function portraits() {
         if (!info.tag) return [own.snapshot(),other.snapshot()]
         const result=[]
@@ -132,6 +143,7 @@ Item {
     }
     component PlayerPanel: Item {
         id: player
+        readonly property alias avatarItem: avatar
         readonly property url avatarSource: avatar.readySource
         readonly property int portraitSeat: status.info.tag
             ? (opponent ? status.info.opponentSeat : status.info.ownSeat) ?? -1 : relativePlayer

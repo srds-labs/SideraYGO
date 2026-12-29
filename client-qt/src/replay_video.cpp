@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
+#include <QSet>
 #ifdef Q_OS_WIN
 #include <shlobj.h>
 #endif
@@ -25,6 +26,8 @@ void video::processFrameEvents() {
 ReplayVideo::ReplayVideo(ClientController& client,QString movies,QString program)
     :client_(client),movies_(movies.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::MoviesLocation):movies),
      program_(program.isEmpty()?QCoreApplication::applicationFilePath():program) {
+    portraitTimeout_.setSingleShot(true);
+    connect(&portraitTimeout_,&QTimer::timeout,this,&ReplayVideo::encode);
     timeout_.setSingleShot(true);
     connect(&timeout_,&QTimer::timeout,this,[this]{process_.kill();});
     connect(&process_,&QProcess::readyReadStandardOutput,this,[this]{
@@ -71,9 +74,10 @@ void ReplayVideo::clearError() {
 void ReplayVideo::cancel() {
     if(!busy())return;
     cancelled_=true;
-    process_.kill();
+    if(!pending_.isEmpty())complete(Ok);
+    else process_.kill();
 }
-void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringList& portraits,const QVariantMap& observers) {
+void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringList& portraits,const QVariantMap& observers,bool waitForPortraits) {
     auto& session=client_.duelSession();
     if(busy() || !session.replayMode() || first<1 || first>last || last>session.replayLength())return;
     error_.clear();result_=QUrl();progress_=0;cancelled_=false;
@@ -85,34 +89,79 @@ void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringL
     if(!job_->isValid() || !QFile::copy(engine->replayCachePath(),job_->filePath("playback.bin"))) {
         complete(OutputError);return;
     }
-    // 单打按导出视角，双打按录像原始四席。空头像保留位置，跟随临时副本清理。
-    if(portraits.size()==session.seatCount()) {
-        QFile file(job_->filePath("portraits.json"));
-        if(file.open(QIODevice::WriteOnly))
-            file.write(QJsonDocument(QJsonArray::fromStringList(portraits)).toJson(QJsonDocument::Compact));
-    }
-    if(chat && !observers.isEmpty()) {
-        QJsonObject images;
-        for(const auto& name:session.replayObservers(first,last)) {
-            const auto png=observers.value(name).toString();
-            if(png.startsWith("data:image/png;base64,"))images.insert(name,png);
-        }
-        QFile file(job_->filePath("observers.json"));
-        if(!images.isEmpty() && file.open(QIODevice::WriteOnly))
-            file.write(QJsonDocument(images).toJson(QJsonDocument::Compact));
-    }
     baseName_=folder+"/"+QFileInfo(engine->replayFileName()).completeBaseName().left(90);
     if(first>1 || last<session.replayLength())baseName_+=QString(" (%1-%2)").arg(first).arg(last);
+    // 等待头像期间允许切视角、离开或打开其他录像，之后不再读取当前对局。
+    arguments_={"--render-replay",client_.dataRoot(),engine->superPreRoot(),
+        QString::number(first),QString::number(last),QString::number(session.replayPerspective()),QString::number(speed)};
+    const auto info=session.info();
+    seatNames_=session.tagDuel()?info["tagNames"].toStringList()
+        :QStringList{info["ownName"].toString(),info["opponentName"].toString()};
+    portraits_=portraits;
+    portraits_.resize(seatNames_.size());
+    QSet<QString> requested;
+    const auto request=[&](const QString& name,const QString& image) {
+        if(!waitForPortraits || !image.isEmpty() || name.trimmed().isEmpty() || requested.contains(name))return;
+        requested.insert(name);
+        queued_.append(name);
+    };
+    for(int i=0;i<seatNames_.size();++i)request(seatNames_[i],portraits_[i]);
+    if(chat && session.hasReplayChat()) {
+        arguments_.append("--with-chat");
+        for(const auto& name:session.replayObservers(first,last)) {
+            const auto png=observers.value(name).toString();
+            observerImages_.insert(name,png);
+            request(name,png);
+        }
+    }
+    if(queued_.isEmpty())return encode();
+    while(!queued_.isEmpty() && pending_.size()<4)pending_.append(queued_.takeFirst());
+    portraitTimeout_.start(12000);
+    emit changed();
+}
+void ReplayVideo::providePortrait(int slot,const QString& name,const QString& png) {
+    if(name.isEmpty() || pending_.value(slot)!=name)return;
+    if(png.startsWith("data:image/png;base64,")) {
+        for(int i=0;i<seatNames_.size();++i)
+            if(seatNames_[i]==name && portraits_[i].isEmpty())portraits_[i]=png;
+        if(observerImages_.contains(name) && observerImages_.value(name).toString().isEmpty())
+            observerImages_[name]=png;
+    }
+    pending_[slot]=queued_.isEmpty()?QString():queued_.takeFirst();
+    for(const auto& item:pending_)if(!item.isEmpty()){emit changed();return;}
+    encode();
+}
+void ReplayVideo::encode() {
+    portraitTimeout_.stop();
+    pending_.clear();
+    queued_.clear();
+    if(!job_)return;
+    // 单打按导出视角，双打按录像原始四席。空头像保留位置。
+    QFile file(job_->filePath("portraits.json"));
+    if(file.open(QIODevice::WriteOnly)) {
+        file.write(QJsonDocument(QJsonArray::fromStringList(portraits_)).toJson(QJsonDocument::Compact));
+        file.close();
+    }
+    QJsonObject images;
+    for(auto it=observerImages_.cbegin();it!=observerImages_.cend();++it) {
+        const auto png=it.value().toString();
+        if(png.startsWith("data:image/png;base64,"))images.insert(it.key(),png);
+    }
+    if(!images.isEmpty()) {
+        QFile observers(job_->filePath("observers.json"));
+        if(observers.open(QIODevice::WriteOnly))
+            observers.write(QJsonDocument(images).toJson(QJsonDocument::Compact));
+    }
     process_.setWorkingDirectory(job_->path());
     timeout_.start(240000);
-    QStringList args{"--render-replay",client_.dataRoot(),engine->superPreRoot(),
-        QString::number(first),QString::number(last),QString::number(session.replayPerspective()),QString::number(speed)};
-    if(chat && session.hasReplayChat())args.append("--with-chat");
-    process_.start(program_,args);
+    process_.start(program_,arguments_);
     emit changed();
 }
 void ReplayVideo::complete(int code) {
     timeout_.stop();
+    portraitTimeout_.stop();
+    pending_.clear();queued_.clear();
+    arguments_.clear();seatNames_.clear();portraits_.clear();observerImages_.clear();
     if(!cancelled_ && code==Ok && job_) {
         const auto path=job_->filePath("video.mp4");
         const auto size=QFileInfo(path).size();

@@ -18,6 +18,31 @@ Item {
     Component { id: responseComponent; App.ResponseDialog {} }
     Component { id: pileBadge; App.MetricBadge { onSleeve:true; textObjectName:"total" } }
     Component { id: avatarComponent; App.AccountAvatar { width: 58; height: 58 } }
+    Component {
+        id: waitingExporter
+        QtObject {
+            property bool busy: false
+            property var pendingPortraits: []
+            property var received: ({})
+            property int progress: 0
+            property string error: ""
+            property string folder: ""
+            property string savedPath: ""
+            function clearError() {}
+            function start(first,last,rate,chat,images,observers,waitForPortraits) {
+                received={}
+                pendingPortraits=waitForPortraits ? ["first","second"] : []
+                busy=true
+            }
+            function cancel() { busy=false;pendingPortraits=[] }
+            function providePortrait(slot,name,png) {
+                received[name]=png
+                const next=pendingPortraits.slice()
+                next[slot]=""
+                pendingPortraits=next.some(n=>!!n) ? next : []
+            }
+        }
+    }
     Component { id: ratingComponent; App.AccountRating {} }
     QtObject {
         id: ratedAccount
@@ -3953,6 +3978,77 @@ Item {
             } finally {
                 ui.avatarLookupEnabled=false
                 a.endpoint=b.endpoint=endpoint
+                s.leave()
+            }
+        }
+        function test_zzzExportPortraitWait(){
+            const s=client.session,panel=item("replayPanel"),hud=item("fieldStatusPanel")
+            const a=item("playerAvatar-0"),b=item("playerAvatar-1"),old=panel.exporter,previous=ui.videoExport
+            const recorder=createTemporaryObject(waitingExporter,ui.contentItem)
+            try {
+                ui.width=1920;ui.height=1080
+                verify(testDriver.startChatReplayFixture())
+                s.seekReplay(1)
+                tryCompare(panel,"visible",true)
+                ui.videoExport=recorder
+                panel.exporter=recorder
+                waitForRendering(hud)
+                a.pendingRequest={abort:function(){}}
+                b.pendingRequest={abort:function(){}}
+                mouseClick(item("exportVideo"))
+                wait(180)
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/clicked.png")
+                compare(recorder.pendingPortraits.length,2)
+                compare(item("exportProgress").text,"正在加载头像")
+                mouseClick(item("cancelVideoExport"))
+                compare(recorder.busy,false)
+                mouseClick(item("exportVideo"))
+                a.imageSource=Qt.resolvedUrl("../../qml/art/rps-paper.svg")
+                a.pendingRequest=null
+                tryVerify(()=>!!recorder.received[a.accountName]?.startsWith("data:image/png;base64,"))
+                compare(item("exportProgress").text,"正在加载头像")
+                verify(!(b.accountName in recorder.received))
+                b.imageSource=Qt.resolvedUrl("../../qml/art/rps-rock.svg")
+                b.pendingRequest=null
+                tryCompare(item("exportProgress"),"text","正在导出  0%")
+                verify(recorder.received[b.accountName].startsWith("data:image/png;base64,"))
+                verify(recorder.received.first!==recorder.received.second)
+                // 署名观战者尚未发言时也能等待其预载头像，缺图立即使用默认图标。
+                recorder.cancel()
+                s.leave()
+                verify(testDriver.startWatcherReplayFixture())
+                s.seekReplay(1)
+                waitForRendering(hud)
+                const observer=item("replayObserver-1")
+                compare(observer.accountName,"小月")
+                observer.pendingRequest={abort:function(){}}
+                recorder.pendingPortraits=["小月","没有头像"]
+                recorder.busy=true
+                tryVerify(()=>recorder.received["没有头像"]==="")
+                verify(!("小月" in recorder.received))
+                observer.imageSource=Qt.resolvedUrl("../../qml/art/rps-scissors.svg")
+                observer.pendingRequest=null
+                tryVerify(()=>!!recorder.received["小月"]?.startsWith("data:image/png;base64,"))
+                recorder.cancel()
+                s.leave()
+                verify(testDriver.startTagReplayFixture())
+                s.playReplay(false)
+                waitForRendering(hud)
+                const partner=item("tagAvatar-1")
+                partner.pendingRequest={abort:function(){}}
+                recorder.pendingPortraits=["B"]
+                recorder.busy=true
+                s.swapReplayView()
+                wait(150)
+                compare(recorder.pendingPortraits.length,1)
+                partner.imageSource=Qt.resolvedUrl("../../qml/art/limited.svg")
+                partner.pendingRequest=null
+                tryVerify(()=>!!recorder.received.B?.startsWith("data:image/png;base64,"))
+                compare(recorder.pendingPortraits.length,0)
+            } finally {
+                a.pendingRequest=b.pendingRequest=null
+                ui.videoExport=previous
+                panel.exporter=old
                 s.leave()
             }
         }
