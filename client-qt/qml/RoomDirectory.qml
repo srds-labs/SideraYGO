@@ -202,10 +202,17 @@ Rectangle {
             Rectangle {
                 width:parent.width;height:1;visible:row.server && row.index>0 && !row.current;color:Theme.borderSoft
             }
+            HoverHandler { id:rowHover }
+            Rectangle {
+                objectName:"roomHighlight"+row.index
+                anchors.fill:parent
+                radius:7;color:row.current?"#a826587b":rowHover.hovered?"#254ea4db":"transparent"
+                Rectangle {visible:row.current;width:3;radius:2;height:parent.height-4;y:2;color:Theme.own}
+            }
             AbstractButton {
                 id:area
                 objectName:"roomRow"+row.index
-                width:parent.width-(more.visible?32:0);height:parent.height;hoverEnabled:true
+                width:parent.width-more.width;height:parent.height;hoverEnabled:true
                 Accessible.name:row.dataRow.name||row.dataRow.address
                 ToolTip.visible:hovered && (nameText.truncated || hostText.truncated)
                 ToolTip.text:(row.dataRow.name+" "+row.dataRow.address).trim()
@@ -214,10 +221,7 @@ Rectangle {
                     root.pickedIndex=row.dataRow.index
                     root.picked(row.dataRow.host,String(row.dataRow.port),row.dataRow.parameter||"")
                 }
-                background:Rectangle {
-                    radius:7;color:row.current?"#a826587b":area.hovered?"#254ea4db":"transparent"
-                    Rectangle {visible:row.current;width:3;radius:2;height:parent.height-4;y:2;color:Theme.own}
-                }
+                background:null
                 Text {x:11;anchors.verticalCenter:parent.verticalCenter;text:row.server?"✦":"└";color:row.server?Theme.own:Theme.muted;font.pixelSize:row.server?19:13}
                 Text {
                     id:nameText;x:row.server?37:31
@@ -243,6 +247,7 @@ Rectangle {
             }
             AbstractButton {
                 id:more;enabled:root.readable;objectName:"roomEdit"+row.index
+                visible:rowHover.hovered;background:null
                 width:32;height:parent.height;anchors.right:parent.right;hoverEnabled:true
                 Accessible.name:"编辑常用房间";onClicked:root.edit(row.dataRow.index)
                 contentItem:Text {text:"···";font.bold:true;color:more.hovered?"white":Theme.secondary;font.pixelSize:19;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter}
