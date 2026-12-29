@@ -10,10 +10,17 @@ Rectangle {
     required property string port
     required property string parameter
     required property point presentationCenter
-    signal picked(string host, string port, string parameter, bool joinNow)
+    signal picked(string host, string port, string parameter)
     signal edited()
     property var presets: [{name:"萌卡联机",host:"mygo.superpre.pro",port:888}]
     property var rooms: []
+    property int pickedIndex: -1
+    function matches(r) {
+        return r && host.trim()===r.host && Number(port)===r.port && parameter===(r.parameter||"")
+    }
+    readonly property int savedIndex: matches(rooms[pickedIndex]) ? pickedIndex : rooms.findIndex(matches)
+    // 无参收藏和预设可能使用同一地址。星标按内容匹配，高亮保留玩家点中的行。
+    readonly property int selectedIndex: pickedIndex<0 && !parameter ? -1 : savedIndex
     property bool concealed: false
     property bool readable: true
     readonly property bool hasParameters: rooms.some(r=>!!r.parameter)
@@ -22,6 +29,7 @@ Rectangle {
     function reload() {
         const data=client.roomBookmarks()
         readable=!!data.rooms
+        pickedIndex=-1
         rooms=data.rooms || []
         search.text=""
         list.positionViewAtBeginning()
@@ -85,11 +93,18 @@ Rectangle {
         }
         if(!client.saveRoomBookmarks(next)){editor.error="无法保存常用房间";return}
         search.text=""
+        const editedCurrent=editor.index>=0 && editor.index===savedIndex
+        const saved=editor.index<0?next.length-1:editor.index
+        pickedIndex=remove?-1:saved
         rooms=next
+        if(editedCurrent && !remove) {
+            const row=next[saved]
+            root.picked(row.host,String(row.port),row.parameter||"")
+        }
         editor.close()
         root.edited()
         if(!remove)Qt.callLater(()=>{
-            const i=list.model.findIndex(r=>r.index===(editor.index<0?rooms.length-1:editor.index))
+            const i=list.model.findIndex(r=>r.index===saved)
             if(i>=0)list.positionViewAtIndex(i,ListView.Contain)
         })
     }
@@ -121,7 +136,8 @@ Rectangle {
             required property int index
             readonly property var dataRow:modelData
             readonly property bool server:dataRow.server
-            readonly property bool current:server && root.host.trim()===dataRow.host && Number(root.port)===dataRow.port
+            readonly property bool current:root.selectedIndex>=0 ? dataRow.index===root.selectedIndex
+                : server && root.host.trim()===dataRow.host && Number(root.port)===dataRow.port
             readonly property bool wrap:!!param.text && nameText.implicitWidth+param.implicitWidth+46>area.width
             width:list.width-10
             height:server?(root.compact?75:59):wrap?32+param.implicitHeight:40
@@ -135,7 +151,11 @@ Rectangle {
                 Accessible.name:row.dataRow.name||row.dataRow.address
                 ToolTip.visible:hovered && (nameText.truncated || hostText.truncated)
                 ToolTip.text:(row.dataRow.name+" "+row.dataRow.address).trim()
-                onClicked:root.picked(row.dataRow.host,String(row.dataRow.port),row.dataRow.parameter||"",!!row.dataRow.parameter)
+                checked:row.current
+                onClicked:{
+                    root.pickedIndex=row.dataRow.index
+                    root.picked(row.dataRow.host,String(row.dataRow.port),row.dataRow.parameter||"")
+                }
                 background:Rectangle {
                     radius:7;color:row.current?"#a826587b":area.hovered?"#254ea4db":"transparent"
                     Rectangle {visible:row.current;width:3;radius:2;height:parent.height-4;y:2;color:Theme.own}
@@ -144,7 +164,7 @@ Rectangle {
                 Text {
                     id:nameText;x:row.server?37:31
                     y:row.server && hostText.visible?(parent.height-height-hostText.height-2)/2:row.wrap?4:(parent.height-height)/2
-                    width:Math.max(0,parent.width-x-(row.current?32:8)-(row.wrap?0:param.width+6))
+                    width:Math.max(0,parent.width-x-8-(row.wrap?0:param.width+6))
                     text:row.dataRow.name||row.dataRow.address;textFormat:Text.PlainText;elide:Text.ElideRight
                     font.pixelSize:row.server?18:16;font.bold:row.server;color:row.current?Theme.own:Theme.text
                 }
@@ -154,7 +174,6 @@ Rectangle {
                     text:row.dataRow.address;textFormat:Text.PlainText;elide:Text.ElideRight
                     color:row.current?Theme.secondary:Theme.muted;font.family:"Segoe UI";font.pixelSize:15
                 }
-                Text {visible:row.current;anchors.right:parent.right;anchors.rightMargin:10;anchors.verticalCenter:parent.verticalCenter;text:"✓";color:Theme.own;font.pixelSize:19}
                 Text {
                     id:param
                     text:row.dataRow.parameter?(root.concealed?"••••••":row.dataRow.parameter):""

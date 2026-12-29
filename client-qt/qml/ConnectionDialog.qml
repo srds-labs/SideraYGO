@@ -118,11 +118,10 @@ AnimatedDialog {
         x:1;y:70;width:Math.min(348,parent.width*0.41);height:parent.height-y-14
         host:address.text;port:dialog.portNumberText;parameter:password.text
         presentationCenter:dialog.presentationCenter
-        onPicked:(serverName,portText,param,joinNow)=>{
+        onPicked:(serverName,portText,param)=>{
             dialog.resetFeedback()
             address.text=serverName;dialog.setPort(portText);password.text=param
-            if(joinNow)joinButton.click()
-            else dialog.focusParameter()
+            dialog.focusParameter()
         }
         onEdited:dialog.resetFeedback()
     }
@@ -133,7 +132,6 @@ AnimatedDialog {
     readonly property string accountName: account.loggedIn ? account.username.trim() : ""
     property string lastAccountName: ""
     property var lists: []
-    readonly property bool localRoom: creating && localHost.currentIndex === 0
     readonly property bool playing: session.inDuel || session.siding
     readonly property bool needsLeaveConfirmation: !session.observer && (session.siding || (session.inDuel && !session.info.finished))
     // 收起入房表单时保留原尺寸，避免退出动画里闪过对局连接页。
@@ -153,7 +151,6 @@ AnimatedDialog {
         field.forceActiveFocus()
         field.selectAll()
     }
-    onLocalRoomChanged: resetFeedback()
     function focusParameter() {
         if (opened && !creating && !showSession && joinButton.enabled) password.forceActiveFocus()
     }
@@ -185,30 +182,24 @@ AnimatedDialog {
         anchors.topMargin:dialog.joining?89:72;anchors.bottomMargin:dialog.joining?24:16
         anchors.leftMargin:dialog.joining?directory.width+32:22;anchors.rightMargin:dialog.joining?32:22
         Text {visible:dialog.joining;text:"连接信息";font.pixelSize:19;font.bold:true;color:Theme.text}
-        Section { title: "连接信息"; visible: dialog.creating && !dialog.showSession }
+        Section { title: "本机局域网"; visible: dialog.creating && !dialog.showSession }
         Fields {
             visible: !dialog.showSession
             columns:dialog.joining?2:4;rowSpacing:dialog.joining?15:8;columnSpacing:dialog.joining?17:12
-            FieldLabel { visible: dialog.creating; text: "创建位置" }
-            Segment {
-                id: localHost; objectName: "roomLocation"; visible: dialog.creating; Layout.columnSpan: 3
-                labels: ["本机局域网","远程服务器"]; symbols: ["local","server"]
-            }
-            FieldLabel { visible: dialog.creating && !dialog.localRoom; text: "服务器" }
             Field {
-                id: address; objectName: "serverAddress"; visible: !dialog.localRoom
+                id: address; objectName: "serverAddress"; visible: !dialog.creating
                 text: directory.presets[0].host;caption:"服务器";maximumLength:255;Layout.preferredWidth:dialog.joining?272:180
                 onTextEdited:{dialog.resetFeedback();if(dialog.joining)password.clear()}
             }
             FieldLabel { visible:dialog.creating;text: "端口" }
             Field {
                 id: port; objectName: "roomPort"
-                Layout.preferredWidth: dialog.joining?128:180; Layout.columnSpan: dialog.localRoom ? 3 : 1
+                Layout.preferredWidth: dialog.joining?128:180; Layout.columnSpan: dialog.creating ? 3 : 1
                 text:String(directory.presets[0].port);caption:"端口"
                 onTextEdited:{dialog.resetFeedback();if(dialog.joining)password.clear()}
                 validator: RegularExpressionValidator { regularExpression: /[0-9]{1,5}/ }
                 property string otherPort: "7911"
-                property bool local: dialog.localRoom
+                property bool local: dialog.creating
                 onLocalChanged: {
                     const previous = text
                     text = otherPort
@@ -226,8 +217,6 @@ AnimatedDialog {
             FieldLabel {visible:dialog.creating;text:"房间密码"}
             Field {
                 id: password; objectName: "roomParameter"; maximumLength: 19
-                onAccepted: if (!dialog.creating && !inputMethodComposing && joinButton.visible && joinButton.enabled)
-                    joinButton.click()
                 caption:"入房参数";Layout.columnSpan:dialog.joining?2:1
                 echoMode:(dialog.joining?directory.concealed:!revealCreate.checked)?TextInput.Password:TextInput.Normal
                 rightPadding:40;placeholderText:dialog.creating?"可留空":"房间名或密码，可留空"
@@ -239,9 +228,9 @@ AnimatedDialog {
                 }
                 Layout.preferredWidth: 180
                 // 入房参数可能包含房名和规则，不能沿用为新房间的密码。
-                property var drafts: ["","",""]
+                property var drafts: ["",""]
                 property int savedMode: 0
-                readonly property int modeIndex: !dialog.creating ? 0 : dialog.localRoom ? 1 : 2
+                readonly property int modeIndex: dialog.creating ? 1 : 0
                 onModeIndexChanged: {
                     drafts[savedMode] = text
                     savedMode = modeIndex
@@ -295,7 +284,7 @@ AnimatedDialog {
             visible: dialog.playing || !!text
             Layout.fillWidth: true; Layout.minimumWidth: 0
             Layout.preferredHeight: dialog.playing ? 24 : implicitHeight
-            readonly property bool localAttempt: dialog.attempted && dialog.localRoom
+            readonly property bool localAttempt: dialog.attempted && dialog.creating
             readonly property bool startingHost: localAttempt && client.engine.busy
             readonly property string failure: {
                 if (!dialog.attempted || dialog.session.joined || startingHost) return ""
@@ -316,12 +305,22 @@ AnimatedDialog {
             Layout.fillWidth:true
             IconAction {
                 visible:dialog.joining && !dialog.session.active;enabled:directory.readable
-                objectName:"bookmarkRoom";symbol:"save";caption:true;text:"存为常用";font.pixelSize:16
+                id:bookmark
+                objectName:"bookmarkRoom";caption:true;font.pixelSize:16
+                readonly property bool saved:directory.savedIndex>=0
+                text:saved?"已存为常用":"存为常用"
+                hint:saved?"编辑常用房间":text
+                symbol:saved?"star-filled":"star"
+                iconSize:22
+                graphic:ControlIcon {
+                    anchors.centerIn:parent;width:bookmark.iconSize*2;height:width;scale:0.5
+                    kind:bookmark.symbol;ink:bookmark.saved?"#ffd365":bookmark.ink
+                }
                 onClicked:{
                     dialog.resetFeedback()
                     if(!address.text.trim())return dialog.invalid(address,"请输入服务器地址")
                     if(!port.acceptableInput || Number(port.text)<1 || Number(port.text)>65535)return dialog.invalid(port,"端口范围为 1–65535")
-                    directory.edit(-1)
+                    directory.edit(directory.savedIndex)
                 }
             }
             Label {
@@ -344,7 +343,7 @@ AnimatedDialog {
                 visible:!dialog.showSession;enabled:!dialog.session.active && !client.engine.busy
                 onClicked:{
                     dialog.resetFeedback()
-                    if (!dialog.localRoom && !address.text.trim()) return dialog.invalid(address,"请输入服务器地址")
+                    if (!dialog.creating && !address.text.trim()) return dialog.invalid(address,"请输入服务器地址")
                     if (!port.acceptableInput || Number(port.text)<1 || Number(port.text)>65535)
                         return dialog.invalid(port,"端口范围为 1–65535")
                     if (!nickname.text.trim()) return dialog.invalid(nickname,"请输入昵称")
@@ -353,8 +352,7 @@ AnimatedDialog {
                     else {
                         const settings={mode:mode.currentIndex,rule:rule.currentIndex,lp:life.value,hand:hand.value,draw:draw.value,time:time.value,
                             banlist:banlist.currentIndex>=0?dialog.lists[banlist.currentIndex].hash:0,noCheck:noCheck.checked,noShuffle:noShuffle.checked}
-                        if(dialog.localRoom)client.engine.hostRoom(Number(port.text),nickname.text,roomName.text,password.text,settings)
-                        else dialog.session.createRoom(address.text,Number(port.text),nickname.text,roomName.text,password.text,settings)
+                        client.engine.hostRoom(Number(port.text),nickname.text,roomName.text,password.text,settings)
                     }
                 }
             }

@@ -247,13 +247,15 @@ Item {
             visible: !status.homeProfile
             anchors.fill: parent
             readonly property real center: player.columnCenter
+            TextMetrics { id: activeNameSize; font: nameLabel.font; text: nameLabel.doubles ? nameLabel.text : "" }
+            TextMetrics { id: partnerNameSize; font: partnerLabel.font; text: partnerLabel.text }
             Text {
                 id: nameLabel
                 objectName: "playerName-" + player.relativePlayer
                 y: 79 * player.unit; height: 24 * player.unit
                 readonly property bool doubles: !!status.info.tag && !status.practiceMode
                 readonly property real available: parent.width - 23 * player.unit
-                width: doubles ? Math.min(implicitWidth,available*0.55) : available
+                width: doubles ? Math.min(Math.ceil(activeNameSize.advanceWidth),available*0.55) : available
                 x: score.center-(width+(doubles?partnerLabel.width:0))/2
                 text: doubles ? (player.accountName || "—") : player.playerName
                 textFormat: Text.PlainText
@@ -265,7 +267,7 @@ Item {
                 id: partnerLabel
                 visible: nameLabel.doubles
                 x: nameLabel.x+nameLabel.width; y: nameLabel.y; height: nameLabel.height
-                width: Math.min(implicitWidth,nameLabel.available-nameLabel.width)
+                width: Math.min(Math.ceil(partnerNameSize.advanceWidth),nameLabel.available-nameLabel.width)
                 text: visible ? "  /  "+((player.opponent ? status.info.opponentPartner : status.info.ownPartner) || "—") : ""
                 textFormat: Text.PlainText; elide: Text.ElideRight; color: Theme.secondary
                 font.family: status.uiFontFamily; font.pixelSize: 14 * player.unit

@@ -29,6 +29,7 @@ class DuelSession : public QObject {
     Q_PROPERTY(bool arenaSpectator READ arenaSpectator NOTIFY changed)
     Q_PROPERTY(bool host READ host NOTIFY changed)
     Q_PROPERTY(bool ready READ ready NOTIFY changed)
+    Q_PROPERTY(int tagSeatTarget READ tagSeatTarget NOTIFY changed)
     Q_PROPERTY(bool readyPending READ readyPending NOTIFY changed)
     Q_PROPERTY(QString status READ status NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
@@ -183,7 +184,8 @@ public:
         if(!tagDuel())return team;
         return team*2+(state_.started || state_.winner>=0 ? state_.tagPartner[state_.perspectivePlayer^side] : 0);
     }
-    Q_INVOKABLE void changeTagSeat();
+    int tagSeatTarget() const { return inLobby() && seatChangeTimer_.isActive() ? targetSeat_ : -1; }
+    Q_INVOKABLE void changeTagSeat(int target);
     bool host() const { return host_; }
     bool ready() const { return ready_; }
     bool readyPending() const { return inLobby() && readyPending_; }
@@ -450,6 +452,9 @@ private:
     QString status_=QStringLiteral("未连接"), error_;
     QString names_[4];
     bool readiness_[4]={false,false,false,false};
+    QTimer seatChangeTimer_;
+    int targetSeat_=-1, visitedSeats_=0;
+    void requestNextSeat();
     int tagClockSeat_=-1;
     bool votedSurrender_=false;
     int seat_=7, version_=0x1362, watchers_=0, roomMode_=0;

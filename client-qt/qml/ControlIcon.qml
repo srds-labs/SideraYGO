@@ -24,7 +24,15 @@ Canvas {
         function circle(x,y,r) {
             ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.stroke()
         }
-        if(kind==="speaker") {
+        if(kind==="star" || kind==="star-filled") {
+            ctx.beginPath()
+            ctx.moveTo(12,2)
+            for(const [x,y] of [[15.1,8.3],[22,9.3],[17,14.2],[18.2,21.1],[12,17.8],
+                                [5.8,21.1],[7,14.2],[2,9.3],[8.9,8.3]])ctx.lineTo(x,y)
+            ctx.closePath()
+            if(kind==="star-filled")ctx.fill()
+            ctx.stroke()
+        } else if(kind==="speaker") {
             stroke(3,9,7,9,12,5,12,19,7,15,3,15,3,9)
             for(const r of [5,9]) {
                 ctx.beginPath();ctx.arc(12,12,r,-0.74,0.74);ctx.stroke()

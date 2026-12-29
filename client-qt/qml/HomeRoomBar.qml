@@ -165,12 +165,27 @@ Rectangle {
                         readonly property var occupant:room.seats[team.index*2+index]||({})
                         objectName:"tagSeat"+(team.index*2+index)
                         x:0;y:30+index*71;width:parent.width;height:64;radius:6
-                        color:Qt.alpha(team.tone,occupant.name?0.13:0.035)
+                        readonly property bool pending: room.session.tagSeatTarget===occupant.seat
+                        color:Qt.alpha(team.tone,occupant.name?0.13:pick.hovered||pending?0.19:0.035)
+                        AbstractButton {
+                            id:pick;objectName:"pickTagSeat"+slot.occupant.seat
+                            anchors.fill:parent;visible:!slot.occupant.name
+                            enabled:visible && !room.choosingDeck && !room.session.ready
+                                && !room.session.readyPending && room.session.tagSeatTarget<0
+                            hoverEnabled:true
+                            Accessible.name:"入座 "+(slot.occupant.seat+1)
+                            onClicked:room.session.changeTagSeat(slot.occupant.seat)
+                            contentItem:Text {
+                                text:slot.pending?"换座中…":pick.hovered?"入座":"＋  空位"
+                                color:pick.enabled||slot.pending?team.tone:Theme.muted
+                                font.pixelSize:16;horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
+                            }
+                        }
                         Rectangle {width:2;height:parent.height;color:team.tone;opacity:slot.occupant.name?1:0.25}
                         Text {
-                            id:seatName;x:12;y:slot.occupant.name?8:20
+                            id:seatName;x:12;y:8;visible:!!slot.occupant.name
                             width:parent.width-x-(kick.visible?32:8);elide:Text.ElideRight;textFormat:Text.PlainText
-                            text:slot.occupant.name||"空位";font.pixelSize:16;font.bold:!!slot.occupant.name
+                            text:slot.occupant.name||"";font.pixelSize:16;font.bold:!!slot.occupant.name
                             color:slot.occupant.name?team.tone:Theme.muted
                             HoverHandler {id:over}
                             ToolTip.visible:truncated&&over.hovered;ToolTip.text:text
@@ -194,12 +209,6 @@ Rectangle {
             }
         }
     }
-    IconAction {
-        visible:room.tag&&!room.session.observer;objectName:"tagChangeSeat"
-        anchors.right:parent.right;anchors.rightMargin:12;y:56;symbol:"swap";caption:true;text:"换座"
-        enabled:!room.full&&!room.choosingDeck&&!room.session.ready&&!room.session.readyPending
-        onClicked:room.session.changeTagSeat()
-    }
     component RoomButton: UiButton {
         id: action
         Layout.fillWidth: true; Layout.preferredWidth: 120; Layout.preferredHeight: 45
@@ -208,7 +217,7 @@ Rectangle {
     }
     RowLayout {
         x: 17; y: room.tag?282:230; height: 46; width: parent.width - 34; spacing: 10
-        enabled: !room.choosingDeck
+        enabled: !room.choosingDeck && (!room.tag || room.session.tagSeatTarget<0)
         IconAction {
             symbol: room.session.observer ? "swap" : "view"; caption: true
             objectName: "roomRole"

@@ -87,6 +87,7 @@ Item {
                 mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
                 compare(field("serverAddress").text,directory.presets[0].host)
                 compare(field("roomPort").text,String(directory.presets[0].port))
+                compare(field("bookmarkRoom").symbol,"star")
                 param.text=sample
                 mouseClick(field("bookmarkRoom"));tryCompare(editor,"opened",true)
                 input("roomBookmarkName").text="周五双打"
@@ -95,6 +96,10 @@ Item {
                 compare(input("savedRoomParameter").text,sample)
                 mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
                 verify(testDriver.roomParametersProtected(sample))
+                compare(field("bookmarkRoom").symbol,"star-filled")
+                mouseClick(field("bookmarkRoom"));tryCompare(editor,"opened",true)
+                compare(input("roomBookmarkName").text,"周五双打")
+                editor.close();tryCompare(editor,"visible",false)
                 dialog.close();tryCompare(dialog,"visible",false)
                 dialog.open();tryCompare(dialog,"opened",true)
                 tryCompare(list,"count",2)
@@ -102,13 +107,27 @@ Item {
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/saved-rooms.png")
                 mouseClick(field("savedParameterVisibility"));verify(directory.concealed)
                 mouseClick(field("savedParameterVisibility"));verify(!directory.concealed)
+                mouseClick(findChild(list.itemAtIndex(1),"roomRow1"))
+                compare(param.text,sample)
+                verify(findChild(list.itemAtIndex(1),"roomRow1").checked)
+                verify(!findChild(list.itemAtIndex(0),"roomRow0").checked)
+                verify(!client.session.active)
                 param.text="old"
+                compare(field("bookmarkRoom").symbol,"star")
                 mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
                 tryCompare(param,"activeFocus",true);compare(param.text,"");verify(!client.session.active)
                 mouseClick(findChild(list.itemAtIndex(1),"roomEdit1"));tryCompare(editor,"opened",true)
                 mouseClick(input("rememberRoomParameter"))
                 mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
                 verify(!client.roomBookmarks().rooms[0].parameter)
+                mouseClick(findChild(list.itemAtIndex(1),"roomRow1"))
+                verify(findChild(list.itemAtIndex(1),"roomRow1").checked)
+                compare(param.text,"")
+                compare(field("bookmarkRoom").symbol,"star-filled")
+                mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
+                verify(findChild(list.itemAtIndex(0),"roomRow0").checked)
+                verify(!findChild(list.itemAtIndex(1),"roomRow1").checked)
+                verify(!client.session.active)
                 field("roomSearch").text="周五"
                 tryCompare(list,"count",2)
                 field("roomSearch").text="找不到"
@@ -123,6 +142,8 @@ Item {
             }
         }
         function test_fourPlayerLobby() {
+            ui.requestActivate()
+            tryCompare(ui,"active",true)
             const port=testDriver.listenSideLobby(false,false,true)
             const sample="T#本机双打"
             const dialog=findChild(ui,"connectionDialog")
@@ -132,6 +153,12 @@ Item {
                 dialog.open();tryCompare(dialog,"opened",true)
                 const index=list.count-1
                 mouseClick(findChild(list.itemAtIndex(index),"roomRow"+index))
+                compare(findChild(dialog.contentItem,"roomParameter").text,sample)
+                verify(!client.session.active && dialog.opened)
+                tryCompare(findChild(dialog.contentItem,"roomParameter"),"activeFocus",true)
+                keyClick(Qt.Key_Return)
+                verify(!client.session.active && dialog.opened)
+                mouseClick(findChild(dialog.contentItem,"joinRoomButton"))
                 tryCompare(client.session,"inLobby",true)
                 tryVerify(()=>testDriver.receivedTagParameter(sample))
                 tryCompare(dialog,"visible",false)
@@ -142,7 +169,8 @@ Item {
             const bar=findChild(ui,"roomLobbyControls")
             tryVerify(()=>bar.full && bar.visible && bar.tag)
             verify(!bar.canStart)
-            verify(!findChild(bar,"tagChangeSeat").enabled)
+            verify(!findChild(bar,"tagChangeSeat"))
+            verify(!findChild(bar,"pickTagSeat3").visible)
             for(let i=0;i<4;++i)verify(findChild(bar,"tagSeat"+i).visible)
             testDriver.roomPacket(0x13,"10")
             testDriver.roomPacket(0x21,"09")
@@ -151,12 +179,25 @@ Item {
             tryVerify(()=>!bar.canStart)
             wait(250)
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/tag-lobby.png")
+            testDriver.roomPacket(0x21,"3b")
+            const empty=findChild(bar,"pickTagSeat3")
+            tryCompare(empty,"visible",true)
+            verify(!empty.enabled)
+            testDriver.roomPacket(0x21,"0a")
+            tryCompare(empty,"enabled",true)
+            mouseClick(empty)
+            tryCompare(client.session,"tagSeatTarget",3)
+            verify(!empty.enabled)
+            testDriver.roomPacket(0x21,"03")
+            testDriver.roomPacket(0x13,"13")
+            tryVerify(()=>bar.seats[3].self && client.session.tagSeatTarget===-1)
+            verify(findChild(bar,"pickTagSeat0").enabled)
         }
         function test_roomDraftsStayWithLocation() {
             const dialog=findChild(ui,"connectionDialog")
             dialog.open();tryCompare(dialog,"opened",true)
             const field=name=>findChild(dialog.contentItem,name)
-            const tabs=field("roomTabs"), location=field("roomLocation")
+            const tabs=field("roomTabs")
             const port=field("roomPort"), param=field("roomParameter")
             try {
                 port.text="9876";param.text="入房参数"
@@ -164,19 +205,17 @@ Item {
                 compare(port.text,"7911")
                 compare(param.text,"")
                 port.text="7912";param.text="本机测试"
-                location.currentIndex=1
-                compare(port.text,"9876")
-                compare(param.text,"")
-                param.text="远程测试"
+                verify(!field("roomLocation"))
+                verify(!field("serverAddress").visible)
+                compare(field("roomMode").labels.length,3)
                 tabs.currentIndex=0
                 compare(param.text,"入房参数")
+                compare(port.text,"9876")
                 tabs.currentIndex=1
-                compare(param.text,"远程测试")
-                location.currentIndex=0
                 compare(port.text,"7912")
                 compare(param.text,"本机测试")
             } finally {
-                location.currentIndex=0;tabs.currentIndex=0
+                tabs.currentIndex=0
             }
         }
     }

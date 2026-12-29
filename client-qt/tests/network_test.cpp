@@ -63,6 +63,35 @@ QByteArray replayCache(const QList<QByteArray>& frames) {
 class NetworkTest:public QObject {
     Q_OBJECT
 private slots:
+    void tagSeatFollowsAcknowledgements() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QByteArray info(20,0);info[5]=2;
+        const auto type=[](int seat){return wire::packet(0x13,QByteArray(1,char(seat)));};
+        const auto enter=[](int seat){return wire::packet(0x20,wire::utf16("player",20)+QByteArray(1,char(seat)));};
+        peer->write(wire::packet(0x12,info)+type(7));
+        QTRY_VERIFY(s.inLobby());
+        QSignalSpy sent(&s,&DuelSession::packetSent);
+        s.changeTagSeat(3);
+        s.changeTagSeat(2);
+        QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.first().first().toInt(),0x20);
+        peer->write(enter(0)+type(0));
+        QTRY_COMPARE(sent.size(),2);
+        peer->write(enter(3)+wire::packet(0x21,QByteArray(1,1))+type(1));
+        QTRY_COMPARE(s.tagSeatTarget(),-1);
+        QVERIFY(!s.error().isEmpty());
+        QVERIFY(s.players()[1].toMap()["self"].toBool());
+        s.changeTagSeat(3);
+        QCOMPARE(sent.size(),2);
+        s.changeTagSeat(2);
+        QCOMPARE(sent.size(),3);
+        peer->write(wire::packet(0x21,QByteArray(1,0x12))+type(2));
+        QTRY_COMPARE(s.tagSeatTarget(),-1);
+        QVERIFY(s.error().isEmpty());
+        QVERIFY(s.players()[2].toMap()["self"].toBool());
+    }
     void tagTimeConfirmationFollowsIncomingSwap() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));

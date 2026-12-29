@@ -1415,7 +1415,8 @@ Item {
             compare(findChild(dialog.contentItem,"roomMode").currentIndex,1)
             const advanced = findChild(dialog.contentItem, "roomAdvanced")
             mouseClick(advanced)
-            findChild(dialog.contentItem,"roomLocation").currentIndex = 1
+            verify(!findChild(dialog.contentItem,"roomLocation"))
+            verify(!findChild(dialog.contentItem,"serverAddress").visible)
             wait(120)
             waitForRendering(ui.contentItem)
             verify(button.mapToItem(dialog.contentItem,0,0).y+button.height<=dialog.contentItem.height+1)
@@ -1426,7 +1427,6 @@ Item {
             mouseClick(lp.up.indicator); compare(lp.value,8000)
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/room-advanced.png")
             advanced.checked = false
-            findChild(dialog.contentItem,"roomLocation").currentIndex = 0
             tabs.currentIndex=0
             dialog.close();tryCompare(dialog,"visible",false)
         }

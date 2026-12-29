@@ -144,6 +144,12 @@ DuelSession::DuelSession(QObject* parent):QObject(parent) {
     connect(this,&DuelSession::changed,this,[this]{
         if(inactivityTimer_.isActive() && !canWarnInactivity())setInactivityWarning(0);
     });
+    seatChangeTimer_.setSingleShot(true);
+    connect(&seatChangeTimer_,&QTimer::timeout,this,[this] {
+        if(!inLobby())return;
+        error_=names_[targetSeat_].isEmpty()?QStringLiteral("换座未确认，请重试。"):QStringLiteral("座位已被占用。");
+        emit changed();
+    });
     connect(&clockTimer_,&QTimer::timeout,this,[this]{if(active_ && timePlayer_>=0 && timeLeft_[timePlayer_]>0){--timeLeft_[timePlayer_];emit changed();}});
     timeout_.setSingleShot(true); timeout_.setInterval(10000);
     connect(&timeout_,&QTimer::timeout,this,[this]{fail(QStringLiteral("连接或入房超时"));});
@@ -257,6 +263,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     chatClock_.invalidate();replayRounds_.clear();replayReceipts_.clear();startedRounds_=receivedReplays_=0;
     arenaDuel_=false;
     replayMatch_=QUuid::createUuid();
+    seatChangeTimer_.stop();
     socket_->abort(); incoming_.clear(); state_=DuelState{}; chatSeatSwap_=0; pendingOverlayMoves_.clear(); clearRequest(); messageOffset_=chatOffset_=0; messages_.clear(); chatMessages_.clear(); chatEntries_.clear(); chatNotice_.clear(); lastPrompt_.clear();
     presentationTimer_.stop();pendingPresentation_.clear();
     clockTimer_.stop();timeLimit_=0;timePlayer_=-1;timeLeft_[0]=timeLeft_[1]=0;
@@ -743,14 +750,23 @@ QVariantMap DuelSession::info() const {
     data.insert("waiting",waiting_);
     data.insert("ownTime",timeLeft_[state_.perspectivePlayer]);data.insert("opponentTime",timeLeft_[state_.perspectivePlayer^1]);return data;
 }
-void DuelSession::changeTagSeat() {
-    // 协议只能请求下一个空位，实际座次等服务器广播。
-    if(!tagDuel() || !inLobby() || observer() || ready_ || readyPending_)return;
-    for(const auto& name:names_)if(name.isEmpty()){send(0x20);return;}
+void DuelSession::changeTagSeat(int target) {
+    if(!tagDuel() || !inLobby() || ready_ || readyPending_ || tagSeatTarget()>=0
+       || target<0 || target>=seatCount() || target==seat_ || !names_[target].isEmpty())return;
+    error_.clear();
+    targetSeat_=target;
+    visitedSeats_=observer()?0:1<<seat_;
+    requestNextSeat();
+    emit changed();
 }
-void DuelSession::setObserver(bool value) {if(arenaDuel_ && wantObserver_)return; if(inLobby() && !readyPending_ && value!=observer()) send(value?0x21:0x20);}
+void DuelSession::requestNextSeat() {
+    // 标准协议不带目标座号。每次仅发一条请求，收到本人座次确认后才继续。
+    seatChangeTimer_.start(3000);
+    send(0x20);
+}
+void DuelSession::setObserver(bool value) {if(arenaDuel_ && wantObserver_)return; if(inLobby() && tagSeatTarget()<0 && !readyPending_ && value!=observer()) send(value?0x21:0x20);}
 void DuelSession::setReady(bool value) {
-    if(!inLobby() || observer() || readyPending_ || value==ready_) return;
+    if(!inLobby() || observer() || tagSeatTarget()>=0 || readyPending_ || value==ready_) return;
     if(value&&!deckSent_) {error_=QStringLiteral("请在首页卡盒中选择卡组"); emit changed(); return;}
     // 在服务器回报座位状态前锁定本次提交，避免连续点击或换组造成桌面与房间不一致。
     readyPending_=true;
@@ -771,7 +787,7 @@ bool DuelSession::submitDeck(const QUrl& url) {
     return true;
 }
 bool DuelSession::submitDeckData(const QVariantMap& data) {
-    if(!joined_ || inDuel_ || observer() || ready_ || readyPending() || sideSubmitted_ || (gameNumber_>0 && !siding_))return false;
+    if(!joined_ || inDuel_ || observer() || tagSeatTarget()>=0 || ready_ || readyPending() || sideSubmitted_ || (gameNumber_>0 && !siding_))return false;
     DeckList next;
     if(!DeckList::fromData(data,next,error_)) {emit changed();return false;}
     // 只采信当前房间 HostInfo 的 no_check_deck（后一个字节是 no_shuffle_deck）。
@@ -865,6 +881,17 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             error_.clear();
         }
         host_=(type&0xf0)!=0;
+        if(tagSeatTarget()>=0) {
+            seatChangeTimer_.stop();
+            if(seat_!=targetSeat_) {
+                if(!names_[targetSeat_].isEmpty())error_=QStringLiteral("座位已被占用。");
+                else if(observer() || (visitedSeats_ & (1<<seat_)))error_=QStringLiteral("无法换到该座位。");
+                else {
+                    visitedSeats_|=1<<seat_;
+                    requestNextSeat();
+                }
+            }
+        }
         break;
     }
     case 0x20: {auto n=wire::text(r.take(40)); int seat=r.u8(); r.end(); if(seat>=4) throw Error("房间座位无效"); names_[seat]=n;emit soundRequested("playerenter");break;}
@@ -890,7 +917,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         break;
     }
     case 0x22: watchers_=r.u16(); r.end(); break;
-    case 0x15: r.end(); openingDeckCounts_.clear(); if(siding_ && sideSubmitted_)deck_=pendingDeck_;siding_=sideSubmitted_=false; inDuel_=true; ready_=false; resultPending_=duelEnded_=false; error_.clear(); status_=observer()?QStringLiteral("正在观战"):QStringLiteral("对战进行中"); clearRequest(); break;
+    case 0x15: r.end(); seatChangeTimer_.stop(); openingDeckCounts_.clear(); if(siding_ && sideSubmitted_)deck_=pendingDeck_;siding_=sideSubmitted_=false; inDuel_=true; ready_=false; resultPending_=duelEnded_=false; error_.clear(); status_=observer()?QStringLiteral("正在观战"):QStringLiteral("对战进行中"); clearRequest(); break;
     case 0x16:
         r.end();
         if(arenaSpectator() && !gameNumber_ && state_.winner<0) {

@@ -1278,6 +1278,12 @@ end
         QVERIFY(service->hostRoom(port,"p0","tag","",{{"mode",2},{"noShuffle",true},{"noCheck",true},{"time",180}}));
         QTRY_VERIFY_WITH_TIMEOUT(host.joined() || !service->error().isEmpty(),15000);
         QVERIFY2(host.joined(),qPrintable(service->error()+host.error()));
+        QTRY_VERIFY(host.players()[0].toMap()["self"].toBool());
+        host.changeTagSeat(3);
+        QTRY_VERIFY(host.players()[3].toMap()["self"].toBool());
+        QCOMPARE(host.tagSeatTarget(),-1);
+        host.changeTagSeat(0);
+        QTRY_VERIFY(host.players()[0].toMap()["self"].toBool());
         for(int i=1;i<5;++i) {
             QVERIFY(seats[i]->join("127.0.0.1",port,QString("p%1").arg(i),"",i==4));
             QTRY_VERIFY(seats[i]->joined());
