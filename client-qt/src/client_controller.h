@@ -9,6 +9,7 @@
 #include "duel_session.h"
 #include "engine_service.h"
 #include "mycard_service.h"
+#include "connection_history.h"
 #include <QObject>
 #include <memory>
 #include <QUrl>
@@ -48,6 +49,7 @@ class ClientController : public QObject {
     Q_PROPERTY(QObject* deckEditor READ deckEditor CONSTANT)
     Q_PROPERTY(QObject* engine READ engine CONSTANT)
     Q_PROPERTY(QObject* mycard READ mycard CONSTANT)
+    Q_PROPERTY(sidera::ConnectionHistory* connectionHistory READ connectionHistory CONSTANT)
     Q_PROPERTY(bool homeMode READ homeMode NOTIFY sceneChanged)
     Q_PROPERTY(bool liveMode READ liveMode NOTIFY sceneChanged)
     Q_PROPERTY(int hoveredInstance READ hoveredInstance WRITE setHoveredInstance NOTIFY hoveredChanged)
@@ -70,6 +72,7 @@ public:
     QObject* deckEditor() {return &deckEditor_;}
     QObject* engine() {return &engine_;}
     QObject* mycard() {return &mycard_;}
+    ConnectionHistory* connectionHistory() {return &connectionHistory_;}
     bool homeMode() const {return homeEnabled_ && !session_.resultPending() && (!session_.active() || session_.inLobby() || session_.practiceMode()) && !session_.replayMode();}
     Q_INVOKABLE QObject* createWindowDisplay(QObject* window);
     Q_INVOKABLE void enableHome();
@@ -195,6 +198,7 @@ private:
     DuelSession session_;
     EngineService engine_{session_,this};
     MyCardService mycard_{session_,this};
+    ConnectionHistory connectionHistory_{this};
     DeckDocument deckEditor_;
     QObject* openDeckCopy(const DeckList& deck);
     DeckDocument replayDeck_{this};

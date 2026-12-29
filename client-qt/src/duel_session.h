@@ -86,7 +86,9 @@ public:
     bool loadPractice(const QByteArray& cache,bool reset,bool animateOpening=false,
                       const QList<QByteArray>& simulatedSums={},const QList<QByteArray>& history={},const QVariantMap& takeover={});
     ~DuelSession() override;
-    Q_INVOKABLE bool join(const QString& address, int port, const QString& name, const QString& password, bool spectate=false, int version=0x1362);
+    Q_INVOKABLE bool join(const QString& address, int port, const QString& name, const QString& password, bool spectate=false, int version=0x1362, bool remember=false);
+    // 自定义联机对话框的「加入房间」：成功收到服务器 0x12 后发出 roomJoined，供本地入房历史记录。
+    Q_INVOKABLE bool joinRemembering(const QString& address, int port, const QString& name, const QString& password, bool spectate=false) { return join(address, port, name, password, spectate, 0x1362, true); }
     Q_INVOKABLE bool reconnectDuel();
     bool canReconnect() const;
     bool reconnecting() const {return resume_.socket!=nullptr;}
@@ -237,6 +239,8 @@ signals:
     void watchStopped(bool ended);
     void replaySaved(const QUrl& file);
     void deckSubmitted(const QUrl& file);
+    // 成功进房的时刻（收到 0x12 确认）。created=true 表示自己创建的房间（只记录昵称，不记录入房参数）。
+    void roomJoined(const QString& address, int port, const QString& nickname, const QString& password, bool created);
 private:
     friend class EngineService;
     QString engineOverride_;
@@ -435,6 +439,8 @@ private:
     bool resultPending_=false,duelEnded_=false;
     QByteArray incoming_;
     QString address_, nickname_, password_;
+    // 0 不记录，1 加入房间成功时记录入房历史与昵称，2 创建房间成功时只记录昵称。
+    int rememberJoin_=0;
     QString status_=QStringLiteral("未连接"), error_;
     QString names_[4];
     bool readiness_[4]={false,false,false,false};

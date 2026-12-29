@@ -66,6 +66,10 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
     };
     connect(&engine_,&EngineService::replayAvailable,this,keepReplay);
     connect(&session_,&DuelSession::replaySaved,this,keepReplay);
+    // 只有服务器确认进房（0x12）才写入本地入房历史：失败、超时、取消、MyCard 匹配与测试夹具都不经过此信号。
+    connect(&session_,&DuelSession::roomJoined,this,[this](const QString& address,int port,const QString& nickname,const QString& password,bool created){
+        connectionHistory_.rememberJoined(address,port,nickname,password,created);
+    });
     if(!QCoreApplication::organizationName().isEmpty()) {
         session_.setPauseOnEmptySummon(QSettings().value("duel/pauseOnEmptySummon",false).toBool());
         connect(&session_,&DuelSession::pauseOnEmptySummonChanged,this,[this]{

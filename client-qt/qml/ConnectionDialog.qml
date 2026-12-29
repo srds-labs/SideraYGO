@@ -81,6 +81,31 @@ AnimatedDialog {
     property bool attempted: false
     property Item invalidField: null
     property string validationError: ""
+    // 本地记忆：打开对话框时从最近一次成功进入的房间回填服务器/端口/入房参数与最近昵称。
+    property bool nicknameInitialized: false
+    property bool historyFilled: false
+    // 供测试与外部访问下拉弹层（Popup 不是可视子项，findChild 找不到）。
+    readonly property var historyPopupItem: historyPopup
+    function setJoinPort(value) {
+        // 本机创建时 port.text 显示的是本机端口，真正的加入端口暂存在 otherPort。
+        if (dialog.creating && dialog.localRoom) port.otherPort = value
+        else port.text = value
+    }
+    function applyHistory(entry) {
+        if (!entry || !entry.address) return
+        address.text = entry.address
+        setJoinPort(String(entry.port))
+        password.drafts[0] = entry.password || ""
+        if (password.modeIndex === 0) password.text = password.drafts[0]
+        resetFeedback()
+    }
+    function resetHistoryFields() {
+        address.text = "mygo.superpre.pro"
+        setJoinPort("888")
+        password.drafts[0] = ""
+        if (password.modeIndex === 0) password.text = ""
+        resetFeedback()
+    }
     function resetFeedback() {
         attempted = false
         invalidField = null
@@ -99,10 +124,22 @@ AnimatedDialog {
     onOpened: Qt.callLater(focusParameter)
     onAboutToShow: {
         resetFeedback()
-        if (!nickname.text.trim() || lastAccountName !== accountName) {
+        const history = client.connectionHistory
+        const saved = history && history.lastNickname ? history.lastNickname : ""
+        if (!nicknameInitialized || !nickname.text.trim() || lastAccountName !== accountName) {
+            // 重启后优先使用最近一次成功进房时的昵称；没有则沿用账号名或 Player。
             // 协议昵称最多 19 个 UTF-16 单元，避免截断末尾的代理对。
-            nickname.text = accountName.slice(0, nickname.maximumLength).replace(/[\uD800-\uDBFF]$/, "") || "Player"
+            nickname.text = (saved || accountName || "Player").slice(0, nickname.maximumLength).replace(/[\uD800-\uDBFF]$/, "") || "Player"
             lastAccountName = accountName
+            nicknameInitialized = true
+        }
+        // 每次打开都回填最近一次成功进入的房间；从没有历史起保持默认值。
+        if (history && history.entries && history.entries.length) {
+            applyHistory(history.entries[0])
+            historyFilled = true
+        } else if (historyFilled) {
+            resetHistoryFields()
+            historyFilled = false
         }
         showSession=session.joined
         if (!showSession) lists=client.banlists()
@@ -119,7 +156,7 @@ AnimatedDialog {
             id: tabs; objectName: "roomTabs"; visible: !dialog.showSession
             labels: ["加入房间","创建房间"]; symbols: ["join","new"]
             enabled: !dialog.session.active && !client.engine.busy
-            onCurrentIndexChanged: { dialog.resetFeedback(); Qt.callLater(dialog.focusParameter) }
+            onCurrentIndexChanged: { dialog.resetFeedback(); historyPopup.close(); Qt.callLater(dialog.focusParameter) }
         }
         Section { title: "连接信息"; visible: dialog.creating && !dialog.showSession }
         Fields {
@@ -150,7 +187,7 @@ AnimatedDialog {
             FieldLabel { text: "昵称" }
             Field { id: nickname; objectName: "playerNickname"; maximumLength: 19; text: "Player"; Layout.preferredWidth: 180; Layout.columnSpan: dialog.creating ? 3 : 1 }
             FieldLabel { visible: dialog.creating; text: "房间名称" }
-            Field { id: roomName; visible: dialog.creating; maximumLength: 19; text: "我的房间"; Layout.preferredWidth: 180 }
+            Field { id: roomName; objectName: "roomName"; visible: dialog.creating; maximumLength: 19; text: "我的房间"; Layout.preferredWidth: 180 }
             FieldLabel { text: dialog.creating ? "房间密码" : "密码" }
             Field {
                 id: password; objectName: "roomParameter"; maximumLength: 19
@@ -158,6 +195,7 @@ AnimatedDialog {
                     joinButton.click()
                 placeholderText: dialog.creating ? "可留空" : "房间名或入房参数"
                 Layout.preferredWidth: 180
+                rightPadding: dialog.creating ? 11 : 34
                 // 入房参数可能包含房名和规则，不能沿用为新房间的密码。
                 property var drafts: ["","",""]
                 property int savedMode: 0
@@ -166,6 +204,105 @@ AnimatedDialog {
                     drafts[savedMode] = text
                     savedMode = modeIndex
                     text = drafts[modeIndex]
+                }
+                // 「加入房间」右侧下拉：列出成功进过的服务器/端口/入房参数，点选后自动填三项。
+                ControlIcon {
+                    visible: !dialog.creating
+                    anchors.right: parent.right; anchors.rightMargin: 9
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16; kind: "chevron"
+                    rotation: historyPopup.visible ? 180 : 0
+                    ink: historyHover.hovered || historyPopup.visible ? Theme.text : Theme.secondary
+                }
+                MouseArea {
+                    id: historyHover
+                    objectName: "roomParameterHistoryButton"
+                    visible: !dialog.creating
+                    anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+                    width: 32
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        if (historyPopup.visible) historyPopup.close()
+                        else { dialog.resetFeedback(); historyPopup.open() }
+                    }
+                }
+                Popup {
+                    id: historyPopup
+                    objectName: "roomParameterHistoryPopup"
+                    parent: password
+                    x: password.width - width
+                    y: password.height + 4
+                    width: Math.max(password.width, 360)
+                    padding: 6
+                    modal: false
+                    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                    background: AstralGlass { floating: true; tintOpacity: 1 }
+                    // 每次打开从最新一条开始显示，不沿用上次滚动位置。
+                    onOpened: if (historyScroll.contentItem) historyScroll.contentItem.contentY = 0
+                    readonly property var entries: client.connectionHistory ? client.connectionHistory.entries : []
+                    // Popup 的高度取自 contentItem 的隐式高度：列表高度必须同时约束 implicitHeight，
+                    // 否则滚动内容会按全部行数撑开弹层。最多同时显示 6 条，其余滚动（上限 20 条）。
+                    readonly property real listHeight: Math.max(1, Math.min(entries.length, 6)) * 34
+                    implicitHeight: padding * 2 + contentItem.implicitHeight
+                    contentItem: Column {
+                        spacing: 4
+                        width: historyPopup.availableWidth
+                        ScrollView {
+                            id: historyScroll
+                            objectName: "roomParameterHistoryScroll"
+                            visible: historyPopup.entries.length > 0
+                            width: parent.width
+                            height: historyPopup.listHeight
+                            clip: true
+                            contentWidth: availableWidth
+                            contentHeight: historyRows.implicitHeight
+                            ScrollBar.vertical: SideraScrollBar { policy: ScrollBar.AsNeeded }
+                            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                            Column {
+                                id: historyRows
+                                width: historyScroll.availableWidth
+                                spacing: 2
+                                Repeater {
+                                    model: historyPopup.entries
+                                    delegate: Rectangle {
+                                        required property var modelData
+                                        required property int index
+                                        objectName: "roomParameterHistoryItem-" + index
+                                        width: historyRows.width; height: 32; radius: 4
+                                        color: rowHover.hovered ? Theme.buttonHover : "transparent"
+                                        HoverHandler { id: rowHover }
+                                        Label {
+                                            anchors.left: parent.left; anchors.leftMargin: 10; anchors.right: parent.right; anchors.rightMargin: 10
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            text: modelData.label || ""
+                                            color: Theme.text; font.pixelSize: 13; elide: Text.ElideRight
+                                        }
+                                        MouseArea { anchors.fill: parent; onClicked: { dialog.applyHistory(modelData); historyPopup.close() } }
+                                    }
+                                }
+                            }
+                        }
+                        Label {
+                            visible: historyPopup.entries.length === 0
+                            width: parent.width
+                            text: "暂无历史记录：成功进入房间后会保存在这里"
+                            color: Theme.muted; font.pixelSize: 12; wrapMode: Text.Wrap
+                            leftPadding: 6; topPadding: 4; bottomPadding: 4
+                        }
+                        Item {
+                            width: parent.width
+                            height: clearButton.visible ? 34 : 0
+                            UiButton {
+                                id: clearButton
+                                objectName: "roomParameterHistoryClear"
+                                visible: historyPopup.entries.length > 0
+                                anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                                text: "清除历史"; outlined: true; implicitHeight: 28; font.pixelSize: 12
+                                onClicked: { client.connectionHistory.clearEntries(); historyPopup.close() }
+                            }
+                        }
+                    }
                 }
             }
             OptionSwitch { id: spectate; Layout.maximumWidth: 210; objectName: "spectateCheckBox"; visible: !dialog.creating; text: "以观战方式加入"; Layout.columnSpan: 4 }
@@ -258,7 +395,7 @@ AnimatedDialog {
                         return dialog.invalid(port,"端口范围为 1–65535")
                     if (!nickname.text.trim()) return dialog.invalid(nickname,"请输入昵称")
                     dialog.attempted=true
-                    if(tabs.currentIndex===0)dialog.session.join(address.text,Number(port.text),nickname.text,password.text,spectate.checked)
+                    if(tabs.currentIndex===0)dialog.session.joinRemembering(address.text,Number(port.text),nickname.text,password.text,spectate.checked)
                     else {
                         const settings={mode:mode.currentIndex,rule:rule.currentIndex,lp:life.value,hand:hand.value,draw:draw.value,time:time.value,
                             banlist:banlist.currentIndex>=0?dialog.lists[banlist.currentIndex].hash:0,noCheck:noCheck.checked,noShuffle:noShuffle.checked}

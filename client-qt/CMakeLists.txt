@@ -23,6 +23,7 @@ qt_add_library(sidera_client_model STATIC
     src/replay_events.cpp src/replay_events.h
     src/replay_playback.cpp src/replay_video.cpp src/replay_video.h src/engine_service.cpp src/engine_service.h
     src/client_controller.cpp src/client_controller.h
+    src/connection_history.cpp src/connection_history.h
     src/ladder.cpp src/ladder.h src/room_stream.cpp src/room_stream.h
     src/mycard_service.cpp src/mycard_service.h src/mycard_month.cpp src/mycard_month.h
     src/selection_session.h src/duel_protocol.h
@@ -131,6 +132,9 @@ if(BUILD_TESTING)
     qt_add_executable(sidera_client_mycard_tests tests/mycard_test.cpp)
     target_link_libraries(sidera_client_mycard_tests PRIVATE sidera_client_model Qt6::Test)
     sidera_test(sidera_client_mycard sidera_client_mycard_tests -o "${CMAKE_CURRENT_BINARY_DIR}/mycard-test-results.txt,txt")
+    qt_add_executable(sidera_client_connection_tests tests/connection_history_test.cpp)
+    target_link_libraries(sidera_client_connection_tests PRIVATE sidera_client_model Qt6::Test)
+    sidera_test(sidera_client_connection sidera_client_connection_tests -o "${CMAKE_CURRENT_BINARY_DIR}/connection-test-results.txt,txt")
     qt_add_executable(sidera_client_tests tests/model_test.cpp)
     target_link_libraries(sidera_client_tests PRIVATE sidera_client_model Qt6::Test)
     sidera_test(sidera_client_model sidera_client_tests -o "${CMAKE_CURRENT_BINARY_DIR}/model-test-results.txt,txt")

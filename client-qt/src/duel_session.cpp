@@ -210,7 +210,7 @@ void DuelSession::finishDisconnect() {
     drainingDisconnect_=false;
     presentationTimer_.stop();pendingPresentation_.clear();
     clockTimer_.stop();timePlayer_=-1;
-    timeout_.stop(); active_=joined_=inDuel_=ready_=siding_=sideSubmitted_=false;createPacket_.clear(); password_.clear(); clearRequest();
+    timeout_.stop(); active_=joined_=inDuel_=ready_=siding_=sideSubmitted_=false;createPacket_.clear(); password_.clear(); rememberJoin_=0; clearRequest();
     if(error_.isEmpty()) status_=resultPending_?QStringLiteral("对局已结束"):QStringLiteral("连接已断开");
     emit changed();
 }
@@ -239,8 +239,9 @@ void DuelSession::setHandMemory(bool enabled) {
     emit handMemoryChanged();
     if(!enabled && state_.rememberOpponentHand) emit stateChanged();
 }
-bool DuelSession::join(const QString& address,int port,const QString& nickname,const QString& password,bool spectate,int version) {
+bool DuelSession::join(const QString& address,int port,const QString& nickname,const QString& password,bool spectate,int version,bool remember) {
     if(active_ || resultPending_) return false;
+    rememberJoin_=0;
     try {
         if(address.trimmed().isEmpty() || address.size()>255 || address.contains(QChar(0)) || port<1 || port>65535 || version<1 || version>65535)
             throw Error("服务器地址、端口或协议版本无效");
@@ -269,6 +270,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     for(int i=0;i<4;++i) {names_[i].clear(); readiness_[i]=false;}
     port_=quint16(port);roomInfo_.clear();initialDeck_.clear();
     address_=address.trimmed(); nickname_=nickname; password_=password; version_=version;
+    rememberJoin_=remember?1:0;
     active_=true; joined_=inDuel_=host_=ready_=readyPending_=deckSent_=false; seat_=7; watchers_=0; wantObserver_=spectate;
     error_.clear(); status_=QStringLiteral("正在连接");
     timeout_.start(); socket_->connectToHost(address_,quint16(port)); emit stateChanged(); emit changed(); return true;
@@ -385,7 +387,7 @@ void DuelSession::leave() {
     replayTimer_.stop();replayMode_=replayPlaying_=false;replaySteps_.clear();replayChat_.clear();replayTurnStarts_.clear();replayPosition_=0;emit replayReset();
     presentationTimer_.stop();pendingPresentation_.clear();
     active_=false; send(0x13); socket_->flush(); socket_->disconnectFromHost(); timeout_.stop();
-    joined_=inDuel_=ready_=siding_=sideSubmitted_=false; password_.clear();createPacket_.clear(); clearRequest(); status_=QStringLiteral("已离开房间"); emit changed();
+    joined_=inDuel_=ready_=siding_=sideSubmitted_=false; password_.clear();createPacket_.clear();rememberJoin_=0; clearRequest(); status_=QStringLiteral("已离开房间"); emit changed();
 }
 bool DuelSession::sendChat(const QString& message) {
     return sendChatMessage(message,false);
@@ -409,7 +411,7 @@ void DuelSession::fail(const QString& message) {
     cancelReconnect();
     drainingDisconnect_=false;
     presentationTimer_.stop();pendingPresentation_.clear();
-    error_=message; status_=QStringLiteral("连接已停止"); active_=joined_=inDuel_=ready_=siding_=sideSubmitted_=false;createPacket_.clear();
+    error_=message; status_=QStringLiteral("连接已停止"); active_=joined_=inDuel_=ready_=siding_=sideSubmitted_=false;createPacket_.clear();rememberJoin_=0;
     password_.clear(); timeout_.stop(); clearRequest(); socket_->abort(); emit changed();
 }
 void DuelSession::log(const QString& message) { messages_.append(message); while(messages_.size()>500) {messages_.removeFirst();++messageOffset_;} }
@@ -750,7 +752,7 @@ bool DuelSession::createRoom(const QString& address,int port,const QString& nick
         wire::u32(data,lp);wire::u8(data,hand);wire::u8(data,draw);wire::u16(data,time);
         data+=wire::utf16(roomName,20);data+=wire::utf16(password,20);
         if(!join(address,port,nickname,password,false))return false;
-        createPacket_=data;return true;
+        createPacket_=data;rememberJoin_=2;return true;
     } catch(const Error& e) {error_=QString::fromUtf8(e.what());emit changed();return false;}
 }
 void DuelSession::kickPlayer(int seat) {
@@ -800,6 +802,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         roomInfo_=body;
         watch_.joined.start();
         joined_=true; timeout_.stop(); status_=QStringLiteral("已加入房间");
+        if(rememberJoin_!=0) { const bool created=rememberJoin_==2; rememberJoin_=0; emit roomJoined(address_,int(port_),nickname_,password_,created); }
         if(wantObserver_) send(0x21);
         if(arenaSpectator())emit stateChanged();
         break;
