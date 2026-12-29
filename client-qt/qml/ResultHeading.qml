@@ -1,7 +1,7 @@
 import QtQuick
 import "Theme.js" as Theme
 
-// 实战和录像按当前视角显示胜负，观战时直接写获胜者的昵称。
+// 实战按当前视角显示胜负，观战和录像时直接写获胜者的昵称。
 Column {
     id: heading
     required property int outcome

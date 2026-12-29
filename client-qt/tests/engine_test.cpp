@@ -1437,6 +1437,8 @@ end
         const auto withRoom=readReplaySetup(file.toLocalFile());
         QVERIFY(!replayEventCache(file.toLocalFile()).isEmpty());
         QCOMPARE(withRoom.origin,ReplayOrigin::Ordinary);
+        QCOMPARE(withRoom.recordedWinner(),withRoom.first=="second"?0:1);
+        QCOMPARE(withRoom.room["winReason"].toInt(-1),0);
         QFile full(file.toLocalFile());QVERIFY(full.open(QIODevice::ReadOnly));
         const auto clean=withoutReplayChat(full.readAll());full.close();
         QVERIFY(clean.endsWith("SIDGAME1"));
@@ -1460,12 +1462,16 @@ end
         QCOMPARE(index.rowCount(),1);
         const auto record=index.get(0);
         QVERIFY(!record.value("started").toString().isEmpty());
+        QCOMPARE(record.value("winner",-1).toInt(),withRoom.recordedWinner());
         const auto opener=record.value("first").toMap();
         QCOMPARE(opener["opening"].toList().size(),5);
         QCOMPARE(opener["mainCount"].toInt(),40);
         QVERIFY(service->openReplay(file));QTRY_VERIFY_WITH_TIMEOUT(!service->busy(),15000);
         QVERIFY2(a.replayMode(),qPrintable(service->error()+a.error()));QVERIFY(service->canTakeOverReplay());
-        a.seekReplay(a.replayLength());
+        a.seekReplay(a.replayLength()-1);
+        QCOMPARE(a.state().winner,-1);
+        a.stepReplay();
+        QCOMPARE(a.state().winner,withRoom.recordedWinner());
         QCOMPARE(a.chatEntries().size(),2);
         QCOMPARE(a.chatEntries().last().toMap()["author"].toString(),QString("second"));
         QCOMPARE(a.chatEntries().last().toMap()["text"].toString(),QStringLiteral("收到1"));

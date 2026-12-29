@@ -51,12 +51,25 @@ private slots:
         for(int x:{8000,1,1,5<<16,2,100,101,0,2,200,201,0})wire::u32(yrp,x);
         yrp+=QByteArray::fromHex("0101");
         QTemporaryDir dir;QVERIFY(dir.isValid());
-        const auto file=dir.filePath("events.yrp");
+        const auto library=dir.filePath("replay");
+        QVERIFY(QDir().mkpath(library));
+        const auto file=dir.filePath("replay/events.yrp");
         auto write=[&](const QByteArray& data) {
             QFile f(file);QVERIFY(f.open(QIODevice::WriteOnly));QCOMPARE(f.write(data),data.size());
         };
         write(yrp);QVERIFY(replayEventCache(file).isEmpty());
         QCOMPARE(readReplaySetup(file).actions,QByteArray::fromHex("0101"));
+        ReplayIndex index(nullptr);CardCatalog catalog;
+        rememberReplayWinner(library,file,0);
+        index.scan(library,catalog);QTRY_VERIFY(!index.busy());
+        QCOMPARE(index.get(0).value("winner",-1).toInt(),0);
+        QVERIFY(index.renameReplay(QUrl::fromLocalFile(file),"review").isEmpty());
+        index.scan(library,catalog);QTRY_VERIFY(!index.busy());
+        QCOMPARE(index.get(0).value("winner",-1).toInt(),0);
+        QVERIFY(index.renameReplay(index.get(0)["file"].toUrl(),"events").isEmpty());
+        write(yrp+QByteArray::fromHex("0101"));
+        index.scan(library,catalog);QTRY_VERIFY(!index.busy());
+        QCOMPARE(index.get(0).value("winner").toInt(),-1);
         ReplayEvents events;
         for(const auto& frame:{initial,own,hidden,turn})events.record(frame);
         QCOMPARE(attachReplayEvents(yrp,events),yrp); // 联机缺终局。
@@ -69,6 +82,14 @@ private slots:
         events.record(win);
         const auto tagged=attachReplayEvents(yrp,events);
         QVERIFY(tagged.endsWith(replayEventMagic));write(tagged);
+        QCOMPARE(replayEventWinner(parseReplaySetup(tagged),tagged),1);
+        index.scan(library,catalog);QTRY_VERIFY(!index.busy());
+        QCOMPARE(index.get(0).value("winner",-1).toInt(),1);
+        ReplaySetup result;
+        for(auto value:{QJsonValue(-1),QJsonValue(3),QJsonValue(0.5),QJsonValue("0")}) {
+            result.room["winner"]=value;
+            QCOMPARE(result.recordedWinner(),-1);
+        }
         const auto cache=replayEventCache(file);
         QVERIFY(!cache.isEmpty());QVERIFY(!cache.contains(privateCode));
         QCOMPARE(readReplaySetup(file).actions,parseReplaySetup(yrp).actions);
@@ -79,6 +100,7 @@ private slots:
         for(qsizetype pos:QList<qsizetype>{12,start,start+8,tagged.size()-13,tagged.size()-1}) {
             auto broken=tagged;broken[pos]^=1;write(broken);
             QVERIFY(replayEventCache(file).isEmpty());
+            QCOMPARE(replayEventWinner(parseReplaySetup(broken),broken),-1);
             QCOMPARE(readReplaySetup(file).actions,parseReplaySetup(yrp).actions);
         }
         auto oversized=tagged;qToLittleEndian<quint32>(0xffffffffu,oversized.data()+oversized.size()-12);
@@ -125,6 +147,11 @@ private slots:
         const auto delta="YQPD1\n"+frame(QByteArray::fromHex("5b00e8030000"));
         ReplayEvents events;QVERIFY(!events.appendPractice(delta));QVERIFY(events.appendPractice(opening));
         const auto original=attachReplayEvents(special,events);
+        QCOMPARE(replayEventWinner(parseReplaySetup(original),original),-1);
+        auto finished=events;
+        QVERIFY(finished.appendPractice("YQPD1\n"+frame(QByteArray::fromHex("050201"))));
+        const auto drawGame=attachReplayEvents(special,finished);
+        QCOMPARE(replayEventWinner(parseReplaySetup(drawGame),drawGame),2);
         QCOMPARE(original.first(34),special.first(34));QCOMPARE(original.mid(42,body.size()),body);
         QVERIFY_EXCEPTION_THROWN(parseReplaySetup(special+"unmarked"),wire::Error);
         for(int tail:{1,7,16,32})QCOMPARE(parseReplaySetup(original.left(special.size()+tail)).actions,QByteArray{});

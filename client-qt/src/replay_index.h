@@ -17,6 +17,8 @@ namespace sidera {
 class CardCatalog;
 QVariantList listReplayFiles(const QString& path);
 
+void rememberReplayWinner(const QString& directory,const QString& file,int winner);
+
 class ReplayIndex : public QAbstractListModel {
     Q_OBJECT
     Q_PROPERTY(bool busy READ busy NOTIFY progressChanged)

@@ -85,9 +85,9 @@ AnimatedDialog {
         catalog.filter(search.text,sourceFilter)
         list.positionViewAtBeginning()
     }
-    readonly property int timeWidth: 218
+    readonly property int timeWidth: 232
     readonly property int playerWidth: Math.floor((list.width - timeWidth - 176) / 2)
-    readonly property int handWidth: Math.floor(Math.min(playerWidth * 0.565,playerWidth-111))
+    readonly property int handWidth: Math.floor(Math.min(playerWidth * 0.555,playerWidth-111))
     property string deleteError: ""
     property bool loading: false
     property bool acceptingInput: false
@@ -293,87 +293,64 @@ AnimatedDialog {
         onAccepted: library.play(selectedFile,true)
     }
 
-    AnimatedDialog {
+    // 编辑器只绑定当前文件。列表滚动复用委托或切到另一小局时不能把草稿写给新行。
+    Rectangle {
         id: edit
-        objectName: "replayEditDialog"
-        parent: library.parent
-        presentationCenter: library.presentationCenter
-        width: 448
-        modal: true
-        focus: true
-        property var targetRecord: ({})
-        title: "重命名录像"
-
-        function show(record) {
-            targetRecord = record
+        property Item target: null
+        property url file
+        property string problem: ""
+        parent: target || library.contentItem
+        visible: !!target
+        width: target?.width ?? 0
+        height: 25
+        color: "#10172a"; border.color: problem ? Theme.error : Theme.own; radius: 4
+        function show(item,record,automatic) {
             library.deleteError = ""
-            errorLabel.text = ""
-            titleInput.text = record.name.slice(record.name.lastIndexOf("/") + 1)
-            open()
-        }
-        onOpened: {
+            problem = ""
+            file = record.file
+            target = item
+            titleInput.text = automatic ? "" : record.name.slice(record.name.lastIndexOf("/") + 1)
             titleInput.forceActiveFocus()
             titleInput.selectAll()
         }
-        function applyChange() {
-            if (!opened || !confirm.enabled) return
-            const problem = library.catalog.renameReplay(targetRecord.file, titleInput.text)
-            if (problem) {
-                errorLabel.text = problem
-                titleInput.forceActiveFocus()
-            } else close()
+        function close() {
+            target = null
+            problem = ""
         }
-        ColumnLayout {
-            width: parent.width
-            spacing: 12
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: 4
-                Line {
-                    Layout.fillWidth: true
-                    text: (edit.targetRecord.started || edit.targetRecord.modified || "")
-                        + (edit.targetRecord.first ? "    " + edit.targetRecord.first.name + "  VS  " + edit.targetRecord.second.name : "")
-                }
+        function save() {
+            if (!target || !confirm.enabled) return
+            const error = library.catalog.renameReplay(file,titleInput.text)
+            if (!error) close()
+            else {
+                problem = error
+                titleInput.forceActiveFocus()
             }
-            TextField {
-                id: titleInput
-                objectName: "replayNameInput"
-                Layout.fillWidth: true
-                Layout.preferredHeight: 44
-                leftPadding: 12; rightPadding: 12
-                color: Theme.text; font.pixelSize: 16
-                background: GlassInput { invalid: errorLabel.visible }
-                placeholderText: "输入录像名或备注"
-                selectByMouse: true
-                onTextEdited: errorLabel.text = ""
-                onAccepted: edit.applyChange()
+        }
+        TextField {
+            id: titleInput
+            objectName: "replayNameInput"
+            width: Math.max(0,parent.width - confirm.width); height: parent.height
+            padding: 0; leftPadding: 6; rightPadding: 2
+            background: null
+            color: Theme.text; font.pixelSize: 14
+            placeholderText: "添加备注"
+            selectByMouse: true
+            onTextEdited: edit.problem = ""
+            onAccepted: edit.save()
+            Keys.onEscapePressed: edit.close()
+        }
+        AbstractButton {
+            id: confirm
+            objectName: "replayEditConfirm"
+            anchors.right: parent.right
+            width: 39; height: parent.height
+            text: "保存"; enabled: !!titleInput.text.trim()
+            contentItem: Line {
+                text: confirm.text; font.pixelSize: 13
+                color: confirm.enabled ? Theme.own : Theme.muted
+                horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
             }
-            Label {
-                id: errorLabel
-                objectName: "replayEditError"
-                visible: text.length > 0
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                textFormat: Text.PlainText
-                color: Theme.error
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                Layout.topMargin: 4
-                Item { Layout.fillWidth: true }
-                UiButton {
-                    objectName: "replayEditCancel"
-                    text: "取消"; onClicked: edit.close()
-                }
-                UiButton {
-                    id: confirm
-                    objectName: "replayEditConfirm"
-                    text: "保存"
-                    enabled: !!titleInput.text.trim()
-                    primary: true
-                    onClicked: edit.applyChange()
-                }
-            }
+            onClicked: edit.save()
         }
     }
 
@@ -393,6 +370,27 @@ AnimatedDialog {
 
     component Player: Item {
         id: player
+        required property int winner
+        Canvas {
+            objectName: "replayCrown-" + player.seat
+            visible: player.won
+            onVisibleChanged: if (visible) requestPaint()
+            width:80; height:80; scale:0.25; transformOrigin:Item.TopLeft
+            x:-25; y:nameText.parent.y + nameText.y + nameText.height / 2 - 10 + 0.65; antialiasing:true; smooth:true
+            onPaint: {
+                const c=getContext("2d")
+                c.reset(); c.scale(4,4)
+                c.strokeStyle="#f4d790"; c.fillStyle="#f4d790"
+                c.lineJoin="round"; c.lineCap="round"; c.lineWidth=1.55
+                c.beginPath()
+                c.moveTo(3.95,13.4); c.lineTo(2.15,5.0); c.lineTo(7.05,8.4)
+                c.lineTo(10,3.25); c.lineTo(12.95,8.4); c.lineTo(17.85,5.0)
+                c.lineTo(16.05,13.4); c.closePath()
+                c.fillStyle="rgba(239,199,112,0.12)"; c.fill(); c.stroke()
+                c.lineWidth=1.35; c.beginPath(); c.moveTo(4.7,16.2); c.lineTo(15.3,16.2); c.stroke()
+            }
+        }
+        readonly property bool won: winner===seat
         required property var info
         required property color ink
         required property int seat
@@ -405,9 +403,9 @@ AnimatedDialog {
             spacing: 2
             Line {
                 width: parent.width
-                text: player.info.name || "未命名玩家"
+                id: nameText; text: player.info.name || "未命名玩家"
                 font.pixelSize: 17; font.weight: Font.DemiBold
-                color: "#f3f4ff"
+                color: player.won ? "#f5dfad" : "#f3f4ff"
             }
             AbstractButton {
                 id: deckButton
@@ -618,7 +616,7 @@ AnimatedDialog {
             Layout.topMargin: 4
             spacing: 0
             Line { width: 62; text: "类型"; color: "#a8b0cc" }
-            Line { width: library.timeWidth - 58; text: "时间 / 局次"; color: "#a8b0cc" }
+            Line { width: library.timeWidth - 48; text: "时间 / 局次 / 备注"; color: "#a8b0cc" }
             Repeater {
                 model: ["先攻", "后攻"]
                 Row {
@@ -653,6 +651,8 @@ AnimatedDialog {
                 id: row
                 required property int index
                 required property var record
+                ListView.onPooled: if (edit.target === note) edit.close()
+                onRecordChanged: if (note && edit.target === note && String(edit.file) !== String(record.file)) edit.close()
                 readonly property string time: record.started || record.modified
                 readonly property bool grouped: !!record.game
                 readonly property bool spectator: !!record.spectator
@@ -709,7 +709,7 @@ AnimatedDialog {
                         objectName: "replayStamp"
                         x: 78; width: library.timeWidth - x - 10
                         anchors.verticalCenter: parent.verticalCenter
-                        spacing: 2
+                        spacing: 1
                         readonly property bool automaticName: /^\d{4}-\d\d-\d\d \d\d-\d\d-\d\d( G\d+)?$/.test(row.record.name)
                         readonly property string source: row.record.origin === "对局" ? "其他" : (row.record.origin || "")
                         readonly property color tone: library.categories.find(c => c.origin === row.record.origin)?.tone || library.brand
@@ -777,11 +777,27 @@ AnimatedDialog {
                                 }
                             }
                         }
-                        Line {
-                            visible: !parent.automaticName && !row.record.problem
-                            text: row.record.name; width: parent.width; objectName:"replayNote"
-                            font.pixelSize: 14; font.weight: Font.DemiBold; color: Theme.secondary
-                            elide: Text.ElideMiddle
+                        AbstractButton {
+                            id: note
+                            objectName: "replayRename"
+                            hoverEnabled: true
+                            Accessible.name: stamp.automaticName ? "添加备注" : "修改备注"
+                            HoverHandler { cursorShape: Qt.PointingHandCursor }
+                            width: parent.width; height: 23
+                            readonly property bool focusNote: hovered || row.hovered
+                            readonly property color tone: focusNote ? "#b8edff" : stamp.automaticName ? "#93a6c4" : "#d0dcf2"
+                            background: Rectangle { radius:4; color:note.focusNote ? "#227fdfff" : "transparent" }
+                            contentItem: Item {
+                                ControlIcon { kind:"edit"; width:15; height:15; x:1; anchors.verticalCenter:parent.verticalCenter; ink:note.tone }
+                                Line {
+                                    x:22; width:parent.width-x-2; anchors.verticalCenter:parent.verticalCenter
+                                    objectName: "replayNote"
+                                    text:stamp.automaticName ? (note.focusNote ? "添加备注" : "备注") : row.record.name
+                                    font.pixelSize:14; font.weight:stamp.automaticName? Font.Normal:Font.DemiBold; color:note.tone
+                                    elide:Text.ElideMiddle
+                                }
+                            }
+                            onClicked: edit.show(note,row.record,stamp.automaticName)
                         }
                     }
                     Rectangle {
@@ -789,19 +805,19 @@ AnimatedDialog {
                         height: parent.height - 28; width: 1; color: Theme.borderSoft
                     }
                     Row {
-                        x: library.timeWidth + 20
+                        x: library.timeWidth + 30
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !row.record.problem
-                        Player { info: row.record.first || ({"opening":[]}); ink: library.lead; rowIndex: row.index; seat: 0 }
+                        Player { winner: row.record.winner ?? -1; info: row.record.first || ({"opening":[]}); ink: library.lead; rowIndex: row.index; seat: 0 }
                         Line {
-                            width: 44; height: 82; text: "VS"; color: "#8f94b5"
+                            width: 44; height: 82; text: (row.record.winner ?? -1) < 0 ? "VS" : ""; color: "#8f94b5"
                             horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                             font.pixelSize: 13; font.italic: true; font.bold: true
                         }
-                        Player { info: row.record.second || ({"opening":[]}); ink: library.reply; rowIndex: row.index; seat: 1 }
+                        Player { winner: row.record.winner ?? -1; info: row.record.second || ({"opening":[]}); ink: library.reply; rowIndex: row.index; seat: 1 }
                     }
                     Column {
-                        x: library.timeWidth + 20
+                        x: library.timeWidth + 30
                         anchors.verticalCenter: parent.verticalCenter
                         visible: !!row.record.problem
                         spacing: 4
@@ -831,18 +847,16 @@ AnimatedDialog {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 2
                         RowAction {
-                            objectName: "replayRename"
-                            text: "重命名"; symbol: "edit"
-                            onClicked: edit.show(row.record)
-                        }
-                        RowAction {
                             objectName: "replayDelete"
                             text: "删除"; symbol: "delete"; dangerous: true
                             onClicked: library.deleteError = library.catalog.deleteReplay(row.record.file)
                         }
                     }
                 }
-                onClicked: library.play(record.file)
+                onClicked: {
+                    if (edit.target) edit.close()
+                    else library.play(record.file)
+                }
             }
             Column {
                 anchors.centerIn: parent
@@ -873,7 +887,8 @@ AnimatedDialog {
                 leftPadding: 12; color: "#abb5d2"; font.pixelSize: 14
             }
             Label {
-                text: library.loading ? "正在还原录像…" : library.deleteError || library.exporter?.error || ""
+                objectName: "replayEditError"
+                text: library.loading ? "正在还原录像…" : edit.problem || library.deleteError || library.exporter?.error || ""
                 visible: text.length > 0
                 color: library.loading ? Theme.muted : Theme.error
             }

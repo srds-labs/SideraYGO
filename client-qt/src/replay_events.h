@@ -21,4 +21,5 @@ private:
 // 保存失败保留原录像。读取失败返回空，由调用方继续正常脚本重建。
 QByteArray attachReplayEvents(const QByteArray& replay,const ReplayEvents& events);
 QByteArray replayEventCache(const QString& file);
+int replayEventWinner(const ReplaySetup& setup,const QByteArray& bytes);
 }

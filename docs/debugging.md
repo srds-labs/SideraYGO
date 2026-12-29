@@ -179,7 +179,9 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 固定窗口尺寸后，再切换对局状态比较各区边界。`test_zLiveLayoutAndGraveRefresh` 检查聊天区是否紧接对局记录，对照整理手牌启用前后和诱发效果询问弹出前后的布局，并验证整理手牌不会切换时点。对照 `trigger-effect.png` 确认底栏询问自动打开，顶部没有重复操作按钮。`test_duelDetailsKeepPositions` 对照不同种类和长度的卡片详情。`test_galleryRestoresChoicesAndKeepsOriginalIndex`、`test_effectQuestionKeepsLayoutWhileClosing` 和 `test_zzSideDeckingOpensAndRestoresDraft` 分别检查底栏选卡、回答按钮和换备区域。右下角的时点与练习按钮共用 `duelSizes.buttons`，不影响底栏时点询问的 `cue`。
 
-录像库按文件修改时间倒序，列表时间优先取 YRP 的开局时间，缺失时标注「修改」。纯时间文件名悬停查看，自定义文件名常显。先后攻顺序和卡组来自标准单人录像，起手按主卡组末尾起的抽取顺序显示，超过五张悬停「+N」查看其余卡名。搜索包含显示的卡组名以及完整主卡和额外中的卡名、卡号及系列，空格分隔的条件需同时命中同一份录像。开局数据不包含可靠的比赛局号、回合总数和胜负。
+录像库按文件修改时间倒序，列表时间优先取 YRP 的开局时间，缺失时标注「修改」。纯时间文件名悬停查看，自定义文件名常显。先后攻顺序和卡组来自标准单人录像，起手按主卡组末尾起的抽取顺序显示，超过五张悬停「+N」查看其余卡名。搜索包含显示的卡组名以及完整主卡和额外中的卡名、卡号及系列，空格分隔的条件需同时命中同一份录像。标准开局数据不包含可靠的比赛局号、回合总数和胜负。
+
+按小局优先读取房间胜方，其次读取通过摘要、开局和逐帧校验的事件结果。旧录像在本机成功载入并还原出结算后，按完整文件的 SHA-256 在录像目录的 `replay-results.json` 中缓存胜方。改备注不影响缓存，同名替换不会沿用旧结果。列表扫描不启动引擎，缓存不参与回放或分享，也不改写原录像。平局不显示皇冠，未知保留 VS。检查 `replayEventFileBoundaries`、`replayEventsFollowRound`、`localMatchAndRecordedReplay` 和 `ReplayDeck::test_matchTabs`。
 
 常规启动时，打开录像库后在后台向 `https://ygo.xyk.one/mc/api/deck-names` 查询命名版本。只将缺失或过期的匿名主卡组排序后去重分批提交，保留实卡张数，不发送起手顺序、玩家、文件名、额外卡组或录像。服务器使用 MyCard 前排卡组的分类规则和卡片主库，按输入顺序返回名称。规则或主库有变化时，下次打开录像库重新识别。识别时不调整原牌表、起手和回放顺序。
 
@@ -193,7 +195,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 练习、待保存列表和退出提醒共用 `ReplaySaveDialog`。保存到玩家目录的 `replay/`，留空使用保存时间，重名追加序号。对局按收到时分配的 ID 保存原始数据，练习保存当前分支。只有完整写入并改名成功后才标记已保存。用 `saveNamedReplaysToLibrary` 检查名称、重名和内容，用 `practiceReplayKeepsOnlyCurrentBranch` 核对练习分支。离屏用例 `test_preparationAndCustomOpening` 和 `test_zzzHomeReplayLibraryPendingSave` 使用临时玩家目录，检查取消、切换时保留输入、连续保存和返回退出提醒。
 
-重命名只改本地录像的文件名，保留原目录和扩展名，遇到同名文件提示换名。删除时核对录像路径、大小和修改时间，调用 `QFile::moveToTrash`。仅在系统接收后移除列表项，失败时保留文件，不尝试永久删除。旧版 `replay-trash/` 中的文件原位保留，不再扫描。用 `replayRenameAndSystemRecycle` 和 `test_localReplayFileActions` 在临时目录模拟回收，核对筛选、重命名、单击删除、失败保护和外部恢复后刷新。离屏截图为 `replay-rename.png`、`replay-note.png` 和 `replay-delete.png`。
+点击时间下方的备注原地修改，回车或「保存」提交，Esc 取消。只改本地录像的文件名，保留原目录和扩展名，遇到同名文件提示换名。删除时核对录像路径、大小和修改时间，调用 `QFile::moveToTrash`。仅在系统接收后移除列表项，失败时保留文件，不尝试永久删除。旧版 `replay-trash/` 中的文件原位保留，不再扫描。用 `replayRenameAndSystemRecycle` 和 `test_localReplayFileActions` 在临时目录模拟回收，核对筛选、重命名、单击删除、失败保护和外部恢复后刷新。离屏截图为 `replay-rename.png`、`replay-note.png` 和 `replay-delete.png`。
 
 用 `test_localReplayLibrary` 检查搜索与异常文件回退，截图为 `replay-files.png`。用 `replayIndexFiltersDuringScanAndCancelsOldResults` 检查取消、换目录和分批索引，用 `localMatchAndRecordedReplay` 检查本地生成的压缩 YRP2。列表不启动核心，能预览不代表当前脚本可以还原整局。
 

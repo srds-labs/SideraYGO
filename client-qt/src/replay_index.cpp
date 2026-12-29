@@ -1,5 +1,6 @@
 #include "replay_index.h"
 #include "replay_setup.h"
+#include "replay_events.h"
 #include "player_files.h"
 #include "resource_update.h"
 #include "card_catalog.h"
@@ -22,6 +23,35 @@
 #include <algorithm>
 
 namespace sidera {
+namespace {
+constexpr int resultLimit=4*1024*1024;
+bool readResults(const QString& path,QJsonObject& results) {
+    QFile file(path);
+    if(!file.exists())return true;
+    if(!file.open(QIODevice::ReadOnly) || file.size()>resultLimit)return false;
+    const auto doc=QJsonDocument::fromJson(file.read(resultLimit+1));
+    if(!doc.isObject())return false;
+    results=doc.object();
+    return true;
+}
+}
+// 旧录像只在成功重建后记入独立索引。改名不丢结果，换成同名的另一局也不会串局。
+void rememberReplayWinner(const QString& directory,const QString& file,int winner) {
+    if(winner<0 || winner>2)return;
+    const auto path=QDir(directory).filePath("replay-results.json");
+    QByteArray source;
+    try {
+        validateResourceLocation(path);
+        if(readReplaySetup(file,&source).recordedWinner()>=0)return;
+    } catch(const std::exception&) {return;}
+    const auto key=QString::fromLatin1(QCryptographicHash::hash(source,QCryptographicHash::Sha256).toHex());
+    QJsonObject results;
+    if(!readResults(path,results) || results.value(key).toInt(-1)==winner)return;
+    results.insert(key,winner);
+    const auto data=QJsonDocument(results).toJson(QJsonDocument::Compact);
+    QSaveFile out(path);
+    if(data.size()<=resultLimit && out.open(QIODevice::WriteOnly) && out.write(data)==data.size())out.commit();
+}
 QVariantList listReplayFiles(const QString& path) {
     const QDir folder(path);
     QDirIterator files(folder.path(),{"*.yrp","*.syrp"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
@@ -160,18 +190,25 @@ class LegacyMatches {
     QJsonArray records;
     QString cache;
     bool writable=false,changed=false;
+    QJsonObject results;
+    QHash<int,int> winners;
     QHash<int,ReplaySetup> pending;
     const QVariantList& files;
     const QHash<int,SaveBatch> batches;
 
-    ReplaySetup load(int i,QByteArray* digest=nullptr) const {
+    ReplaySetup load(int i,QByteArray* digest=nullptr) {
         QByteArray source;
         auto setup=readReplaySetup(files[i].toMap().value("file").toUrl().toLocalFile(),&source);
-        if(setup.game.match.isNull() && (digest || games.contains(setup.startTime))) {
+        int winner=setup.recordedWinner();
+        if(winner<0 && setup.metadataOffset-setup.bodyEnd>8)winner=replayEventWinner(setup,source);
+        const bool match=setup.game.match.isNull() && (digest || games.contains(setup.startTime));
+        if(match || (winner<0 && !results.isEmpty())) {
             const auto hash=QCryptographicHash::hash(source,QCryptographicHash::Sha256);
-            setup.game=games.value(setup.startTime).value(hash);
+            if(match)setup.game=games.value(setup.startTime).value(hash);
             if(digest)*digest=hash;
+            if(winner<0)winner=results.value(QString::fromLatin1(hash.toHex())).toInt(-1);
         }
+        if(winner>=0 && winner<=2)winners.insert(i,winner);
         return setup;
     }
     void recognize(const SaveBatch& batch) {
@@ -208,10 +245,12 @@ class LegacyMatches {
 public:
     LegacyMatches(const QString& directory,const QVariantList& list)
         :cache(QDir(directory).filePath("replay-auto-matches.json")),files(list),batches(oldSaveBatches(list)) {
+        readResults(QDir(directory).filePath("replay-results.json"),results);
         writable=loadLegacyGames(cache,games,records);
         QJsonArray manual;
         loadLegacyGames(QDir(directory).filePath("replay-matches.json"),games,manual);
     }
+    int winner(int i) const {return winners.value(i,-1);}
     ReplaySetup read(int i) {
         const auto batch=batches.constFind(i);
         if(batch!=batches.cend()) {
@@ -312,6 +351,7 @@ void ReplayIndex::scan(const QString& directory,const CardCatalog& catalog) {
             QStringList keywords{record["modified"].toString()};
             try {
                 auto setup=legacy.read(i);
+                record["winner"]=legacy.winner(i);
                 QString label;
                 switch(setup.origin) {
                 case ReplayOrigin::Practice: label=QStringLiteral("练习");break;
@@ -387,7 +427,7 @@ QString ReplayIndex::deleteReplay(const QUrl& file) {
 }
 
 QString ReplayIndex::changeFile(const QUrl& file,Action action,QString name) {
-    // 对话框打开后列表可能重排，按原 URL 找回当前可见项，不能沿用行号。
+    // 编辑期间列表可能重排，按原 URL 找回当前可见项，不能沿用行号。
     const auto stale=QStringLiteral("录像已变动，请重新打开录像库后再试。");
     const QDir root(directory_);
     if(directory_.isEmpty() || root.dirName()!="replay")return stale;

@@ -117,7 +117,7 @@ QByteArray fieldRefresh(const QByteArray& field,const DuelState& state,bool spec
 
 // 先核对本局起手。只有实际收到非零卡号时才与标准牌表比对，不从牌表反填未知帧。
 enum class Mode { Opening, Save, Playback };
-bool validate(const QByteArray& frames,const ReplaySetup& setup,Mode mode,QByteArray& output) {
+bool validate(const QByteArray& frames,const ReplaySetup& setup,Mode mode,QByteArray& output,int* winner=nullptr) {
     if(frames.isEmpty() || frames.size()>streamLimit)return false;
     try {
         wire::Reader input(frames);
@@ -177,6 +177,7 @@ bool validate(const QByteArray& frames,const ReplaySetup& setup,Mode mode,QByteA
                 wire::u32(output,b.size());output+=b;
             }
         }
+        if(winner && won)*winner=state.winner;
         return mode==Mode::Opening || (turn && (won || practiceSource(setup)));
     } catch(const wire::Error&) {return false;}
 }
@@ -273,10 +274,8 @@ QByteArray attachReplayEvents(const QByteArray& replay,const ReplayEvents& event
     return replay;
 }
 
-QByteArray replayEventCache(const QString& file) {
+static QByteArray validatedEvents(const ReplaySetup& setup,const QByteArray& bytes,int* winner=nullptr) {
     try {
-        QByteArray bytes;
-        const auto setup=readReplaySetup(file,&bytes);
         const auto end=setup.metadataOffset;
         if(end-setup.bodyEnd<footerSize || bytes.mid(end-magicSize,magicSize)!=replayEventMagic)return {};
         const auto length=qFromLittleEndian<quint32>(bytes.constData()+end-footerSize);
@@ -291,10 +290,23 @@ QByteArray replayEventCache(const QString& file) {
         QByteArray events(size,Qt::Uninitialized);
         QByteArray frames;
         if(ZSTD_decompress(events.data(),events.size(),packed.constData(),packed.size())!=size
-            || !validate(events,setup,Mode::Playback,frames))return {};
+            || !validate(events,setup,Mode::Playback,frames,winner))return {};
+        if(winner)return {};
         const auto metadata=QJsonDocument(QJsonObject{{"players",QJsonArray{setup.first,setup.second}},{"chat",setup.chat}})
             .toJson(QJsonDocument::Compact);
         return "YGEC1\n"+wire::integer(metadata.size())+metadata+frames;
+    } catch(const wire::Error&) {return {};}
+}
+int replayEventWinner(const ReplaySetup& setup,const QByteArray& bytes) {
+    int winner=-1;
+    validatedEvents(setup,bytes,&winner);
+    return winner;
+}
+QByteArray replayEventCache(const QString& file) {
+    try {
+        QByteArray bytes;
+        const auto setup=readReplaySetup(file,&bytes);
+        return validatedEvents(setup,bytes);
     } catch(const wire::Error&) {return {};}
 }
 }

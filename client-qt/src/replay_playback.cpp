@@ -167,6 +167,7 @@ bool DuelSession::loadReplay(const QByteArray& cache,int position,int perspectiv
         practiceMode_=takeoverMode_=false;
         videoDelay_=-1;
         drawSources_=std::move(sources);drawIndex_=0;
+        replayWinner_=validation.winner;
         replaySteps_=std::move(steps);replayTurnStarts_=std::move(turnStarts);
         names_[0]=names[0].toString();names_[1]=names[1].toString();
         active_=true;joined_=inDuel_=host_=ready_=siding_=false;seat_=7;roomMode_=0;gameNumber_=1;

@@ -908,7 +908,13 @@ void DuelState::parse(Reader& r) {
         QMap<quint32,int> oldCounts,newCounts;
         QVector<quint32> codes;
         for(const auto& c:previous)if(msg==33 || !(c.position&5))++oldCounts[c.code];
-        for(int i=0;i<count;++i){const auto code=r.u32() & 0x7fffffff;codes.append(code);++newCounts[code];}
+        // 现行核心发送整个额外卡组，表侧卡也占一项但不参与洗牌。兼容只发里侧项的录像。
+        for(int i=0;i<count;++i) {
+            const auto code=r.u32() & 0x7fffffff;
+            if(msg==39 && count==previous.size() && (previous[i].position&5))continue;
+            codes.append(code);++newCounts[code];
+        }
+        count=int(codes.size());
         int read=0;
         for(auto& c:z) {
             if(msg==39 && (c.position & 5)) continue;

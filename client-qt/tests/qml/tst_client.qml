@@ -10161,10 +10161,8 @@ Item {
             const search=findChild(library.contentItem,"replayFilter")
             const list=findChild(library.contentItem,"localReplayList")
             verify(!findChild(library.contentItem,"replayTrashToggle"))
-            const edit=item("replayEditDialog")
-            const title=findChild(edit.contentItem,"replayNameInput")
-            const confirm=findChild(edit.contentItem,"replayEditConfirm")
-            const cancel=findChild(edit.contentItem,"replayEditCancel")
+            const title=findChild(library.contentItem,"replayNameInput")
+            const confirm=findChild(library.contentItem,"replayEditConfirm")
             function ready(n) {
                 tryCompare(list.model,"busy",false)
                 tryCompare(list,"count",n)
@@ -10177,8 +10175,7 @@ Item {
                 tryCompare(button,"enabled",true)
                 verify(!!button && button.visible)
                 mouseClick(button)
-                if (name==="replayRename") tryCompare(edit,"opened",true)
-                else verify(!edit.visible)
+                tryCompare(title,"visible",name==="replayRename")
                 verify(library.opened && !client.engine.busy)
             }
             try {
@@ -10191,19 +10188,23 @@ Item {
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/replay-rename.png")
                 title.text="../invalid"
                 mouseClick(confirm)
-                tryVerify(()=>findChild(edit.contentItem,"replayEditError").visible)
+                tryVerify(()=>findChild(library.contentItem,"replayEditError").visible)
                 compare(list.model.get(0).name,"match")
                 tryCompare(title,"activeFocus",true)
                 title.text="决赛复盘"
                 testDriver.pressReturn(title)
-                tryCompare(edit,"visible",false)
+                tryCompare(title,"visible",false)
                 compare(list.count,0)
                 search.text="复盘"
                 ready(1)
                 compare(list.model.get(0).name,"决赛复盘")
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/replay-note.png")
                 action("replayRename")
-                mouseClick(cancel);tryCompare(edit,"visible",false)
+                title.text="取消这次修改"
+                keyClick(Qt.Key_Escape)
+                tryCompare(title,"visible",false)
+                verify(library.opened)
+                compare(list.model.get(0).name,"决赛复盘")
                 compare(list.count,1)
                 action("replayDelete")
                 ready(0)
@@ -10217,7 +10218,7 @@ Item {
                 ready(2)
                 search.text="match";ready(1)
             } finally {
-                edit.close();library.close();tryCompare(library,"visible",false)
+                library.close();tryCompare(library,"visible",false)
             }
         }
         function test_localReplayLibrary() {

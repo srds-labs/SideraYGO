@@ -42,6 +42,11 @@ struct ReplaySetup {
     int openingCount(int seat) const {return practice && seat==1 ? 0 : hand;}
     QJsonArray chat;
     QJsonObject room;
+    // 始终按原始先后攻编号。2 为平局，缺失或非法值不能当成先攻胜。
+    int recordedWinner() const {
+        const int value=room.value("winner").toInt(-1);
+        return value>=0 && value<=2?value:-1;
+    }
     ReplayGame game;
     quint32 magic, seed, startTime, options;
     quint32 seeds[8]{};

@@ -1213,6 +1213,13 @@ private slots:
             QCOMPARE(view.state().winner,n-1);QCOMPARE(view.state().lp[0],8000-100*n);
             QCOMPARE(view.state().scene()["ownHand"].toList().first().toMap()["code"].toInt(),observer || n==2?0:1000+n);
             view.swapReplayView();
+            QCOMPARE(setup.recordedWinner(),n-1);
+            QCOMPARE(view.replayWinner(),n-1);
+            view.seekReplay(view.replayLength()-1);
+            QSignalSpy shown(&view,&DuelSession::animationRequested);
+            view.stepReplay();
+            QVERIFY(!shown.isEmpty());
+            QCOMPARE(shown.last().first().toMap()["winnerName"].toString(),QString("Alice"));
             QCOMPARE(view.state().scene()["ownHand"].toList().first().toMap()["code"].toInt(),observer || n==1?0:2000+n);
             QCOMPARE(view.chatEntries().size(),1);
             const auto stripped=withoutReplayChat(source);
@@ -1290,6 +1297,22 @@ private slots:
         s.swapReplayView();s.seekReplay(8);QCOMPARE(known(),0u);
         s.seekReplay(5);QCOMPARE(known(),2001u);s.seekReplay(7);QCOMPARE(known(),0u);
     }
+    void replayOutcomeAfterSideChange() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession session;
+        QVERIFY(session.join("127.0.0.1",server.serverPort(),"observer","",true));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(spectatorMatch()+wire::packet(1,start(16))+wire::packet(1,draw(0,0))
+            +wire::packet(1,draw(1,0))+wire::packet(1,QByteArray::fromHex("2800"))+wire::packet(8)
+            +wire::packet(1,QByteArray::fromHex("050103"))+wire::packet(0x17,recordedGame(1)));
+        QTRY_COMPARE(session.replays().size(),1);
+        const auto file=dir.filePath("timeout.yrp");
+        QVERIFY(session.saveReplay(0,QUrl::fromLocalFile(file)));
+        const auto setup=readReplaySetup(file);
+        QCOMPARE(setup.recordedWinner(),1);
+        QCOMPARE(setup.room["winReason"].toInt(-1),3);
+        QVERIFY(replayEventCache(file).isEmpty());
+    }
     void ambiguousReplayEventsStayUnbound() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
@@ -1307,6 +1330,8 @@ private slots:
             QCOMPARE(setup.seed,quint32(i+1));QCOMPARE(setup.game.number,i+1);
             QCOMPARE(setup.chat.size(),1);QCOMPARE(setup.chat.first().toArray().last().toString(),QString("G%1").arg(i+1));
             QVERIFY(replayEventCache(file).isEmpty());
+            QCOMPARE(setup.recordedWinner(),-1);
+            QVERIFY(!setup.room.contains("winReason"));
         }
     }
     void interruptedReplayStillPairsChat_data() {
@@ -3446,6 +3471,21 @@ private slots:
         QCOMPARE(s.scene()["ownGrave"].toList().size(),40);QCOMPARE(s.scene()["ownDeck"].toList().size(),1);
         QCOMPARE(s.instanceAt(0,1,0),normal);QCOMPARE(s.scene()["ownExtra"].toList().size(),16);
         QVERIFY(s.card(fusion)["faceDown"].toBool());QCOMPARE(s.card(fusion)["location"].toInt(),64);
+    }
+    void replayShuffleExtraWithFaceUpCard() {
+        for(int count:{15,16}) {
+            DuelState state;state.apply(start());state.apply(move(0,0,0,0,64,15,1,500));
+            const int faceUp=state.instanceAt(0,64,15);
+            QByteArray shuffle=QByteArray::fromHex("2700");wire::u8(shuffle,count);
+            for(int i=0;i<count;++i)wire::u32(shuffle,i==15?0:600+i);
+            state.apply(shuffle);
+            QCOMPARE(state.instanceAt(0,64,15),faceUp);
+            QCOMPARE(state.card(faceUp)["code"].toUInt(),500u);
+            QVERIFY(!state.card(faceUp)["faceDown"].toBool());
+            QCOMPARE(state.card(state.instanceAt(0,64,14))["code"].toUInt(),614u);
+            state.apply(QByteArray::fromHex("050101"));
+            QCOMPARE(state.winner,1);
+        }
     }
     void legacyBattleStatsAndExtraConfirmation() {
         DuelState s;s.apply(start());s.apply(move(0,0,0,0,4,0,1,100));s.apply(move(1,0,0,1,4,0,1,200));

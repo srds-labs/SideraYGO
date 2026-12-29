@@ -103,6 +103,9 @@ Item {
             compare(findChild(heading,"duelResultTitle").font.pixelSize,
                     findChild(result.contentItem,"duelResultTitle").font.pixelSize)
             verify(!findChild(ribbon,"duelBannerTitle").visible)
+            ribbon.play({style:"result",winner:1,winnerName:"星河",text:"败北\n投降",duration:750})
+            compare(heading.title,"星河 获胜")
+            compare(heading.reason,"投降")
             ribbon.play({style:"result",winner:2,text:"平局",duration:750})
             compare(heading.title,"平局")
             compare(heading.reason,"")

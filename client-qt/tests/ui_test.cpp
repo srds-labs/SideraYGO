@@ -285,7 +285,7 @@ public slots:
                     :QString("note-%1").arg(n);
                 QFile file(root+"/replay/"+name+".yrp");
                 if(!file.open(QIODevice::WriteOnly))qFatal("Cannot create match fixture");
-                QJsonObject room;
+                QJsonObject room{{"winner",n-1},{"winReason",0}};
                 if(mixedRoles) {
                     // 同一比赛编号，首局是参赛者，后两局是观战者。
                     room["source"]="mycard-arena";

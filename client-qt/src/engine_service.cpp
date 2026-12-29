@@ -1,6 +1,7 @@
 #include "engine_service.h"
 #include "practice_probe.h"
 #include "replay_setup.h"
+#include "replay_index.h"
 #include "resource_update.h"
 #include <QCryptographicHash>
 #include <QFileSystemWatcher>
@@ -198,6 +199,8 @@ void EngineService::publishResult() {
     if(replayJob_ && !cancelled_ && (error_.isEmpty() || loadRecordedEvents())) {
         replayJob_=false;
         error_.clear();status_=QStringLiteral("录像已载入");
+        if(!playerRoot_.isEmpty() && session_.replayWinner()>=0)
+            rememberReplayWinner(QDir(playerRoot_).filePath("replay"),work_.filePath("source.yrp"),session_.replayWinner());
         emit replayAvailable(replaySource_);
         emit changed();
         return;
@@ -346,8 +349,13 @@ bool EngineService::saveCleanReplay(const QUrl& directory) {
 bool EngineService::savePracticeReplay(const QUrl& file) {
     if(!canSavePractice())return false;
     // 接管标准录像保留可互通的对称起手，另存时标明是练习分支，不沿用原比赛的胜负与分组。
-    const auto base=specialPracticeReplay() ? practiceReplay_
-        : attachReplayChat(practiceReplay_,{},{},takeoverInfo_.value("room").toJsonObject());
+    auto room=takeoverInfo_.value("room").toJsonObject();
+    const auto& state=session_.state();
+    if(state.winner>=0 && state.winner<=2) {
+        room["winner"]=state.winner;
+        room["winReason"]=state.winReason;
+    }
+    const auto base=specialPracticeReplay() ? practiceReplay_ : attachReplayChat(practiceReplay_,{},{},room);
     const auto bytes=attachReplayEvents(base,practiceEvents_);
     if(bytes.size()>replayFileLimit || !writeNewReplay(file,bytes)) {
         error_=QStringLiteral("未能保存练习录像，请检查文件名和录像目录。");emit changed();return false;

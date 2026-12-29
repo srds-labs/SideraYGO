@@ -458,12 +458,33 @@ DuelSession::ReplayRound DuelSession::takeReplayRound(const QByteArray& replay) 
         index=0;
     } else {
         // 多局观战可能连双方起手都不可见。分组与聊天沿用协议顺序，所有歧义候选放弃事件。
-        for(int i:candidates)replayRounds_[i].events.interrupt();
+        for(int i:candidates) {
+            auto& uncertain=replayRounds_[i];
+            uncertain.events.interrupt();
+            uncertain.room.remove("winner");
+            uncertain.room.remove("winReason");
+        }
         index=candidates.first();
     }
     if(index==replayRounds_.size()-1)chatClock_.invalidate();
     auto round=replayRounds_.takeAt(index);
-    if(candidates.isEmpty())round.events={};
+    if(candidates.isEmpty()) {
+        round.events={};
+        // 旧房间按顺序补聊天。若座次矛盾或几份待配对的结算不同，就不能沿用队首的胜负。
+        if((!round.first.isEmpty() && round.first!=setup.first)
+           || (!round.second.isEmpty() && round.second!=setup.second)
+           || std::any_of(replayRounds_.cbegin(),replayRounds_.cend(),[&](const ReplayRound& other) {
+                return other.room["winner"]!=round.room.value("winner")
+                    || other.room["winReason"]!=round.room.value("winReason");
+           })) {
+            round.room.remove("winner");
+            round.room.remove("winReason");
+            for(auto& other:replayRounds_) {
+                other.room.remove("winner");
+                other.room.remove("winReason");
+            }
+        }
+    }
     return round;
 }
 void DuelSession::receive() {
@@ -501,9 +522,12 @@ void DuelSession::receive() {
                     replayRounds_.append(std::move(round));
                     chatBytes_=0;chatClock_.start();
                 }
-                if(data.size()==4 && data[1]==5 && chatClock_.isValid()) {
-                    replayRounds_.last().room["winner"]=quint8(data[2]);
-                    replayRounds_.last().room["winReason"]=quint8(data[3]);
+                // 换备会先关闭聊天，但本局录像尚未交付时仍能收到结算。不能补到更早的待发小局。
+                if(data.size()==4 && data[1]==5 && quint8(data[2])<=2 && !replayRounds_.isEmpty()
+                   && replayRounds_.last().number==startedRounds_ && !replayRounds_.last().room.contains("winner")) {
+                    auto& room=replayRounds_.last().room;
+                    room["winner"]=quint8(data[2]);
+                    room["winReason"]=quint8(data[3]);
                 }
                 if(chatClock_.isValid()) {
                     replayRounds_.last().events.record(data.mid(1));
@@ -1412,6 +1436,12 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
         if(msg==5) {
             banner["style"]="result";
             banner["winner"]=winner;
+            if(replayMode_ && state_.winner>=0 && state_.winner<2) {
+                const int seat=state_.winner;
+                const auto name=names_[seat].simplified();
+                banner["winnerName"]=name.isEmpty() || name==names_[seat^1].simplified()
+                    ? (seat?QStringLiteral("后攻"):QStringLiteral("先攻")) : name;
+            }
             // 实战和练习由结算框接管，只清除场上演出，不让隐藏横幅阻塞换备和整场结束包。
             if(!replayMode_)banner["duration"]=0;
         }

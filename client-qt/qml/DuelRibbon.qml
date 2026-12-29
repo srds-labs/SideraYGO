@@ -82,6 +82,7 @@ Item {
             duration=event.duration ?? 500
             if (result) {
                 replayHeading.outcome=event.winner
+                replayHeading.winnerName=event.winnerName || ""
                 const split=text.indexOf("\n")
                 replayHeading.reason=split<0 ? "" : text.slice(split+1)
                 accent=replayHeading.accent

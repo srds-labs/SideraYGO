@@ -314,7 +314,7 @@ void replay(const QString& file,const QString& output,const QString& playerRoot)
         refreshZone(p,LOCATION_DECK,QUERY_CODE);
         refreshZone(p,LOCATION_EXTRA,QUERY_CODE);
     }
-    start_duel(duel,setup.options);checkCore();int response=0,addition=0;bool complete=false;
+    start_duel(duel,setup.options);checkCore();int response=0,addition=0;bool complete=false,settled=false;
     // 每批先重现事件，再同步核心快照，避免提前移动卡片或改变实例编号。
     for(int step=0;step<200000;++step) {
         const auto result=uint32_t(process(duel));checkCore();const int length=result&PROCESSOR_BUFFER_LEN;
@@ -325,7 +325,14 @@ void replay(const QString& file,const QString& output,const QString& playerRoot)
             const auto message=nextMessage(batch);const int kind=quint8(message[0]);
             if(kind==1)throw wire::Error("录像响应与当前卡库或脚本不匹配");
             if(requests.contains(kind)) {if(waiting || batch.left())throw wire::Error("录像请求顺序无效");waiting=true;}
-            else if(kind!=163 && kind!=164 && kind!=170){frame(cachedEvent(duel,message));if(kind==5)won=true;}
+            else if(kind!=163 && kind!=164 && kind!=170) {
+                if(kind==5) {
+                    if(setup.recordedWinner()>=0 && quint8(message.at(1))!=setup.recordedWinner())
+                        throw wire::Error("还原结果与录像结算不符");
+                    won=settled=true;
+                }
+                frame(cachedEvent(duel,message));
+            }
         }
         if(canQueryField(duel)) {
             for(int p=0;p<2;++p)for(int l:{1,2,4,8,16,32,64})refreshZone(p,l,0x00efffff);
@@ -346,6 +353,13 @@ void replay(const QString& file,const QString& output,const QString& playerRoot)
         }
     }
     if(!complete || addition!=setup.additions.size())throw wire::Error("录像步骤与记录不一致");
+    // 投降、超时等由房间裁定，响应流在询问处结束。仅在完整消费响应后补一次结算。
+    const auto reason=setup.room.value("winReason").toInt(-1);
+    if(!settled && setup.recordedWinner()>=0 && reason>=0 && reason<=255) {
+        QByteArray end;
+        wire::u8(end,5);wire::u8(end,setup.recordedWinner());wire::u8(end,reason);
+        frame(end);
+    }
     if(!out.commit())throw wire::Error("无法保存录像缓存");
     QSaveFile marks(output+".decisions");const auto bytes=QJsonDocument(decisions).toJson(QJsonDocument::Compact);
     if(!marks.open(QIODevice::WriteOnly) || marks.write(bytes)!=bytes.size() || !marks.commit())throw wire::Error("无法保存录像接管位置");
