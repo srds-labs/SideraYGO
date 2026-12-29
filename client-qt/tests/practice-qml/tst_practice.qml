@@ -9,6 +9,22 @@ Item {
     TestCase {
         name:"PracticeHome";when:windowShown
         function item(name){const result=findChild(ui.contentItem,name) || findChild(ui,name);verify(result!==null,name);return result}
+        // 随机起手可能包含增殖的 G。只在测试中拒绝抽卡、准备阶段的可选连锁，
+        // 仍须等到主要阶段并检查实际发牌与镜头位置。
+        function waitForOpeningMainPhase(){
+            let answered = -1
+            tryVerify(()=>{
+                if(client.engine.busy)return false
+                const session=client.session, request=session.request
+                if(session.info.phase===4)return true
+                if((session.info.phase===1 || session.info.phase===2) && request.message===16
+                    && request.serial!==answered) {
+                    const decline=request.options.find(option=>option.decline)
+                    if(decline && session.answer(request.serial,[decline.index]))answered=request.serial
+                }
+                return false
+            },15000)
+        }
         function test_openingDrawFollowsTable_data(){
             return [{tag:"random",count:5,width:1440,height:940},{tag:"custom",count:7,width:1100,height:760}]
         }
@@ -57,7 +73,7 @@ Item {
                 verify(cards[0].from.center.y<first-5,"测试期间牌桌应实际移动")
                 entry.complete()
                 clock.resume()
-                tryVerify(()=>!client.engine.busy && client.session.info.phase===4,15000)
+                waitForOpeningMainPhase()
                 compare(hand.cards.length,data.count)
             } finally {
                 if(entry.running)entry.complete()
@@ -133,15 +149,17 @@ Item {
             capture("home")
             const projection=item("homeDeckProjection")
             function checkSource(){
-                const source=box.projectionSource
-                const point=box.mapToItem(projection.parent,source.x,source.y)
+                verify(projection.fromLens)
+                const room=item("observatory")
+                const point=room.mapToItem(projection.parent,room.width*1546/1920,room.height*328/1080)
                 const origin=projection.mapToItem(projection.parent,projection.sourceX,projection.height+projection.beamLength)
-                fuzzyCompare(origin.y,point.y,1,"光束应跟随盒背的出光点")
+                fuzzyCompare(origin.x,point.x,1)
+                fuzzyCompare(origin.y,point.y,1,"书房光束应跟随星象仪的出光点")
             }
             checkSource()
-            // 1440 × 940 的双栏首页，牌桌要在排行和观战之间留出边距。
-            fuzzyCompare(projection.width*ui.uiScale,502.5,1)
-            fuzzyCompare(box.mapToItem(ui.contentItem,box.projectionSource.x,box.projectionSource.y).y,540,2)
+            const glass=item("observatory")
+            verify(projection.width > glass.width*0.34 && projection.width <= glass.width*0.357+1)
+            verify(projection.mapToItem(glass,projection.width,projection.height).y <= glass.height*0.69+1)
             if(captureDirectory)console.log("首页投影",projection.width*ui.uiScale,projection.height*ui.uiScale,"单卡宽",projection.unit*ui.uiScale)
             mouseClick(item("practiceRandomStart"))
             tryVerify(()=>client.session.practiceMode,15000)
@@ -179,7 +197,7 @@ Item {
             verify(item("centerOverlay").opacity>0 && item("centerOverlay").opacity<1)
             capture("middle")
             timeline.complete()
-            tryVerify(()=>!client.engine.busy && client.session.info.phase===4,15000)
+            waitForOpeningMainPhase()
             wait(100)
             const end=point(500,360)
             verify((midway.y-expanded.y)*(midway.y-end.y)<0,"镜头在两个实际端点之间移动")
@@ -564,7 +582,7 @@ Item {
                 input.text="离开前的草稿"
                 mouseClick(leave);tryCompare(session,"active",false)
                 compare(input.text,"")
-                verify(!bar.visible && item("practicePreparation").visible && box.enabled)
+                verify(!bar.visible && item("practicePreparation").visible && item("observatoryCase").enabled)
                 verify(!chat.visible)
                 compare(item("homeTransition").progress,1)
             } finally {
@@ -849,18 +867,117 @@ Item {
                 list.feed=original
             }
         }
+        function test_rankReadOnlyGrid(){
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            const ladder=item("homeLadder"), original=ladder.feed, ranking=item("rankingDialog")
+            const rankItem=name=>findChild(ranking.contentItem,name)
+            const reference=item("cardReferenceDialog"), home=client.deckEditor
+            const players=[40,60].map((count,i)=>({
+                player:"玩家"+i, rank:i+1, score:1690-i, deck:"白龙", art:[89631139],
+                main:Array(count-15).fill(89631139).concat(Array(10).fill(55144522),Array(5).fill(44095762)),
+                extra:Array.from({length:15},(_,n)=>[23995346,44508094,24696097][n%3]),
+                side:Array.from({length:15},(_,n)=>[14558127,55144522,44095762][n%3])
+            }))
+            const before=JSON.stringify(players)
+            verify(home.remove(0,0))
+            const draft=JSON.stringify(home.data)
+            try{
+                ladder.feed={players:players,games:[],rankStatus:"",roomStatus:"",setActive:()=>{},setRankingVisible:()=>{}}
+                mouseClick(item("homeRanking"));tryCompare(ranking,"opened",true)
+                compare(rankItem("rankTitle").text,"MyCard 天梯排行")
+                const grid=rankItem("rankGrid")
+                verify(grid.readOnly && !grid.editor && !grid.dragLayer)
+                verify(!rankItem("editorZone-0") && !rankItem("editorCardMouse-0-0"))
+                for(let size of [[2560,1370],[1100,760]]){
+                    ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
+                    const button=rankItem("rankViewDeck"), banner=rankItem("rankBanner")
+                    compare(button.height,40)
+                    fuzzyCompare(button.y+button.height/2,banner.y+banner.height/2,0.5)
+                    for(let i=0;i<2;i++){
+                        const row=rankItem("rankEntry"+i), strip=rankItem("rankArt"+i)
+                        mouseMove(row,row.width/2,row.height/2)
+                        tryCompare(strip,"highlighted",true)
+                        verify(strip.mapToItem(row,strip.width,0).x>=row.width-0.5)
+                        mouseClick(row);waitForRendering(ui.contentItem)
+                        compare(ranking.selected.rank,i+1)
+                        verify(strip.parent.clip)
+                        for(let y of [0,strip.height/2,strip.height]){
+                            const edge=strip.mapToItem(row,strip.width,y).x
+                            fuzzyCompare(edge,row.width-12*y/strip.height,0.5)
+                        }
+                        const picture=strip.children[0]
+                        fuzzyCompare(picture.mapToItem(row,0,0).x,picture.mapToItem(row,0,picture.height).x,0.5)
+                        const stops=strip.children[1].gradient.stops
+                        compare(stops[stops.length-1].position,1)
+                        verify(Qt.colorEqual(stops[stops.length-1].color,row.paper))
+                        verify(stops[stops.length-2].color.a<0.6)
+                        const count=players[i].main.length
+                        compare(rankItem("rankZoneCount0").text,String(count))
+                        for(let t=0;t<3;t++)
+                            compare(rankItem("rankZoneCount0-type-"+t).text,String([count-15,10,5][t]))
+                        const main=rankItem("rankZone-0")
+                        compare(main.rows,4);compare(main.columns,count/4)
+                        compare(main.step<grid.tileWidth,count===60)
+                        for(let zone of [1,2]){
+                            const cards=rankItem("rankZone-"+zone)
+                            compare(rankItem("rankZoneCount"+zone).text,"15")
+                            compare(cards.rows,1);compare(cards.columns,15)
+                            verify(cards.step<grid.tileWidth)
+                            const last=grid.cardAt(zone,14)
+                            compare(last.y,0);compare(last.x+last.width,cards.width)
+                            const type=rankItem("rankZoneCount0-type-2")
+                            verify(type.mapToItem(grid,0,type.height).y<cards.mapToItem(grid,0,0).y)
+                            for(let n of [7,14]){
+                                const hit=rankItem("rankCard-"+zone+"-"+n)
+                                const x=cards.step/2, y=hit.height/2
+                                mouseMove(hit,x,y);tryCompare(hit,"containsMouse",true)
+                                if(n===7)verify(grid.cardAt(zone,n).z>grid.cardAt(zone,n+1).z)
+                                mouseClick(hit,x,y)
+                                tryCompare(reference,"opened",true)
+                                compare(reference.targetCode,(zone===1?players[i].extra:players[i].side)[n])
+                                reference.close();tryCompare(reference,"visible",false)
+                            }
+                        }
+                    }
+                }
+                const target=rankItem("rankCard-0-0")
+                mouseClick(target,5,5,Qt.RightButton)
+                mouseClick(target,5,5,Qt.MiddleButton)
+                mouseDrag(target,5,5,0,grid.tileHeight+grid.rowGap)
+                verify(!reference.visible && ranking.opened)
+                compare(JSON.stringify(players),before)
+                compare(JSON.stringify(home.data),draft);verify(home.dirty)
+                compare(grid.cardAt(0,0).modelData.code,89631139)
+            }finally{
+                ladder.closeRanking();tryCompare(ranking,"visible",false)
+                ladder.feed=original
+                home.undo()
+                ui.width=1440;ui.height=940
+            }
+        }
         function test_rankDeckCopyAndWatchList(){
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
             client.enableHome()
             const ladder=item("homeLadder"), editor=item("deckEditorDialog")
             const original=ladder.feed, list=item("ladderWatchList")
-            const players=Array.from({length:20},(_,i)=>({player:"对战玩家"+i,rank:i+1,score:1650-i,art:[89631139],
+            const players=Array.from({length:100},(_,i)=>({player:"对战玩家"+i,rank:i+1,score:1650-i,art:[89631139],
+                main:[89631139,89631139],extra:[23995346],side:[14558127],
                 filename:"白龙 - 玩家"+i,deck:"白龙",link:"https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127"}))
             const games=Array.from({length:6},(_,i)=>({id:"r"+i,priority:i,sides:[
                 {name:"北极星"+i,score:1650-i,rank:125+i,wr:i===0?0:67.4},{name:"银河"+i}
             ]}))
-            const fixture={players:players,games:games,rankStatus:"",roomStatus:"",setActive:()=>{},retry:()=>{},
+            players[1].player="银河旅人和他的星际旅伴"
+            players[1].deck="60魔女术耀圣混沌伟贤刻魔奥义光道FTK"
+            players[1].art=[46986414]
+            players[99].art=[]
+            players[99].main=[]
+            players[99].link=""
+            let requested=false, retries=0
+            const fixture={players:players,games:games,rankStatus:"",roomStatus:"",setActive:()=>{},retry:()=>++retries,
+                setRankingVisible:value=>requested=value,
                 refreshRooms:()=>{},setVisibleRooms:()=>{}}
             testDriver.useTemporaryReplayLibrary(true)
             try{
@@ -868,29 +985,34 @@ Item {
                 list.feed=fixture
                 for(let size of [[1100,760],[1440,940],[2560,1440],[2560,1370]]){
                     ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
-                    const left=item("rankingPanel"),right=item("watchPanel")
-                    fuzzyCompare(left.y+left.height,ladder.height-14,0.01)
-                    compare(left.y,right.y);compare(left.height,right.height)
-                    const actions=item("practicePreparation"), logo=item("homeLogo"), profile=item("playerFrame-0")
+                    const panel=item("watchPanel"),rank=item("homeRanking"),projection=item("homeDeckProjection")
+                    const actions=item("practicePreparation"),logo=item("homeLogo"),profile=item("playerFrame-0")
                     fuzzyCompare(logo.mapToItem(ladder,logo.width/2,0).x,ladder.width/2,1)
-                    verify(profile.mapToItem(ladder,0,profile.height).y<left.y)
+                    verify(profile.mapToItem(ladder,0,profile.height).y<panel.y)
+                    verify(profile.mapToItem(ladder,profile.width,0).x<rank.mapToItem(ladder,0,0).x)
+                    verify(rank.mapToItem(ladder,rank.width,0).x<logo.mapToItem(ladder,0,0).x)
                     verify(logo.mapToItem(ladder,logo.width,0).x<item("homeEdit").mapToItem(ladder,0,0).x)
-                    verify(actions.x>left.x+left.width && actions.x+actions.width<right.x)
-                    fuzzyCompare(actions.y+actions.height,left.y+left.height,1)
-                    verify(left.x+left.width+1000*item("duelStage").sceneScale<=right.x)
-                    verify(item("rankingTrophy").visible)
-                    verify(item("rankEntry9").visible)
-                    verify(item("rankArt9").visible)
-                    compare(item("rankArt9").record.code,89631139)
-                    verify(item("rankUnit9").visible)
-                    verify(item("watchUnit2-0").visible)
-                    verify(!item("watchUnit2-1").visible)
+                    verify(panel.x+panel.width<projection.x-76)
+                    const rise=panel.mapToItem(ladder,panel.width,0).y-panel.y
+                    const slope=rise/panel.width * (ladder.width+24)/(ladder.height+24)*1080/1920
+                    fuzzyCompare(slope, 0.11276 - (0.11276+0.10126)*0.066, 0.001, "观战标题沿书页金边内缩")
+                    const bottom=panel.mapToItem(ladder,panel.width,panel.height)
+                    fuzzyCompare((bottom.y-panel.y-panel.height)/panel.width*(ladder.width+24)/(ladder.height+24)*1080/1920,
+                                 -0.10126+(0.11276+0.10126)*0.066, 0.001, "最后一场沿下金边")
+                    const room=item("observatory"),selector=item("observatoryCase")
+                    const foot=selector.mapToItem(room,0,selector.height)
+                    // 抽屉热区在后排格线右边，最远行程不接触下方开局牌。
+                    verify(foot.x>1400*room.sx && foot.y<825*room.sy,"卡组牌不压住后排格线")
+                    verify(actions.y>panel.y+panel.height)
+                    verify(!ladder.rankingVisible)
+                    verify(item("watchScoreHeading").visible)
+                    compare(item("watchScoreHeading").text,"D.P")
+                    verify(!findChild(panel,"watchUnit2-0"))
+                    compare(item("watchScore2-1").text,"—")
                     verify(item("watchGame4").visible)
                     verify(!findChild(ladder,"watchGame5"))
-                    compare(item("watchRank4-0").text,"#129")
-                    compare(item("watchRate0-0").text,"胜率 0.0%")
-                    compare(item("watchRate4-0").text,"胜率 67.4%")
-                    compare(item("watchRate4-1").text,"胜率 —")
+                    compare(item("watchRank4-0").text,"129")
+                    verify(!findChild(panel,"watchRate0-0"))
                     if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/ladder-"+size.join("x")+".png")
                 }
                 // 首页最后一场整行可点，访客先进入登录，仍能返回查看全部房间。
@@ -912,11 +1034,88 @@ Item {
                 const search=findChild(list.contentItem,"watchSearch"), matches=findChild(list.contentItem,"watchMatches")
                 compare(matches.count,6);search.text="银河2";compare(matches.count,1)
                 list.close();tryCompare(list,"visible",false)
-                mouseClick(item("rankPage1"));compare(ladder.page,1)
+                mouseClick(item("homeRanking"))
+                const ranking=item("rankingDialog")
+                const rankItem=name=>findChild(ranking.contentItem,name)
+                tryCompare(ranking,"opened",true)
+                verify(requested)
+                const rows=rankItem("rankList"), filter=rankItem("rankSearch")
+                compare(rows.count,100)
+                verify(rankItem("rankEntry9").visible)
+                verify(rankItem("rankArt9").visible && rankItem("rankUnit9").visible)
+                compare(rankItem("rankArt9").record.code,89631139)
+                compare(rankItem("rankBannerArt").record.code,89631139)
+                const art=rankItem("rankArt9"), first=rankItem("rankArt0")
+                verify(first.highlighted)
+                mouseMove(art,art.width/2,art.height/2)
+                tryCompare(art,"highlighted",true)
+                compare(art.record.code,89631139)
+                verify(!rankItem("rankArt99"))
+                for(let size of [[2560,1370],[1100,760]]){
+                    ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
+                    const row=rankItem("rankEntry1"), name=rankItem("rankPlayer1"), deck=rankItem("rankDeck1")
+                    verify(name.x+name.width<deck.x)
+                    for(const label of [name,deck]){
+                        verify(!label.truncated && label.contentHeight<=row.height)
+                        verify(label.x+label.width<row.width)
+                    }
+                    if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/rankings-"+size.join("x")+".png")
+                }
+                mouseClick(rankItem("rankEntry1"))
+                compare(ranking.selected.player,players[1].player)
+                compare(rankItem("rankBannerArt").record.code,46986414)
+                for(let i=0;i<3;i++)compare(rankItem("rankZoneCount"+i).text,i?"1":"2")
+                mouseClick(rankItem("rankCard-2-0"))
+                const reference=item("cardReferenceDialog")
+                tryCompare(reference,"opened",true)
+                compare(reference.targetCode,14558127)
+                reference.close();tryCompare(reference,"visible",false)
+                filter.text="不存在的玩家";compare(rows.count,0)
+                verify(!ranking.selected)
+                filter.text="光道ftk";compare(rows.count,1)
+                filter.text="银河旅人";compare(rows.count,1)
+                filter.text="#100";compare(rows.count,1)
+                compare(ranking.selected.rank,100)
+                verify(!rankItem("rankBannerArt").record)
+                verify(rankItem("rankUnavailable").visible && !rankItem("rankViewDeck").enabled)
+                mouseClick(rankItem("rankClose"));tryCompare(ranking,"visible",false)
+                verify(!requested)
+                ladder.feed=Object.assign({},fixture,{players:[],rankStatus:"加载失败，点击重试"})
+                mouseClick(item("homeRanking"));tryCompare(ranking,"opened",true)
+                compare(filter.text,"")
+                verify(!ranking.selected && rankItem("rankStatus").visible)
+                ladder.feed=Object.assign({},fixture,{players:[],rankStatus:""})
+                compare(rankItem("rankStatus").text,"暂无排行")
+                ladder.feed=Object.assign({},fixture,{players:[],rankStatus:"加载失败，点击重试"})
+                mouseClick(rankItem("rankStatus"));compare(retries,1)
+                ladder.feed=Object.assign({},fixture,{rankStatus:"更新失败，点击重试"})
+                compare(rows.count,100)
+                verify(rankItem("rankStatus").visible)
+                mouseClick(rankItem("rankStatus"));compare(retries,2)
+                ladder.feed=fixture
+                filter.text="白龙"
+                compare(rows.count,99)
+                waitForRendering(ui.contentItem)
+                rows.positionViewAtEnd()
+                tryVerify(()=>!!rankItem("rankEntry98"))
+                compare(rankItem("rankEntry98").entry.rank,100)
+                verify(!rankItem("rankArt98").record)
+                mouseClick(rankItem("rankEntry98"))
+                verify(!rankItem("rankBannerArt").record && !rankItem("rankViewDeck").enabled)
+                rows.positionViewAtIndex(9,ListView.Beginning)
+                waitForRendering(ui.contentItem)
+                rows.contentY-=19
+                waitForRendering(ui.contentItem)
+                const offset=rows.contentY
+                verify(offset>0)
+                mouseClick(rankItem("rankEntry9"))
+                compare(ranking.selected.rank,11)
                 const home=client.deckEditor
                 verify(home.remove(0,0))
                 const before=JSON.stringify(home.data), file=String(home.file)
-                mouseClick(item("rankEntry0"));tryCompare(editor,"opened",true)
+                compare(rankItem("rankViewDeck").text,"编辑卡组")
+                mouseClick(rankItem("rankViewDeck"));tryCompare(editor,"opened",true)
+                tryCompare(ranking,"visible",false)
                 verify(editor.unsavedRank);compare(editor.editor.data.main.length,2)
                 compare(editor.editor.data.extra.length,1);compare(editor.editor.data.side.length,1)
                 verify(!editor.editor.dirty);verify(!String(editor.editor.file))
@@ -949,12 +1148,16 @@ Item {
                 verify(client.deckFiles().some(d=>d.name==="白龙 - 玩家10"))
                 mouseClick(item("returnToReplayLibrary"))
                 tryCompare(editor,"visible",false)
-                compare(ladder.page,1);compare(String(home.file),file);compare(JSON.stringify(home.data),before)
+                tryCompare(ranking,"opened",true)
+                compare(filter.text,"白龙");compare(ranking.selected.rank,11)
+                fuzzyCompare(rows.contentY,offset,1)
+                compare(String(home.file),file);compare(JSON.stringify(home.data),before)
                 verify(home.dirty);verify(home.undo())
             }finally{
+                ladder.closeRanking()
+                tryCompare(item("rankingDialog"),"visible",false)
                 list.feed=original
                 ladder.feed=original
-                ladder.page=0
                 testDriver.useTemporaryReplayLibrary(false)
                 ui.width=1440;ui.height=940
             }
@@ -1341,6 +1544,73 @@ Item {
                 save.close();exit.close();testDriver.useTemporaryReplayLibrary(false)
             }
         }
+        function test_studyDeckSelection(){
+            // 固定使用两份独立卡组，避免前一个测试切换到只有一份卡组的外部目录。
+            verify(client.loadData(testDriver.fixtureDataRoot()))
+            client.enableHome()
+            verify(client.deckEditor.open(client.deckFiles()[0].file))
+            const panel=item("observatoryDeckPicker"), projection=item("homeDeckProjection")
+            const original=String(client.deckEditor.file)
+            ui.requestActivate()
+            tryCompare(ui,"active",true)
+            tryVerify(()=>!projection.loading)
+            const start=projection.mapToItem(ui.contentItem,0,0)
+            const drawer=item("libraryDrawer"), knob=item("observatoryCase")
+            compare(item("observatoryDeckName").text,client.deckEditor.title)
+            mouseMove(knob,knob.width/2,knob.height/2)
+            tryCompare(drawer,"amount",1)
+            mouseMove(knob,knob.width/2,knob.height-3)
+            wait(120)
+            compare(drawer.amount,1)
+            mouseMove(projection,2,2)
+            tryCompare(drawer,"amount",0)
+            mouseClick(item("observatorySphere"))
+            tryCompare(panel,"opened",true)
+            const list=item("studyDeckList"),search=item("studyDeckSearch")
+            verify(!item("practiceDeckPicker").visible)
+            verify(item("practicePreparation").visible)
+            compare(projection.mapToItem(ui.contentItem,0,0),start)
+            const files=client.deckFiles()
+            compare(list.count,files.length)
+            verify(files.length>0)
+            search.text="__no_such_deck_2384__"
+            tryCompare(list,"count",0)
+            tryCompare(search,"activeFocus",true)
+            keyClick(Qt.Key_Escape)
+            tryCompare(panel,"visible",false)
+            compare(String(client.deckEditor.file),original)
+            mouseClick(item("observatoryCase"))
+            tryCompare(panel,"opened",true)
+            compare(search.text,"")
+            const target=files.find(d=>String(d.file)!==original)
+            verify(!!target && !!original)
+            search.text=target.name.toUpperCase()
+            tryVerify(()=>list.count>0 && !!list.itemAtIndex(0))
+            const choice=list.itemAtIndex(0)
+            const file=String(choice.modelData.file)
+            verify(!!choice.modelData.counts)
+            mouseClick(choice)
+            tryCompare(panel,"visible",false)
+            tryVerify(()=>!projection.loading && String(client.deckEditor.file)===file)
+            compare(projection.mainCount,client.deckEditor.data.main.length)
+            verify(original!==file)
+            verify(client.deckEditor.remove(0,0))
+            mouseClick(item("observatoryCase"))
+            tryCompare(panel,"opened",true)
+            const index=panel.files.findIndex(d=>String(d.file)===original)
+            verify(index>=0)
+            list.positionViewAtIndex(index,ListView.Center)
+            tryVerify(()=>!!list.itemAtIndex(index))
+            mouseClick(list.itemAtIndex(index))
+            const confirm=item("discardDeckChanges")
+            tryCompare(confirm,"opened",true)
+            confirm.close()
+            tryCompare(confirm,"visible",false)
+            compare(String(client.deckEditor.file),file)
+            verify(client.deckEditor.dirty)
+            verify(client.deckEditor.undo())
+            verify(client.deckEditor.open(original))
+        }
         function test_homeActionsFadeWithoutDisabledStyle(){
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
@@ -1413,7 +1683,7 @@ Item {
             verify(picker.files.length>0)
             tryCompare(item("deckWheelHint"),"visible",picker.files.length>5)
             compare(item("deckPreviewDelay").interval,16)
-            const file=String(picker.files[picker.files.length-1].file)
+            const file=Qt.url(picker.files[picker.files.length-1].file).toString()
             picker.preview(file);tryCompare(picker,"loadedPreviewFile",file)
             tryVerify(()=>!projection.loading)
             verify(projection.enabled)
@@ -1485,7 +1755,10 @@ Item {
             const fittedWidth=Math.min(projection.closedWidth,8+maxCardWidth*(10+9*0.08))
             fuzzyCompare(closed.width,fittedWidth,1,"合盖投影宽度")
             verify(closed.y>=item("homeHeader").y+item("homeHeader").height+10)
-            verify(closed.y+closed.height<item("deckBoxLid").mapToItem(projection.parent,0,0).y)
+            const room=item("observatory")
+            const center=projection.mapToItem(room,closed.width/2,closed.height/2)
+            fuzzyCompare(center.y,room.height*0.418,1,"牌表在玻璃板内垂直居中")
+            verify(closed.height<=room.height*0.535+1 && center.x+closed.width/2<room.width*0.70)
             function checkMotion(opening){
                 motion.pause()
                 compare(motion.duration,320)
@@ -1500,10 +1773,12 @@ Item {
                         verify(!projection.visible && box.opening>0 && box.opening<1)
                     }else{
                         verify(f.extent>0 && f.extent<f.width*0.8 && f.opacity>0 && f.opacity<1)
-                        const v=box.projectionSource,source=box.mapToItem(projection.parent,v.x,v.y)
+                        const v=box.projectionSource
+                        compare(projection.fromLens,picker.travel<0.5)
+                        const source=projection.fromLens ? item("observatory").lens : box.mapToItem(projection.parent,v.x,v.y)
                         const origin=projection.mapToItem(projection.parent,projection.sourceX,projection.height+projection.beamLength)
                         fuzzyCompare(origin.x,source.x,1)
-                        fuzzyCompare(origin.y,source.y,1,"收束中心贴合盒背出光点")
+                        fuzzyCompare(origin.y,source.y,1,"收束中心贴合当前镜头")
                     }
                 }
                 motion.complete()
@@ -1781,21 +2056,28 @@ Item {
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/home-"+size[0]+".png")
                 const stage=item("duelStage"),point=prep.mapToItem(stage,0,0)
                 const end=prep.mapToItem(stage,prep.width,prep.height)
-                fuzzyCompare(point.x,rail+item("homeLadder").inset+18,1)
-                fuzzyCompare(end.x,stage.width-point.x,1)
-                fuzzyCompare(end.y-point.y,82,1)
+                const room=item("observatory")
+                const topRight=prep.mapToItem(stage,prep.width,0)
+                const bottomLeft=prep.mapToItem(stage,0,prep.height)
+                fuzzyCompare(bottomLeft.x,point.x,0.1)
+                fuzzyCompare(topRight.x,end.x,0.1)
+                fuzzyCompare(end.x,stage.width-bottomLeft.x,1)
+                fuzzyCompare(end.y-point.y,room.height*0.152*129/166,1)
                 fuzzyCompare(ui.uiScale,Math.min(size[0]/1100,size[1]/760,Math.min(size[0]/1280,size[1]/940)*1.2),0.0001)
                 fuzzyCompare(hud.height,guest.height,0.01,"退出登录后恢复访客卡片高度")
                 verify(point.x>=0 && end.x<=stage.width)
-                verify(end.y<=stage.height && point.y>stage.height*0.65)
-                fuzzyCompare(stage.height-end.y,14,1)
+                verify(end.y<=stage.height+12 && point.y>stage.height*0.65)
+                fuzzyCompare(stage.height-end.y,room.height*(0.084+0.152*37/166)-12,1)
                 compare(box.y,500)
                 const buttons=[random,custom,connect,match]
                 for(let i=0;i<buttons.length;++i) {
                     const p=buttons[i].mapToItem(prep,0,0)
-                    verify(buttons[i].mapToItem(stage,0,0).y>=box.mapToItem(stage,0,box.height).y)
-                    verify(p.x>=0 && p.x+buttons[i].width<=prep.width+1)
-                    if(i)verify(p.x>buttons[i-1].mapToItem(prep,0,0).x)
+                    const lidButton=item("observatoryCase")
+                    compare(lidButton.text,client.deckEditor.title)
+                    verify(buttons[i].mapToItem(stage,0,0).y>=lidButton.mapToItem(stage,0,lidButton.height).y)
+                    verify(p.x>=-0.01 && p.x+buttons[i].width<=prep.width+1, "按钮边界 " + [p.x,buttons[i].width,prep.width])
+                    if(i)fuzzyCompare(p.x-buttons[i-1].mapToItem(prep,buttons[i-1].width,0).x,14*prep.sx,1)
+                    compare(item("actionCard"+i).rotation,0)
                     verify(Math.abs(buttons[i].width-buttons[0].width)<=1,"四个入口等宽 "+JSON.stringify(buttons.map(b=>b.width)))
                     verify(!buttons[i].primary,"四个首页入口采用同一种按钮样式")
                 }
@@ -1820,7 +2102,7 @@ Item {
                         "卡盒顶面必须与场地相机一致 "+JSON.stringify({actual:actual,expected:expected}))
                 }
             }
-            const projection=item("homeDeckProjection"),savedSections=client.deckEditor.sections,closedUnits={}
+            const projection=item("homeDeckProjection"),savedSections=client.deckEditor.sections
             const fullSections=[60,15,15].map((count,index)=>({cards:Array.from({length:count},(_,i)=>{
                 const cards=savedSections[index].cards.length?savedSections[index].cards:savedSections[0].cards
                 return cards[i%cards.length]
@@ -1830,13 +2112,18 @@ Item {
             for(const size of [[1100,760],[1920,1080]]) {
                 ui.width=size[0];ui.height=size[1];wait(100)
                 verify(projection.y>=20);verify(projection.height<=projection.maximumHeight+1)
-                for(const [index,name] of ["主卡组  60","额外  15","Side  15"].entries()){
+                for(const [index,name] of ["主卡组\n60","额外\n15","Side\n15"].entries()){
                     const label=item("projectedSection-"+index)
                     compare(label.text,name);verify(label.visible && !label.truncated)
-                    compare(item("projectedDeckCard-"+index+"-0").width,projection.unit)
+                    const tile=item("projectedDeckCard-"+index+"-0")
+                    fuzzyCompare(tile.width,index ? (projection.width-8)/15.45 : projection.unit,0.01)
+                    if(index) {
+                        const last=item("projectedDeckCard-"+index+"-14")
+                        verify(last.mapToItem(projection, last.width, last.height).y<=projection.height+0.1)
+                        verify(last.x>=14*tile.width)
+                    }
                     verify(label.mapToItem(projection.parent,0,0).x>=0)
                 }
-                closedUnits[size[0]]=projection.unit
                 const finalCard=item("projectedDeckCard-0-59"),p=finalCard.mapToItem(projection,0,0)
                 verify(p.y+finalCard.height<=projection.height)
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/home-60-"+size[0]+".png")
@@ -1941,7 +2228,9 @@ Item {
             mouseClick(pointer);const editor=item("deckEditorDialog");tryCompare(editor,"opened",true);tryCompare(editor,"reveal",1);editor.close();tryCompare(editor,"visible",false)
             verify(!client.session.active);verify(prep.visible)
             tryCompare(item("homeDeckProjection"),"opacity",1)
-            mouseClick(item("practiceChangeDeck"));const picker=item("practiceDeckPicker")
+            // 自定义壁纸和房间准备仍使用原卡盒，单独检查开盖与翻页。
+            const picker=item("practiceDeckPicker")
+            picker.open()
             const openingGrid=findChild(picker.contentItem,"practiceDeckGrid")
             verify(!openingGrid.enabled,"视角与盒盖到位前禁止内部卡盒交互")
             const unopenedChoice=findChild(picker.contentItem,"practiceDeckChoice-0")
@@ -1973,7 +2262,7 @@ Item {
             if(captureDirectory){wait(150);grabImage(ui.contentItem).save(captureDirectory+"/deck-closing.png")}
             tryCompare(picker,"visible",false);compare(String(client.deckEditor.file),originalFile)
             compare(JSON.stringify(client.deckEditor.data),originalData);verify(prep.visible)
-            mouseClick(box);tryCompare(picker,"opened",true)
+            picker.open();tryCompare(picker,"opened",true)
             const wheelHint=item("deckWheelHint")
             const selected=actualFiles.find(d=>box.isCurrent(d.file))
             verify(!!selected)
@@ -2023,7 +2312,9 @@ Item {
                 tryVerify(()=>!projected.loading && projected.mainCount===60,10000)
                 compare(projected.unit,unitBefore,"40 与 60 张卡组保持同样的单卡大小")
                 verify(projected.y>=16 && projected.y<=30,"60 张投影接近顶部，仍保留小段边距："+projected.y)
-                verify(projected.unit>closedUnits[size[0]],"开盖投影比合盖略大")
+                const expected=Math.min((projected.openWidth-8)/10.72,(picker.projectionSpace-14)/6*177/254)
+                fuzzyCompare(projected.unit,expected,0.01,"开盖按卡盒上方可用空间排满六行")
+                fuzzyCompare(projected.secondaryUnit,projected.unit,0.01,"开盖后各区恢复同尺寸")
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/deck-choices-60-"+size[0]+".png")
                 picker.previewSections=originalPreview
                 tryVerify(()=>!projected.loading && projected.mainCount===originalPreview[0].cards.length,10000)

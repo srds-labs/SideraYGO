@@ -92,11 +92,12 @@ Item {
     Component.onCompleted:prepare()
     property real maximumHeight: 240
     property real maximumWidth: 420
+    property bool fromLens: false
     property real beamLength: 60
     property real sourceX:width/2
     property var beamOccluder:null
     function refreshBeam(){beam.requestPaint()}
-    signal importRequested()
+    property alias emptyActions: actions.data
     signal editRequested()
     readonly property bool inspecting:pointer.containsMouse
     property real hoverLift:projection.inspecting?3:0
@@ -105,7 +106,10 @@ Item {
     readonly property int mainCount: displayedSections.length ? displayedSections[0].cards.length : 0
     readonly property int sectionCount: displayedSections.filter(section=>section.cards.length>0).length
     readonly property int rows:displayedSections.reduce((n,s,i)=>n+Geometry.deckRows(s.cards.length,i===0),0)
-    // 三个区均按四加一加一排同尺寸卡图预算，十列时卡间留出约 8% 卡宽。
+    // 玻璃牌架的第二、三区各容纳十五张，主卡组仍按十列预算宽度。
+    readonly property real glassRatio: (10 + 9 * gapRatio) / 15.45
+    property real secondaryUnit: unit
+    property real sectionGap: 3
     readonly property real gapRatio:0.08
     function unitForSize(widthLimit,maximum){
         return Math.max(8,Math.min((widthLimit-8)/(10+9*gapRatio),
@@ -113,7 +117,12 @@ Item {
     }
     property real unit:unitForSize(maximumWidth,maximumHeight)
     width: unit*(10+9*gapRatio)+8
-    height:sectionCount?unit*rows*254/177+3*Math.max(0,sectionCount-1)+8:48
+    function heightForUnit(cardWidth, secondaryWidth, gap) {
+        const primary = Geometry.deckRows(mainCount, true)
+        const total = primary * cardWidth + (rows - primary) * secondaryWidth
+        return sectionCount ? total * 254/177 + gap * (sectionCount-1) + 8 : 48
+    }
+    height:heightForUnit(unit, secondaryUnit, sectionGap)
     Item {
     anchors.fill:parent
     objectName:"projectionFace"
@@ -124,21 +133,33 @@ Item {
             required property int index
             anchors.fill:parent;anchors.margins:-1-index*1.7
             radius:9+index*1.7;color:"transparent";border.color:"#88e4ff";border.width:1.8
-            opacity:0.105*Math.pow(1-index/5,2)
+            opacity:(projection.fromLens ? 0.066 : 0.105)*Math.pow(1-index/5,2)
         }
     }
     Rectangle {
         objectName:"projectionBase"
         anchors.fill:parent;radius:8;color:projection.sectionCount===0?"#18263f":projection.inspecting?"#213b59":"#152643"
-        border.color:projection.inspecting?"#e0c8f6ff":"#ac92ddff"
+        border.color:projection.inspecting?"#e0c8f6ff":projection.fromLens?"#6892caeb":"#ac92ddff"
         Behavior on color {ColorAnimation {duration:160}}
         Behavior on border.color {ColorAnimation {duration:160}}
         Rectangle {x:12;y:0;width:parent.width-24;height:1;color:Theme.own;opacity:0.55}
     }
+    Repeater {
+        model: projection.fromLens && projection.sectionCount ? 4 : 0
+        delegate: Image {
+            required property int index
+            source: "art/observatory/gleam.webp"
+            width: index > 1 ? 18 : 22; height: width; opacity: index > 1 ? 0.52 : 0.78
+            x: (index % 2 ? parent.width : 0) - width / 2
+            y: (index > 1 ? parent.height : 0) - height / 2
+            mipmap: true
+            z: 1
+        }
+    }
     Row {
+        id: actions
         anchors.centerIn:parent; visible:projection.sectionCount===0
         IconAction { objectName:"emptyDeckNew";symbol:"new";text:"新建卡组";caption:true;onClicked:projection.editRequested() }
-        IconAction { objectName:"emptyDeckImport";symbol:"import";text:"导入";caption:true;onClicked:projection.importRequested() }
     }
     Repeater {
         id:buffers;model:2
@@ -148,7 +169,7 @@ Item {
             property var cards:[]
             property var slotLimits:[]
             readonly property bool front:index===projection.frontBuffer
-            x:4;y:4;width:projection.width-8;spacing:3;opacity:front?1:0
+            x:4;y:4;width:projection.width-8;spacing:projection.sectionGap;opacity:front?1:0
             function positions(target, sections) {
                 if (groups.count !== sections.length) return []
                 const result = []
@@ -186,25 +207,28 @@ Item {
                     required property int index
                     property alias tiles:tiles
                     visible:modelData.cards.length>0
-                    width:table.width;height:Math.ceil(modelData.cards.length/columns)*projection.unit*254/177
+                    readonly property real cardWidth: index ? projection.secondaryUnit : projection.unit
+                    width:table.width;height:Math.ceil(modelData.cards.length/columns)*cardWidth*254/177
                     readonly property int columns:Geometry.deckColumns(modelData.cards.length,index===0)
-                    readonly property real step:Geometry.deckStep(width,projection.unit,columns)
+                    readonly property real step:Geometry.deckStep(width,cardWidth,columns)
                     readonly property color accent:["#e1eaff","#8edff5","#c1a5f0"][index] || Theme.own
                     Rectangle {
                         visible:section.index>0
-                        x:0;y:-2;width:table.width;height:1;color:section.accent
+                        x:0;y:-(projection.sectionGap+1)/2;width:table.width;height:1;color:section.accent
+                        opacity:projection.fromLens ? 0.65 : 1
                     }
                     Rectangle {
                         anchors.right:parent.left;anchors.rightMargin:4
                         anchors.verticalCenter:parent.verticalCenter
-                        width:Math.min(72,Math.floor((projection.parent.width-projection.width)/2)-2)
-                        height:Math.min(25,section.height);radius:4;color:"#18263f"
+                        width:projection.fromLens ? 49 : Math.min(72,Math.floor((projection.parent.width-projection.width)/2)-2)
+                        height:Math.min(projection.fromLens ? 44 : 25,section.height);radius:4;color:projection.fromLens ? "transparent" : "#18263f"
                         Text {
                             objectName:(table.front?"projectedSection-":"loadingSection-")+section.index
                             anchors.fill:parent;anchors.margins:1
                             horizontalAlignment:Text.AlignHCenter;verticalAlignment:Text.AlignVCenter
-                            text:["主卡组","额外","Side"][section.index]+"  "+section.modelData.cards.length
-                            color:section.accent;font.pixelSize:13;font.weight:Font.DemiBold
+                            text:["主卡组","额外","Side"][section.index]+(projection.fromLens?"\n":"  ")+section.modelData.cards.length
+                            lineHeight:projection.fromLens ? 1.15 : 1
+                            color:section.accent;font.pixelSize:projection.fromLens ? 14 : 13;font.weight:Font.DemiBold
                             fontSizeMode:Text.Fit;minimumPixelSize:8
                         }
                     }
@@ -227,7 +251,7 @@ Item {
                             x:(index%section.columns)*section.step
                             y:Math.floor(index/section.columns)*height
                             z:index
-                            width:projection.unit;height:width*254/177
+                            width:section.cardWidth;height:width*254/177
                             // 叠放处只绘制露出的部分，行尾保留整张。
                             Rectangle {
                                 readonly property bool hasNext:(tile.index+1)%section.columns!==0
@@ -259,7 +283,8 @@ Item {
     // 光束上沿连接卡表下沿，下端落在盒身镜头。
     Canvas {
         id:beam
-        y:parent.height-projection.hoverLift;width:parent.width;height:projection.beamLength+projection.hoverLift
+        visible: !projection.fromLens
+        y:parent.height-projection.hoverLift;width:parent.width;height:Math.max(0,projection.beamLength+projection.hoverLift)
         onWidthChanged:requestPaint()
         onHeightChanged:requestPaint()
         Connections {

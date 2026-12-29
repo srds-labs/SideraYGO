@@ -153,6 +153,8 @@ FocusScope {
         if(editor.dirty && !editor.siding) {pendingAction=action;discardDialog.open()}
         else action()
     }
+    function importDeckFile() { withSavedDraft(() => openFile.open()) }
+    readonly property bool importPending: openFile.visible || discardDialog.visible
     onVisibleChanged: {
         pendingResults=false
         if(!visible){resetProjection();saved.stop();libraryDialog.close();closed();return}
@@ -463,7 +465,7 @@ FocusScope {
                 editor: dialog.editor
                 allowImport: !dialog.fromReplay
                 hasCards: editorToolbar.hasCards
-                onImportFileRequested: dialog.withSavedDraft(() => openFile.open())
+                onImportFileRequested: dialog.importDeckFile()
                 onExportFileRequested: exportFile.open()
                 onImportLinkRequested: link => dialog.withSavedDraft(() => {
                     if (transfer.importLink(link))

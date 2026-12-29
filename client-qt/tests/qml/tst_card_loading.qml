@@ -146,6 +146,10 @@ Item {
             mockDisplay.cache[data.code] = client.assets.cover.replace("cover.jpg", "hd.webp")
             const home = createTemporaryObject(projection, scene, {sections: [{cards: [data]}]})
             tryVerify(() => findChild(home, "projectedDeckCard-0-0")?.artworkReady)
+            // 本地缩略图也会使 artworkReady 成立。确认首页已解码目标高清图，再检查后两处能否同步命中。
+            const hd = findChild(home, "projectedArtwork")
+            compare(hd.faceUrl, mockDisplay.cache[data.code])
+            tryCompare(hd, "status", Image.Ready)
             for (const component of [card,thumbnail]) {
                 const tile = createTemporaryObject(component, scene, {cardData: data})
                 compare(findChild(tile, "cardArtwork").status, Image.Ready, "组卡和对局复用首页的高清图")

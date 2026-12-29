@@ -1711,13 +1711,14 @@ private slots:
         QFile file(dir.filePath("deck/test.ydk"));
         for(int i=0;i<3;++i) {
             QVERIFY(file.open(QIODevice::ReadWrite|QIODevice::Truncate));
-            file.write(i==1?"#main\n89631139\n#extra\n!side\n":"#main\n10045474\n#extra\n!side\n");
+            file.write(i==1?"#main\n89631139\n#extra\n!side\n10045474\n":"#main\n10045474\n#extra\n89631139\n!side\n");
             QVERIFY(file.setFileTime(QDateTime(QDate(2026,1,i+1),QTime(12,0)),QFileDevice::FileModificationTime));
             file.close();
             for(int read=0;read<2;++read) {
                 const auto files=client.deckFiles();
                 QCOMPARE(files.size(),1);
                 QCOMPARE(files.first().toMap()["boxKind"].toString(),i==1?QString("normal"):QString("effect"));
+                QCOMPARE(files.first().toMap()["counts"].toString(),i==1?QString("1 / 0 / 1"):QString("1 / 1 / 0"));
             }
         }
         QVERIFY(QDir().mkpath(dir.filePath("deck/sub")));
