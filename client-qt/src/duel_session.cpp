@@ -994,10 +994,13 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             emit soundRequested("chatmessage");
             break;
         }
-        // 录像与聊天都按先后攻编号保存，忽略观战者和系统消息。
-        if(player<seatCount() && chatClock_.isValid() && !text.isEmpty() && text.size()<=255) {
+        // 保留参战者原有七项格式。观战消息固定用 7 号，追加公开昵称（空串为匿名）。
+        // 旧客户端会跳过八项记录，不会误当成参战者。
+        const bool spectator=player>=4;
+        if((player<seatCount() || spectator) && chatClock_.isValid() && !text.isEmpty() && text.size()<=255) {
             const auto& a=chatAnchor_;
-            QJsonArray line{a.turn,a.phase,a.kind,a.ordinal,player,chatClock_.elapsed(),text};
+            QJsonArray line{a.turn,a.phase,a.kind,a.ordinal,spectator?7:player,chatClock_.elapsed(),text};
+            if(spectator)line.append(watcher);
             const int bytes=int(QJsonDocument(line).toJson(QJsonDocument::Compact).size()+1);
             if(chatBytes_+bytes<1024*1024){replayRounds_.last().chat.append(line);chatBytes_+=bytes;}
         }

@@ -8,6 +8,7 @@ Rectangle {
     required property var session
     property var exporter: null
     property var scoreboard: null
+    property var chatPanel: null
     property var engine: null
     readonly property bool availableChat: !!session.hasReplayChat
     onAvailableChatChanged: withChat.checked=false
@@ -432,8 +433,12 @@ Rectangle {
                         text:"导出为视频";symbol:"export";artSize:17;tone:panel.cool
                         readonly property string hint: "可在上方选择导出片段"
                         Accessible.description: hint
-                        onClicked:if(panel.exporter)panel.exporter.start(panel.firstStep,panel.endStep,panel.session.replaySpeed,
-                            panel.availableChat && withChat.checked,panel.scoreboard?.portraits() || [])
+                        onClicked: {
+                            if (!panel.exporter) return
+                            const chat=panel.availableChat && withChat.checked
+                            panel.exporter.start(panel.firstStep,panel.endStep,panel.session.replaySpeed,chat,
+                                panel.scoreboard?.portraits() || [],chat ? panel.chatPanel?.observerPortraits() || {} : {})
+                        }
                     }
                     Rectangle{visible:videoFolder.visible;Layout.preferredWidth:panel.dividerHeight;Layout.preferredHeight:16;color:"#426e92af"}
                     IconAction {

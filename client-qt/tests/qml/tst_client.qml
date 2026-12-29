@@ -4101,6 +4101,63 @@ Item {
                 verify(item("fieldStatusPanel").visible && item("centerOverlay").visible && item("duelDivider").visible)
             } finally {ui.videoRendering=false;s.leave()}
         }
+        function test_zzzWatcherVideoPortraits(){
+            const s=client.session,panel=item("replayPanel"),chat=item("chatPanel"),list=item("chatMessages")
+            const old=panel.exporter
+            const recorder={busy:false,progress:0,folder:"",error:"",clearError:function(){},
+                start:function(first,last,rate,enabled,seats,images){this.enabled=enabled;this.images=images}}
+            try {
+                ui.width=1920; ui.height=1080
+                panel.exporter=recorder
+                verify(testDriver.startWatcherReplayFixture())
+                s.seekReplay(1)
+                tryCompare(panel,"visible",true)
+                tryCompare(list,"count",1)
+                waitForRendering(panel)
+                for(let i=0;i<2;++i) {
+                    const avatar=findChild(chat,"replayObserver-"+i)
+                    compare(avatar.accountName,["小星","小月"][i])
+                    avatar.imageSource=Qt.resolvedUrl("../../qml/art/"+["rps-paper.svg","rps-rock.svg"][i])
+                }
+                tryVerify(()=>chat.thumbnails.size===2)
+                const box=item("videoWithChat")
+                if(box.checked)mouseClick(box)
+                mouseClick(item("exportVideo"))
+                verify(!recorder.enabled)
+                compare(Object.keys(recorder.images).length,0)
+                mouseClick(box)
+                mouseClick(item("exportVideo"))
+                verify(recorder.enabled)
+                const images=recorder.images
+                compare(Object.keys(images).length,2)
+                verify(images["小星"]!==images["小月"])
+                function check() {
+                    tryCompare(list,"count",3)
+                    for(let i=0;i<3;++i) {
+                        list.positionViewAtIndex(i,ListView.Contain)
+                        tryVerify(()=>!!list.itemAtIndex(i))
+                        const face=findChild(list.itemAtIndex(i),"chatAvatar")
+                        verify(!face.lookupEnabled)
+                        tryCompare(face,"readySource",["",images["小星"],images["小月"]][i])
+                        compare(s.chatEntries[i].side,"observer")
+                    }
+                }
+                s.seekReplay(3)
+                check()
+                s.swapReplayView()
+                check()
+                s.seekReplay(1)
+                tryCompare(list,"count",1)
+                ui.videoObservers=images
+                ui.videoRendering=true
+                s.seekReplay(3)
+                check()
+            } finally {
+                ui.videoRendering=false;ui.videoObservers={}
+                panel.exporter=old
+                s.leave()
+            }
+        }
         function test_zzzVideoWithChat(){
             const s=client.session,panel=item("replayPanel")
             const recorder={busy:false,progress:0,folder:"",error:"",chat:null,

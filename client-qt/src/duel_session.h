@@ -201,6 +201,7 @@ public:
         if(watch_.syncing && arenaDuel_ && !watch_.view)return {};
         return watch_.view ? watch_.view->chatMessages_ : chatMessages_;
     }
+    Q_INVOKABLE QStringList replayObservers(int first,int last) const;
     bool hasReplayChat() const {return replayMode_ && !replayChat_.isEmpty();}
     QVariantList chatEntries() const {
         if(watch_.syncing && arenaDuel_ && !watch_.view)return {};
@@ -486,7 +487,7 @@ private:
     QUuid replayMatch_;
     int receivedReplays_=0;
     int chatBytes_=0;
-    struct ReplayLine {int step,player;QString text;};
+    struct ReplayLine {int step,player;QString text,observer;};
     QVector<ReplayLine> replayChat_;
     int chatCursor_=0;
     void syncReplayChat(bool reset=false);

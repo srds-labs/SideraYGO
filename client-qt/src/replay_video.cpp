@@ -7,6 +7,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QStandardPaths>
 #ifdef Q_OS_WIN
 #include <shlobj.h>
@@ -72,7 +73,7 @@ void ReplayVideo::cancel() {
     cancelled_=true;
     process_.kill();
 }
-void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringList& portraits) {
+void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringList& portraits,const QVariantMap& observers) {
     auto& session=client_.duelSession();
     if(busy() || !session.replayMode() || first<1 || first>last || last>session.replayLength())return;
     error_.clear();result_=QUrl();progress_=0;cancelled_=false;
@@ -89,6 +90,16 @@ void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringL
         QFile file(job_->filePath("portraits.json"));
         if(file.open(QIODevice::WriteOnly))
             file.write(QJsonDocument(QJsonArray::fromStringList(portraits)).toJson(QJsonDocument::Compact));
+    }
+    if(chat && !observers.isEmpty()) {
+        QJsonObject images;
+        for(const auto& name:session.replayObservers(first,last)) {
+            const auto png=observers.value(name).toString();
+            if(png.startsWith("data:image/png;base64,"))images.insert(name,png);
+        }
+        QFile file(job_->filePath("observers.json"));
+        if(!images.isEmpty() && file.open(QIODevice::WriteOnly))
+            file.write(QJsonDocument(images).toJson(QJsonDocument::Compact));
     }
     baseName_=folder+"/"+QFileInfo(engine->replayFileName()).completeBaseName().left(90);
     if(first>1 || last<session.replayLength())baseName_+=QString(" (%1-%2)").arg(first).arg(last);

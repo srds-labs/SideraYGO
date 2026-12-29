@@ -164,18 +164,21 @@ bool DuelSession::loadReplay(const QByteArray& cache,int position,int perspectiv
         int previous=1;
         for(const auto& value:chat) {
             const auto line=value.toArray();
-            if(line.size()!=7)continue;
+            const bool spectator=line.size()==8 && line[4].toInt(-1)==7 && line[7].isString();
+            if(!spectator && line.size()!=7)continue;
+            const auto observer=spectator?line[7].toString():QString();
+            if(observer.size()>19 || observer!=observer.trimmed() || observer.contains('$'))continue;
             ChatAnchor a{line[0].toInt(-1),line[1].toInt(-1),line[2].toInt(-1),line[3].toInt(-1)};
             const int player=line[4].toInt(-1);
             const auto text=line[6].toString();
             if(a.turn<0 || a.turn>200000 || a.phase<0 || a.phase>65535 || a.kind<0 || a.kind>255 ||
-                a.ordinal<1 || a.ordinal>200000 || player<0 || player>=names.size() || text.isEmpty() || text.size()>255)continue;
+                a.ordinal<1 || a.ordinal>200000 || player<0 || (!spectator && player>=names.size()) || text.isEmpty() || text.size()>255)continue;
             // 缺少同步事件时退回同阶段或同回合，绝不跨越到下一回合或打乱发言顺序。
             int step=positions.value(a.key());
             if(!step && a.phase>0){a.kind=41;a.ordinal=1;step=positions.value(a.key());}
             if(!step && a.turn>0)step=turnStarts.value(a.turn-1);
             previous=qMax(previous,step);
-            replayChat_.append({previous,player,text});
+            replayChat_.append({previous,player,text,observer});
         }
         practiceMode_=takeoverMode_=false;
         videoDelay_=-1;
@@ -306,6 +309,17 @@ void DuelSession::restoreReplayPosition(int position) {
     eventText_.clear();replayPosition_=position;
     syncReplayChat(true);
 }
+QStringList DuelSession::replayObservers(int first,int last) const {
+    QStringList result;
+    QSet<QString> seen;
+    for(const auto& line:replayChat_) {
+        if(line.step>last)break;
+        if(line.step<first || line.observer.isEmpty() || seen.contains(line.observer))continue;
+        seen.insert(line.observer);
+        result.append(line.observer);
+    }
+    return result;
+}
 void DuelSession::syncReplayChat(bool reset) {
     if(reset) {
         chatCursor_=chatOffset_=0;
@@ -313,6 +327,15 @@ void DuelSession::syncReplayChat(bool reset) {
     }
     while(chatCursor_<replayChat_.size() && replayChat_[chatCursor_].step<=replayPosition_) {
         const auto& line=replayChat_[chatCursor_++];
+        if(line.player==7) {
+            const auto author=line.observer.isEmpty()?QStringLiteral("观战者"):line.observer;
+            QVariantMap entry{{"author",author},{"text",line.text},{"seat",7},{"self",false},
+                {"side","observer"},{"role",QStringLiteral("观战")}};
+            if(!line.observer.isEmpty())entry["observerAccount"]=line.observer;
+            chatMessages_.append(author+QStringLiteral("：")+line.text);
+            chatEntries_.append(entry);
+            continue;
+        }
         const bool own=(tagDuel()?line.player/2:line.player)==replayPerspective_;
         const auto& name=names_[line.player];
         chatMessages_.append(name+QStringLiteral("：")+line.text);

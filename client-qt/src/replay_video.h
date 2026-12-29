@@ -4,6 +4,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QUrl>
+#include <QVariantMap>
 #include <memory>
 
 namespace sidera {
@@ -53,7 +54,8 @@ public:
     QUrl folder() const {return result_.adjusted(QUrl::RemoveFilename);}
     QString savedPath() const;
     Q_INVOKABLE bool revealVideo() const;
-    Q_INVOKABLE void start(int first,int last,double speed,bool chat=false,const QStringList& portraits={});
+    Q_INVOKABLE void start(int first,int last,double speed,bool chat=false,const QStringList& portraits={},
+                           const QVariantMap& observers={});
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void clearError();
 signals:

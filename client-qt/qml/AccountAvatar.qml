@@ -15,8 +15,9 @@ Item {
     property int attempts: 0
     property int retryDelay: 1000
     readonly property int status: picture.status
+    readonly property bool lookupPending: refreshTimer.running || !!pendingRequest || retry.running || status === Image.Loading
     readonly property url readySource: picture.status === Image.Ready ? picture.source : ""
-    // 只在点击导出时保存已经画好的头像，换视角期间不能沿用上一位玩家的画面。
+    // 只截取当前账号已经画好的头像，换人或切视角时不能沿用上一张画面。
     function snapshot() {
         if (refreshTimer.running || !roundedPicture.visible || roundedPicture.paintedSource !== readySource) return ""
         return roundedPicture.toDataURL("image/png")

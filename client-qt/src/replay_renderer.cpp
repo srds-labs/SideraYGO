@@ -9,6 +9,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickWindow>
@@ -68,7 +69,17 @@ int encode(ClientController& client,const QString& path,int rate,int fps,int max
             portraits.append(data.startsWith("data:image/png;base64,")?data:QString());
         }
     }
+    QVariantMap observers;
+    QFile chatImages("observers.json");
+    if(session.hasReplayChat() && chatImages.open(QIODevice::ReadOnly) && chatImages.size()<=16*1024*1024) {
+        const auto images=QJsonDocument::fromJson(chatImages.readAll()).object();
+        for(auto it=images.begin();it!=images.end();++it) {
+            const auto png=it.value().toString();
+            if(png.startsWith("data:image/png;base64,"))observers.insert(it.key(),png);
+        }
+    }
     engine.setInitialProperties({{"videoRendering",true},{"avatarLookupEnabled",false},{"videoPortraits",portraits},
+                                 {"videoObservers",observers},
                                  {"width",viewport.width()},{"height",viewport.height()}});
     engine.loadFromModule("Sidera.Client","Main");
     auto* window=qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));

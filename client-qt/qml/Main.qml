@@ -148,6 +148,7 @@ ApplicationWindow {
     }
     property bool avatarLookupEnabled: true
     property var videoPortraits: []
+    property var videoObservers: ({})
     property bool videoRendering: false
     // 隐藏预览、视频导出没有持续的屏幕刷新，按各自的时钟直接呈现。
     readonly property var frameWorkQueue: visible && !videoRendering ? frameJobs : null
@@ -1529,6 +1530,7 @@ ApplicationWindow {
                         engine: client.engine
                         exporter: window.videoExport
                         scoreboard: fieldStatus
+                        chatPanel: duelChat
                         session: window.session
                     }
                     PracticePanel {
@@ -1542,7 +1544,9 @@ ApplicationWindow {
                         onExitRequested: window.exitPractice()
                     }
                     ChatPanel {
+                        id: duelChat
                         objectName: "chatPanel"
+                        videoObservers: window.videoRendering ? window.videoObservers : null
                         // 只切换挂载位置，进场时保留消息、滚动位置和输入草稿。
                         parent: replayChat.visible ? replayChat
                             : window.inRoom ? roomRail.chatArea : chatHandoff.visible ? chatHandoff : communication

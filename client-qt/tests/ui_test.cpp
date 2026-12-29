@@ -139,6 +139,12 @@ public slots:
         return loadReplayFixture({QByteArray::fromHex("2800"),QByteArray::fromHex("290400")},
             {QJsonArray{0,0,4,1,0,40,QStringLiteral("请多指教")},QJsonArray{1,1,41,1,1,400,QStringLiteral("请多指教 &rage")}});
     }
+    bool startWatcherReplayFixture() {
+        return loadReplayFixture({QByteArray::fromHex("2800"),QByteArray::fromHex("290400")},
+            {QJsonArray{0,0,4,1,7,10,QStringLiteral("加油！"),""},
+             QJsonArray{1,0,40,1,7,20,QStringLiteral("漂亮！"),QStringLiteral("小星")},
+             QJsonArray{1,1,41,1,7,30,QStringLiteral("这波很精彩"),QStringLiteral("小月")}});
+    }
     bool startTagReplayFixture() {
         return loadReplayFixture({QByteArray::fromHex("2800"),
             QByteArray::fromHex("2801"),QByteArray::fromHex("a1012800000000000000"),

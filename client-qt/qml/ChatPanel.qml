@@ -12,6 +12,49 @@ Item {
     property var tagCache: null
     property bool avatarLookupEnabled: true
     readonly property var observerCache: sessionActive ? new Map() : null
+    property var videoObservers: null
+    readonly property bool replaying: !!session?.replayMode && !videoObservers
+    readonly property int replaySteps: replaying ? session.replayLength : 0
+    readonly property var observerNames: replaySteps ? session.replayObservers(1,replaySteps) : []
+    readonly property var thumbnails: replaying ? new Map() : null
+    function observerPortraits() {
+        const images=Object.create(null)
+        thumbnails?.forEach((png,name)=>images[name]=png)
+        return images
+    }
+    // 从开局即可导出尚未出现的发言。只按不同昵称加载，限制同时请求的数量。
+    Repeater {
+        id: observers
+        readonly property int parallelism: 4
+        model: Math.min(parallelism,panel.observerNames.length)
+        delegate: AccountAvatar {
+            id: portrait
+            required property int index
+            property int cursor: index
+            objectName: "replayObserver-"+index
+            width: 48; height: width; cornerRadius: 8; opacity: 0
+            accountName: panel.observerNames[cursor] || ""
+            lookupEnabled: panel.avatarLookupEnabled && !!accountName
+            replayCache: panel.observerCache
+            onAccountNameChanged: imageSource=""
+            Timer {
+                interval: 100; repeat: true
+                running: !!portrait.accountName && (!!String(portrait.imageSource) || portrait.lookupEnabled)
+                property int ticks: 0
+                onTriggered: {
+                    const png=portrait.snapshot()
+                    // 查无头像时立即让给下一人。图片挂起时也不能卡住整条队列。
+                    if (!png && (portrait.lookupPending || portrait.status===Image.Ready) && ++ticks<120) return
+                    if (png && panel.thumbnails) {
+                        panel.thumbnails.set(portrait.accountName,png)
+                        panel.thumbnailsChanged()
+                    }
+                    ticks=0
+                    portrait.cursor+=observers.parallelism
+                }
+            }
+        }
+    }
     required property var session
     property real contentScale: 1
     readonly property bool sessionActive: !!session?.active
@@ -122,14 +165,21 @@ Item {
                     objectName: "chatAvatar"
                     visible: !line.continuation
                     width: 30; height: width
-                    cornerRadius: panel.tagPortraits && String(sharedSource).startsWith("data:image/png;base64,") ? 0 : 5
+                    cornerRadius: String(sharedSource).startsWith("data:image/png;base64,") ? 0 : 5
                     y: bubbleRow.y
                     x: bubbleRow.selfMessage ? line.width - width : 0
                     accountName: line.modelData.observerAccount || ""
-                    lookupEnabled: panel.sessionActive && panel.avatarLookupEnabled && accountName.length>0
+                    lookupEnabled: panel.sessionActive && panel.avatarLookupEnabled && !panel.replaying && accountName.length>0
                     replayCache: panel.observerCache
                     sharedSource: {
-                        if (line.modelData.side === "observer") return ""
+                        if (line.modelData.side === "observer") {
+                            if (!accountName) return ""
+                            if (panel.videoObservers) {
+                                const image=panel.videoObservers[accountName]
+                                return typeof image==="string" ? image : ""
+                            }
+                            return panel.thumbnails?.get(accountName) || ""
+                        }
                         if (panel.tagPortraits) {
                             const {seat,author}=line.modelData
                             const names=panel.session.info.tagNames
