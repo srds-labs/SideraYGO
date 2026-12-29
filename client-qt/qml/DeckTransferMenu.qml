@@ -7,6 +7,7 @@ IconAction {
     id: transfer
     objectName: "deckTransferButton"
     required property var editor
+    required property Item dialogParent
     required property bool allowImport
     required property bool hasCards
     signal importFileRequested()
@@ -14,12 +15,12 @@ IconAction {
     signal importLinkRequested(string link)
 
     text: allowImport ? "导入导出" : "导出"
-    symbol: copied.running ? "confirm" : allowImport ? "swap" : "export"
+    symbol: allowImport ? "swap" : "export"
     caption: true
-    checked: menu.visible
+    checked: menu.visible || links.visible
     implicitWidth: heading.implicitWidth + 64
     onClicked: menu.open()
-    onVisibleChanged: if (!visible) { menu.close(); copied.stop() }
+    onVisibleChanged: if (!visible) { menu.close(); links.close() }
     contentItem: Row {
         spacing: 7; leftPadding: 10
         Glyph { kind: transfer.symbol; ink: transfer.ink }
@@ -70,8 +71,64 @@ IconAction {
             }
         }
     }
-    Timer { id: copied; interval: 1200 }
+    component LinkRow: RowLayout {
+        id: row
+        required property string format
+        property string link
+        spacing: 14
+        ColumnLayout {
+            spacing: 3
+            Layout.fillWidth: true
+            Label { text: row.format; font.pixelSize: 16; font.weight: Font.DemiBold; color: Theme.text }
+            Text {
+                Layout.fillWidth: true; Layout.preferredWidth: 0
+                text: row.link; textFormat: Text.PlainText; elide: Text.ElideRight
+                font.pixelSize: 14; color: Theme.secondary
+            }
+        }
+        IconAction {
+            objectName: "copy" + row.format
+            readonly property bool copied: feedback.running && clipboard.text === row.link
+            symbol: copied ? "confirm" : "copy"
+            text: copied ? "已复制" : "复制"
+            Accessible.name: text + row.format
+            caption: true; idleInk: accent
+            Layout.preferredWidth: 96; Layout.preferredHeight: 40
+            onClicked: {
+                clipboard.text = row.link
+                clipboard.selectAll()
+                clipboard.copy()
+                feedback.restart()
+            }
+        }
+    }
     TextEdit { id: clipboard; visible: false; readOnly: true; textFormat: TextEdit.PlainText }
+    AnimatedDialog {
+        id: links
+        objectName: "deckExportLinks"
+        parent: transfer.dialogParent
+        width: Math.min(590, parent.width - 32)
+        modal: true; focus: true; title: "导出为链接"
+        onAboutToShow: {
+            webRow.link = transfer.editor.deckLink()
+            ydkeRow.link = transfer.editor.ydkeLink()
+        }
+        onClosed: feedback.stop()
+        Timer { id: feedback; interval: 1200 }
+        IconAction {
+            parent: links.header
+            anchors.right: parent.right; anchors.rightMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            symbol: "close"; text: "关闭"; idleInk: Theme.secondary
+            onClicked: links.close()
+        }
+        ColumnLayout {
+            width: parent.width; spacing: 14
+            LinkRow { id: webRow; format: "OURYGO"; Layout.fillWidth: true }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.border }
+            LinkRow { id: ydkeRow; format: "YDKe"; Layout.fillWidth: true }
+        }
+    }
 
     // 放弃修改的确认框盖在输入框上，取消确认后仍可继续修改链接。
     function importLink(link) {
@@ -155,14 +212,8 @@ IconAction {
                 Entry {
                     objectName: "copyDeckLink"
                     enabled: transfer.hasCards
-                    symbol: copied.running ? "confirm" : "link"; text: "导出为链接"
-                    onClicked: {
-                        clipboard.text = transfer.editor.deckLink()
-                        clipboard.selectAll()
-                        clipboard.copy()
-                        copied.restart()
-                        menu.close()
-                    }
+                    symbol: "link"; text: "导出为链接"
+                    onClicked: { menu.close(); links.open() }
                 }
             }
             ColumnLayout {

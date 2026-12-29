@@ -569,6 +569,50 @@ private slots:
         QVERIFY(!doc.importDeckLink(link).isEmpty());
         doc.endSide();
     }
+    void ydkeDeckLinks() {
+        QTemporaryDir dir;
+        DeckDocument doc;doc.setLibraryDirectory(dir.path());
+        QVERIFY(doc.ydkeLink().isEmpty());
+        // ProjectIgnis/ydke.js 的公开示例，避免用同一个编解码器自证。
+        const QString link="ydke://o6lXBZyFNAI=!viOnAg==!7ydRAA==!";
+        DeckList cards;
+        cards.zones[0]={89631139,36996508};
+        cards.zones[1]={44508094};
+        cards.zones[2]={5318639};
+        QVERIFY(doc.validDeckLink(link));
+        QCOMPARE(doc.importDeckLink("  "+link+"\n"),QString());
+        QCOMPARE(doc.title(),QStringLiteral("导入的卡组"));
+        QCOMPARE(doc.data(),cards.data());
+        QCOMPARE(doc.ydkeLink(),link);
+        QVERIFY(doc.remove(0,0));
+        QVERIFY(doc.ydkeLink()!=link);
+        QVERIFY(doc.undo());
+        QCOMPARE(doc.ydkeLink(),link);
+        const QString noSide="ydke://rvTMAhLZoAI=!/WccAA==!!";
+        QCOMPARE(doc.importDeckLink(noSide),QString());
+        QCOMPARE(doc.title(),QStringLiteral("导入的卡组 (2)"));
+        cards.zones[0]={46986414,44095762};
+        cards.zones[1]={1861629};
+        cards.zones[2].clear();
+        QCOMPARE(doc.data(),cards.data());
+        QCOMPARE(doc.ydkeLink(),noSide);
+        cards.zones[0]={1,0xffffffffu,1,1};
+        cards.zones[1].clear();
+        cards.zones[2].fill(0xfffffffa,90);
+        const auto source=QUrl::fromLocalFile(dir.filePath("ordered.ydk"));
+        QString error;
+        QVERIFY(cards.write(source,error));
+        QVERIFY(doc.open(source));
+        const auto full=doc.ydkeLink();
+        QVERIFY(full.contains('+') && full.contains('/'));
+        QCOMPARE(doc.importDeckLink(full),QString());
+        QVERIFY(doc.open(doc.file()));
+        QCOMPARE(doc.data(),cards.data());
+        doc.beginSide(cards,cards);
+        QVERIFY(doc.ydkeLink().isEmpty());
+        QVERIFY(!doc.importDeckLink(link).isEmpty());
+        doc.endSide();
+    }
     void invalidDeckLinkPreservesDraft() {
         QTemporaryDir dir;
         DeckDocument doc;doc.setLibraryDirectory(dir.path());
@@ -581,6 +625,9 @@ private slots:
         const auto draft=doc.data();
         const QString prefix="http://deck.ourygo.top/?ygotype=deck&";
         const QStringList invalid={"", "https://example.com/", good.chopped(1),good+"A",good+"&v=1",
+            "ydke://!!!","ydke://AQAAAA==!","ydke://AQAAAA==!!!more","ydke://AQAAAA==!!!!",
+            "ydke://AAAAAA==!!!","ydke://AQAAAA==!***!!","ydke://AQAAAA==!!AQID!",
+            "ydke://!!"+QString::fromLatin1(QByteArray(91*4,'x').toBase64())+"!",
             prefix+"v=2",prefix+"v=1&d=AAA",prefix+"v=1&d=AAA!",prefix+"v=1&d=AQAAAAAAAA",
             prefix+"v=0&main=1&main=2&extra=&side=",prefix+"v=0&main=1&extra=",
             prefix+"v=0&main=1*91&extra=&side=",prefix+"v=0&main=0&extra=&side=",

@@ -11,6 +11,7 @@
 #include <QSet>
 #include <QTextStream>
 #include <QUrlQuery>
+#include <QtEndian>
 #include <algorithm>
 #include <utility>
 #include <QDateTime>
@@ -147,14 +148,28 @@ QVariantList DeckDocument::sections() const {
     sectionsCache_=result;
     return result;
 }
+static bool emptyDeck(const DeckList& deck) {
+    return deck.zones[0].isEmpty() && deck.zones[1].isEmpty() && deck.zones[2].isEmpty();
+}
 QString DeckDocument::deckLink() const {
-    if(siding_ || (deck_.zones[0].isEmpty() && deck_.zones[1].isEmpty() && deck_.zones[2].isEmpty())) return {};
+    if(siding_ || emptyDeck(deck_)) return {};
     ygo::DeckArray cards;
     const auto copyZone = [](const auto& zone) { return std::vector<uint32_t>(zone.begin(),zone.end()); };
     cards.main=copyZone(deck_.zones[0]);
     cards.extra=copyZone(deck_.zones[1]);
     cards.side=copyZone(deck_.zones[2]);
     return QString::fromStdString(ygo::ExportDeckLink(cards, file_.isEmpty() ? std::string{} : title().toStdString()));
+}
+QString DeckDocument::ydkeLink() const {
+    if(siding_ || emptyDeck(deck_))return {};
+    QByteArray link="ydke://";
+    for(const auto& zone:deck_.zones) {
+        QByteArray bytes(zone.size()*4,Qt::Uninitialized);
+        if(!zone.isEmpty())qToLittleEndian<quint32>(zone.constData(),zone.size(),bytes.data());
+        link+=bytes.toBase64();
+        link+='!';
+    }
+    return QString::fromLatin1(link);
 }
 namespace {
 struct SharedDeck {
@@ -190,9 +205,34 @@ bool readCompactDeck(const QString& payload, DeckList& deck) {
     return read((8-bits%8)%8)==0;
 }
 
+// YDKe 的首段是区分大小写的标准 Base64，不能让 QUrl 按主机名处理。
+bool readYdke(const QString& payload, DeckList& deck) {
+    auto parts=payload.split('!');
+    if(parts.size()==4 && parts.last().isEmpty())parts.removeLast();
+    if(parts.size()!=3)return false;
+    for(int z=0;z<3;++z) {
+        const auto encoded=parts[z].toLatin1();
+        if(encoded.isEmpty())continue;
+        const auto bytes=QByteArray::fromBase64(encoded,QByteArray::AbortOnBase64DecodingErrors);
+        if(bytes.size()%4 || bytes.size()>90*4 || bytes.toBase64()!=encoded)return false;
+        auto& zone=deck.zones[z];
+        zone.resize(bytes.size()/4);
+        qFromLittleEndian<quint32>(bytes.constData(),zone.size(),zone.data());
+        if(zone.contains(0))return false;
+    }
+    return true;
+}
+
 std::optional<SharedDeck> parseDeckLink(const QString& text) {
     if(text.size()>16384)return {};
-    const QUrl url(text.trimmed(),QUrl::StrictMode);
+    const auto link=text.trimmed();
+    if(link.startsWith("ydke://",Qt::CaseInsensitive)) {
+        SharedDeck result;
+        if(!readYdke(link.mid(7),result.cards) || emptyDeck(result.cards))return {};
+        result.name=QStringLiteral("导入的卡组");
+        return result;
+    }
+    const QUrl url(link,QUrl::StrictMode);
     if(!url.isValid() || (url.scheme()!="http" && url.scheme()!="https") || url.host()!="deck.ourygo.top"
        || !url.userInfo().isEmpty() || (!url.path().isEmpty() && url.path()!="/"))return {};
     const QUrlQuery query(url);
@@ -220,7 +260,7 @@ std::optional<SharedDeck> parseDeckLink(const QString& text) {
             }
         }
     } else return {};
-    if(result.cards.zones[0].isEmpty() && result.cards.zones[1].isEmpty() && result.cards.zones[2].isEmpty())return {};
+    if(emptyDeck(result.cards))return {};
     result.name=playerFileBaseName(field("name"),".ydk");
     if(result.name.isEmpty() || result.name.size()>230)result.name=QStringLiteral("导入的卡组");
     return result;

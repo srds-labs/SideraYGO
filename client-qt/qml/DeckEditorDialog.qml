@@ -460,6 +460,7 @@ FocusScope {
             }
             DeckTransferMenu {
                 id: transfer
+                dialogParent: dialog
                 editor: dialog.editor
                 allowImport: !dialog.fromReplay
                 hasCards: editorToolbar.hasCards

@@ -215,22 +215,76 @@ Item {
             tryCompare(menu,"opened",true)
             return menu
         }
-        function test_copyDeckLink() {
+        function test_copyDeckLink_data() {
+            return [{width:1440,height:940,tag:"normal"},{width:960,height:540,tag:"small"}]
+        }
+        function test_copyDeckLink(data) {
+            const oldWidth=ui.width, oldHeight=ui.height
+            try {
+                ui.width=data.width
+                ui.height=data.height
+                // 小窗用长链接，同时覆盖同名卡超过三张时的 OURYGO v0。
+                if(data.tag==="small")
+                    for(let i=0;i<39;++i)verify(client.deckEditor.add(89631139))
+                verify(client.deckEditor.add(23995346,1))
+                checkLinkExport(data.tag)
+            } finally {
+                ui.width=oldWidth
+                ui.height=oldHeight
+            }
+        }
+        function checkLinkExport(tag) {
+            // 离屏平台的剪贴板仅在测试进程内存在。
+            const query=item("deckSearchInput")
+            query.text="keep"
+            query.selectAll()
+            query.copy()
+            query.clear()
             const menu=openTransfers()
             const button=findChild(menu.contentItem,"copyDeckLink")
             verify(button.enabled)
             const expected=client.deckEditor.deckLink()
-            verify(expected.startsWith("http://deck.ourygo.top/?ygotype=deck&v=1&d="))
+            const prefix=tag==="small" ? "v=0&main=" : "v=1&d="
+            verify(expected.startsWith("http://deck.ourygo.top/?ygotype=deck&"+prefix))
             mouseClick(button)
-            compare(button.symbol,"confirm")
             tryCompare(menu,"visible",false)
-            compare(item("deckTransferButton").symbol,"confirm")
-            // 离屏平台的剪贴板仅在测试进程内存在。
-            const query=item("deckSearchInput")
-            query.clear()
+            const links=item("deckExportLinks")
+            tryCompare(links,"opened",true)
             query.paste()
-            compare(query.text,expected)
+            compare(query.text,"keep")
             query.clear()
+            const web=findChild(links.contentItem,"copyOURYGO")
+            const ydke=findChild(links.contentItem,"copyYDKe")
+            verify(web.visible && ydke.visible)
+            verify(web.mapToItem(ui.contentItem,0,0).y < ydke.mapToItem(ui.contentItem,0,0).y)
+            if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/deck-export-"+tag+".png")
+            const second=client.deckEditor.ydkeLink()
+            verify(second.startsWith("ydke://"))
+            if(tag==="small")verify(second.length>200)
+            for(const [action,other,link] of [[web,ydke,expected],[ydke,web,second]]) {
+                mouseClick(action)
+                compare(action.symbol,"confirm")
+                compare(other.text,"复制")
+                verify(links.opened)
+                query.paste()
+                compare(query.text,link)
+                query.clear()
+            }
+            testDriver.pressEscape(links.contentItem)
+            tryCompare(links,"visible",false)
+            verify(item("deckEditorDialog").visible)
+            verify(client.deckEditor.remove(0,0))
+            openTransfers()
+            mouseClick(button)
+            tryCompare(links,"opened",true)
+            compare(ydke.text,"复制")
+            mouseClick(ydke)
+            query.paste()
+            compare(query.text,client.deckEditor.ydkeLink())
+            verify(query.text!==second)
+            query.clear()
+            links.close()
+            tryCompare(links,"visible",false)
             client.deckEditor.clear()
             verify(!button.enabled)
         }
@@ -259,9 +313,12 @@ Item {
             }
             compare(editor.recycleDeck(source),"")
         }
-        function test_importLink() {
+        function test_importLink_data() {
+            return [{tag:"OURYGO",title:"Link-Test"},{tag:"YDKe",title:"导入的卡组"}]
+        }
+        function test_importLink(data) {
             const editor=client.deckEditor, list=item("editorDeckList")
-            const link=editor.deckLink()+"&name=Link-Test"
+            const link=data.tag==="YDKe" ? "ydke://rvTMAg==!!!" : editor.deckLink()+"&name=Link-Test"
             verify(editor.add(89631139,2))
             const count=list.count
             const menu=openTransfers()
@@ -272,10 +329,11 @@ Item {
             const input=control("deckLinkInput"), submit=control("submitDeckLink")
             tryCompare(input,"activeFocus",true)
             verify(!submit.enabled)
-            input.text="invalid"
+            const invalid=data.tag==="YDKe" ? "ydke://rvTMAg==!invalid!!" : "invalid"
+            input.text=invalid
             mouseClick(submit)
             verify(!!menu.problem)
-            compare(input.text,"invalid")
+            compare(input.text,invalid)
             compare(editor.data.side.length,1)
             const discard=item("discardDeckChanges")
             verify(!discard.visible)
@@ -297,7 +355,7 @@ Item {
             tryCompare(menu,"visible",false)
             compare(list.count,count+1)
             compare(list.currentValue,editor.file)
-            compare(editor.title,"Link-Test")
+            compare(editor.title,data.title)
             compare(editor.data.main,[46986414])
             compare(editor.data.side,[])
             verify(!editor.dirty && !editor.canUndo)
