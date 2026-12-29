@@ -64,6 +64,24 @@ Item {
                 compare(list.count,1)
                 const row=list.itemAtIndex(0)
                 compare(row.record.game,1)
+                const note=findChild(row,"replayRename")
+                const label=findChild(row,"replayNote")
+                mouseMove(row,40,20)
+                tryCompare(row,"hovered",true)
+                if(captureDirectory) {
+                    wait(150)
+                    grabImage(ui.contentItem).save(captureDirectory+"/replay-row-hover.png")
+                }
+                compare(label.text,"备注")
+                mouseMove(note,27,note.height/2)
+                tryCompare(label,"text","添加备注")
+                if(captureDirectory) {
+                    wait(150)
+                    grabImage(ui.contentItem).save(captureDirectory+"/replay-note-hover.png")
+                }
+                mouseMove(row,40,20)
+                tryCompare(label,"text","备注")
+                verify(row.hovered)
                 mouseClick(findChild(row,"replayGame-2"))
                 tryCompare(row.record,"game",2)
                 compare(row.record.first.name,"Vega")

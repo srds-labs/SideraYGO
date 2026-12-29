@@ -784,15 +784,14 @@ AnimatedDialog {
                             Accessible.name: stamp.automaticName ? "添加备注" : "修改备注"
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             width: parent.width; height: 23
-                            readonly property bool focusNote: hovered || row.hovered
-                            readonly property color tone: focusNote ? "#b8edff" : stamp.automaticName ? "#93a6c4" : "#d0dcf2"
-                            background: Rectangle { radius:4; color:note.focusNote ? "#227fdfff" : "transparent" }
+                            readonly property color tone: note.hovered ? "#b8edff" : stamp.automaticName ? "#93a6c4" : "#d0dcf2"
+                            background: Rectangle { radius:4; color:note.hovered ? "#227fdfff" : "transparent" }
                             contentItem: Item {
                                 ControlIcon { kind:"edit"; width:15; height:15; x:1; anchors.verticalCenter:parent.verticalCenter; ink:note.tone }
                                 Line {
                                     x:22; width:parent.width-x-2; anchors.verticalCenter:parent.verticalCenter
                                     objectName: "replayNote"
-                                    text:stamp.automaticName ? (note.focusNote ? "添加备注" : "备注") : row.record.name
+                                    text:stamp.automaticName ? (note.hovered ? "添加备注" : "备注") : row.record.name
                                     font.pixelSize:14; font.weight:stamp.automaticName? Font.Normal:Font.DemiBold; color:note.tone
                                     elide:Text.ElideMiddle
                                 }
