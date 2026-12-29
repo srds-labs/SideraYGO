@@ -1355,6 +1355,16 @@ end
         QTRY_VERIFY(!guest.chatEntries().isEmpty());
         const auto entry=guest.chatEntries().last().toMap();
         QCOMPARE(entry["author"].toString(),QString("p3"));
+        for(auto* s:seats) {
+            QTRY_VERIFY(!s->chatEntries().isEmpty());
+            const auto info=s->info();
+            const auto names=info["tagNames"].toStringList();
+            QCOMPARE(names.size(),4);
+            QCOMPARE(names.at(info["ownSeat"].toInt()),info["ownName"].toString());
+            QCOMPARE(names.at(info["opponentSeat"].toInt()),info["opponentName"].toString());
+            QCOMPARE(s->chatEntries().last().toMap()["seat"].toInt(),3);
+            QCOMPARE(names.at(3),QString("p3"));
+        }
         QCOMPARE(entry["side"].toString(),QString("own"));
         QVERIFY(host.surrender());
         QTRY_VERIFY(!mate.chatNotice().isEmpty());

@@ -980,6 +980,7 @@ ApplicationWindow {
                             ? {ownName:window.session.info.ownName,opponentName:window.session.info.opponentName} : window.session.info
                         live: client.liveMode && !intermission.idle && !awaitingGame
                         avatarLookupEnabled: window.avatarLookupEnabled
+                        tagNames: window.session.active && !window.videoRendering ? window.session.info.tagNames : null
                         videoPortraits: window.videoRendering ? window.videoPortraits : []
                         // 按本局昵称复用已加载的头像，换视角不重新请求，退出录像后释放。
                         replayMode: !window.videoRendering && (window.session.replayMode || window.session.takeoverMode)
@@ -1531,8 +1532,8 @@ ApplicationWindow {
                         // 只切换挂载位置，进场时保留消息、滚动位置和输入草稿。
                         parent: replayChat.visible ? replayChat
                             : window.inRoom ? roomRail.chatArea : chatHandoff.visible ? chatHandoff : communication
-                        tagPortraits: fieldStatus.info.tag && (window.session.replayMode || window.session.takeoverMode)
-                            ? fieldStatus.portraitSources : null
+                        tagPortraits: window.session.active && window.session.info.tag ? fieldStatus.portraitSources : null
+                        tagCache: fieldStatus.replayCache
                         ownAvatar: fieldStatus.ownAvatar
                         opponentAvatar: fieldStatus.opponentAvatar
                         anchors.fill: parent

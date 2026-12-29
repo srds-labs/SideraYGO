@@ -9,6 +9,7 @@ Item {
     property url ownAvatar
     property url opponentAvatar
     property var tagPortraits: null
+    property var tagCache: null
     required property var session
     property real contentScale: 1
     readonly property bool sessionActive: !!session?.active
@@ -124,10 +125,15 @@ Item {
                     x: bubbleRow.selfMessage ? line.width - width : 0
                     lookupEnabled: false
                     sharedSource: {
-                        if (panel.tagPortraits) return panel.tagPortraits[line.modelData.seat] || ""
-                        const info=panel.session?.info
+                        if (panel.tagPortraits) {
+                            const {seat,author}=line.modelData
+                            const names=panel.session.info.tagNames
+                            if (!author || !(seat>=0 && seat<4) || !names) return ""
+                            // 候场可能换座或离房，旧发言不能借用新入座玩家的头像。
+                            if (names[seat]!==author) return panel.tagCache?.get(author) || ""
+                            return panel.tagPortraits[seat] || ""
+                        }
                         const own=line.modelData.side === "own"
-                        if(info?.tag && line.modelData.author !== (own ? info.ownName : info.opponentName))return ""
                         return own ? panel.ownAvatar : line.modelData.side === "opponent" ? panel.opponentAvatar : ""
                     }
                 }

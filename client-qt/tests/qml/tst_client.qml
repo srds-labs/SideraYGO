@@ -6655,6 +6655,89 @@ Item {
             compare(body.textFormat,Text.PlainText)
             compare(body.text,"&unknown")
         }
+        function test_zzTagLobbyChatSeatChange() {
+            const s=client.session,hud=item("fieldStatusPanel"),list=item("chatMessages")
+            const first=Qt.resolvedUrl("../../qml/art/rps-paper.svg")
+            const next=Qt.resolvedUrl("../../qml/art/rps-rock.svg")
+            testDriver.startSideLobby(false,false,true)
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.showTagSeats()
+                tryVerify(()=>s.info.tagNames?.[1]==="北辰")
+                const face=findChild(hud,"tagAvatar-1")
+                waitForRendering(hud)
+                face.imageSource=first
+                tryVerify(()=>hud.replayCache?.get("北辰")==first)
+                testDriver.roomPacket(0x19,"0100a052b96c0000")
+                tryCompare(list,"count",1)
+                testDriver.roomPacket(0x21,"1b") // 1 号离房
+                testDriver.roomPacket(0x21,"21") // 2 号移到 1 号
+                tryCompare(face,"accountName","弦月")
+                waitForRendering(hud)
+                face.imageSource=next
+                testDriver.roomPacket(0x19,"0100366530520000")
+                tryCompare(list,"count",2)
+                tryVerify(()=>!!list.itemAtIndex(0) && !!list.itemAtIndex(1))
+                tryCompare(findChild(list.itemAtIndex(0),"chatAvatar"),"readySource",first)
+                tryCompare(findChild(list.itemAtIndex(1),"chatAvatar"),"readySource",next)
+            } finally { s.leave() }
+            tryCompare(hud,"preloadTag",false)
+            compare(hud.replayCache,null)
+        }
+        function test_zzLiveTagChatAvatars() {
+            const s=client.session,hud=item("fieldStatusPanel"),list=item("chatMessages")
+            const urls=["rps-paper.svg","rps-rock.svg","rps-scissors.svg","limited.svg"]
+                .map(icon=>Qt.resolvedUrl("../../qml/art/"+icon))
+            ui.width=1920;ui.height=1080
+            testDriver.startSideLobby(false,false,true)
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.showTagSeats()
+                tryVerify(()=>s.info.tagNames?.[3]==="流萤")
+                for(let i=0;i<4;++i) {
+                    const avatar=findChild(hud,"tagAvatar-"+i)
+                    compare(avatar.accountName,s.info.tagNames[i])
+                    avatar.imageSource=urls[i]
+                    tryCompare(avatar,"readySource",urls[i])
+                }
+                testDriver.sideTransition(true)
+                testDriver.roomPacket(1,"040005803e0000803e000028000f0028000f00")
+                tryVerify(()=>s.info.started && s.info.tag && s.info.ownName==="星海旅人")
+                wait(1100)
+                testDriver.roomPacket(0x19,"00001162485165670000")
+                testDriver.roomPacket(0x19,"0100a052b96c0000")
+                testDriver.roomPacket(0x19,"0200c65107597d59864e0000")
+                testDriver.roomPacket(0x19,"0300366530520000")
+                tryCompare(list,"count",4)
+                function check(turn,own,other) {
+                    tryVerify(()=>s.info.ownName===["星海旅人","北辰"][own])
+                    tryVerify(()=>s.info.opponentName===["弦月","流萤"][other-2])
+                    tryCompare(hud,"ownAvatar",urls[own])
+                    tryCompare(hud,"opponentAvatar",urls[other])
+                    for(let i=0;i<4;++i) {
+                        list.positionViewAtIndex(i,ListView.Contain)
+                        tryVerify(()=>!!list.itemAtIndex(i))
+                        const face=findChild(list.itemAtIndex(i),"chatAvatar")
+                        verify(!face.lookupEnabled)
+                        tryCompare(face,"readySource",urls[i])
+                    }
+                    if(captureDirectory) {
+                        list.positionViewAtEnd()
+                        wait(250)
+                        grabImage(ui.contentItem).save(captureDirectory+"/live-tag-"+turn+".png")
+                    }
+                }
+                check(0,0,3)
+                testDriver.roomPacket(1,"a1012800000000000000")
+                testDriver.roomPacket(1,"a1002800000000000000")
+                check(1,1,2)
+                testDriver.roomPacket(0x19,"0700366530520000")
+                tryCompare(list,"count",5)
+                list.positionViewAtEnd()
+                tryVerify(()=>!!list.itemAtIndex(4))
+                compare(String(findChild(list.itemAtIndex(4),"chatAvatar").sharedSource),"")
+            } finally { s.leave() }
+        }
         function test_groupChatBySeat() {
             const chat=item("chatPanel"),list=item("chatMessages")
             const first={side:"opponent",role:"对方",seat:1,author:"星野",text:"你好"}
