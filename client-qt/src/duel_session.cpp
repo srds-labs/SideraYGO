@@ -744,6 +744,11 @@ QVariantMap DuelSession::info() const {
     data.insert("ownName",names_[ownSeat]); data.insert("opponentName",names_[otherSeat]);
     if(tagDuel()) {
         data["tag"]=true;
+        if(replayMode_ || takeoverMode_) {
+            data["tagNames"]=QStringList{names_[0],names_[1],names_[2],names_[3]};
+            data["ownSeat"]=ownSeat;
+            data["opponentSeat"]=otherSeat;
+        }
         data["votedSurrender"]=votedSurrender_;
         data["ownPartner"]=names_[ownSeat^1];
         data["opponentPartner"]=names_[otherSeat^1];

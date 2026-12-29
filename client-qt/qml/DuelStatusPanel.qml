@@ -20,8 +20,29 @@ Item {
     property var videoPortraits: []
     property bool replayMode: false
     readonly property var replayCache: replayMode ? new Map() : null
-    // 视频只存两个固定头像，双打换人后会指向错误成员，沿用默认头像。
-    function portraits() { return info.tag ? [] : [own.snapshot(),other.snapshot()] }
+    // 四席按录像原始顺序预载。即使还没轮到队友，也能在开局导出整场。
+    readonly property bool tagReplay: replayMode && info.tagNames?.length === 4
+    Repeater {
+        id: tagAvatars
+        readonly property Item panel: status
+        model: status.tagReplay ? 4 : 0
+        delegate: AccountAvatar {
+            required property int index
+            objectName: "tagAvatar-" + index
+            opacity: 0
+            width: 58 * tagAvatars.panel.hudScale; height: width
+            cornerRadius: 12 * tagAvatars.panel.hudScale
+            accountName: tagAvatars.panel.info.tagNames?.[index] || ""
+            lookupEnabled: tagAvatars.panel.avatarLookupEnabled
+            replayCache: tagAvatars.panel.replayCache
+        }
+    }
+    function portraits() {
+        if (!info.tag) return [own.snapshot(),other.snapshot()]
+        const result=[]
+        for(let i=0;i<4;++i) result.push(tagAvatars.itemAt(i)?.snapshot() || "")
+        return result
+    }
     readonly property real clockTop: lifeTop + 49
     readonly property real clockHeight: 31
     readonly property string uiFontFamily: "Microsoft YaHei UI"
@@ -102,7 +123,11 @@ Item {
     component PlayerPanel: Item {
         id: player
         readonly property url avatarSource: avatar.readySource
-        readonly property string videoPortrait: status.videoPortraits[relativePlayer] || ""
+        readonly property int portraitSeat: status.info.tag
+            ? (opponent ? status.info.opponentSeat : status.info.ownSeat) ?? -1 : relativePlayer
+        readonly property url portraitSource: status.tagReplay
+            ? (tagAvatars.count === 4 && tagAvatars.itemAt(portraitSeat)?.readySource) || ""
+            : status.videoPortraits[portraitSeat] || ""
         readonly property var portraitCache: status.replayCache
         function snapshot() { return avatar.snapshot() }
         property int relativePlayer: 0
@@ -122,7 +147,7 @@ Item {
         readonly property real unit: status.homeProfile ? status.homeScale : status.hudScale
         readonly property string accountName: status.homeProfile || status.practiceMode && !opponent ? (status.accountLoggedIn ? status.accountUsername : "") : (opponent ? status.info.opponentName : status.info.ownName) || ""
         // 换备时进入观战也能先查双方资料。“上方”和“下方”只用来占位。
-        readonly property bool avatarLookup: status.avatarLookupEnabled && (status.homeProfile || status.practiceMode
+        readonly property bool avatarLookup: !status.tagReplay && status.avatarLookupEnabled && (status.homeProfile || status.practiceMode
             ? !opponent && status.accountLoggedIn : status.live || status.arenaSpectator)
         // 只由决斗事件触发。快进定位、切换视角和首次载入直接使用当前 LP。
         property real rollingLife: 0
@@ -182,7 +207,8 @@ Item {
         Item {
             id: portrait
             objectName: "playerPortrait-" + player.relativePlayer
-            readonly property real imageRadius: status.homeProfile ? 0 : 12 * player.unit
+            // 双打视频的 PNG 已有圆角，直接显示，避免换人时 Canvas 晚一帧绘制。
+            readonly property real imageRadius: status.homeProfile || status.videoPortraits.length===4 ? 0 : 12 * player.unit
             width: status.homeProfile ? (status.accountLoggedIn ? 42 : 36) * player.unit : 58 * player.unit
             height: width
             x: status.homeProfile ? 3 * player.unit : player.columnCenter - width / 2
@@ -207,7 +233,7 @@ Item {
                 anchors.fill: parent
                 cornerRadius: portrait.imageRadius
                 accountName: player.accountName
-                sharedSource: player.loginEntry ? "art/mycard-icon.png" : player.videoPortrait
+                sharedSource: player.loginEntry ? "art/mycard-icon.png" : player.portraitSource
                 replayCache: player.portraitCache
                 lookupEnabled: player.avatarLookup
             }

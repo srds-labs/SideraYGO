@@ -84,8 +84,8 @@ void ReplayVideo::start(int first,int last,double speed,bool chat,const QStringL
     if(!job_->isValid() || !QFile::copy(engine->replayCachePath(),job_->filePath("playback.bin"))) {
         complete(OutputError);return;
     }
-    // 两个头像按点击导出时的视角排列，与录像副本一同清理，不改写 YRP。
-    if(portraits.size()==2) {
+    // 单打按导出视角，双打按录像原始四席。空头像保留位置，跟随临时副本清理。
+    if(portraits.size()==session.seatCount()) {
         QFile file(job_->filePath("portraits.json"));
         if(file.open(QIODevice::WriteOnly))
             file.write(QJsonDocument(QJsonArray::fromStringList(portraits)).toJson(QJsonDocument::Compact));

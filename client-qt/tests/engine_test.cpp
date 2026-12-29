@@ -2022,7 +2022,8 @@ end
         QVERIFY(existing.open(QIODevice::WriteOnly));
         existing.write("original");existing.close();
         // 另一方没有头像时仍保留原来的位置，退出回放也不影响本次导出。
-        const QStringList portraits{QString(),QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")};
+        QStringList portraits{QString(),QStringLiteral("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")};
+        if(s.tagDuel())portraits.append(QStringList{portraits.last(),QString()});
         video.start(2,4,1.5,false,portraits);
         QVERIFY(video.busy());
         const auto jobs=folder.entryList(QDir::Dirs|QDir::Hidden|QDir::NoDotAndDotDot);

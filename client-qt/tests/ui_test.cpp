@@ -139,6 +139,13 @@ public slots:
         return loadReplayFixture({QByteArray::fromHex("2800"),QByteArray::fromHex("290400")},
             {QJsonArray{0,0,4,1,0,40,QStringLiteral("请多指教")},QJsonArray{1,1,41,1,1,400,QStringLiteral("请多指教 &rage")}});
     }
+    bool startTagReplayFixture() {
+        return loadReplayFixture({QByteArray::fromHex("2800"),
+            QByteArray::fromHex("2801"),QByteArray::fromHex("a1012800000000000000"),
+            QByteArray::fromHex("2800"),QByteArray::fromHex("a1002800000000000000"),
+            QByteArray::fromHex("2801"),QByteArray::fromHex("a1012800000000000000")},
+            {},{"A","B","C","D"});
+    }
     bool startReplayHandsFixture() {
         using namespace sidera;
         QByteArray own=QByteArray::fromHex("5a0001");wire::u32(own,89631139);
@@ -645,13 +652,13 @@ public slots:
         fixturePeer_->write(wire::packet(1,b));
     }
 private:
-    bool loadReplayFixture(QList<QByteArray> frames,QJsonArray chat={}) {
+    bool loadReplayFixture(QList<QByteArray> frames,QJsonArray chat={},QJsonArray players={"first","second"}) {
         using namespace sidera;
         auto& session=controller_.duelSession();session.leave();session.setPresentationEnabled(true);session.setReplaySpeed(4);
         QByteArray start=QByteArray::fromHex("040005");wire::u32(start,8000);wire::u32(start,8000);
         for(int p=0;p<2;++p){wire::u16(start,40);wire::u16(start,15);}
         frames.prepend(start);
-        const auto metadata=QJsonDocument(QJsonObject{{"players",QJsonArray{"first","second"}},{"chat",chat}}).toJson();
+        const auto metadata=QJsonDocument(QJsonObject{{"players",players},{"chat",chat}}).toJson();
         QByteArray cache="YGEC1\n";wire::u32(cache,metadata.size());cache+=metadata;
         for(const auto& frame:frames){wire::u32(cache,frame.size());cache+=frame;}
         return session.loadReplay(cache);

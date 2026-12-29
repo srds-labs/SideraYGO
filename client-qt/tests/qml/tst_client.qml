@@ -3940,6 +3940,52 @@ Item {
                 s.leave()
             }
         }
+        function test_zzzTagVideoPortraits(){
+            const s=client.session,hud=item("fieldStatusPanel"),panel=item("replayPanel")
+            const old=panel.exporter
+            const recorder={busy:false,folder:"",error:"",progress:0,clearError:function(){},
+                start:function(first,last,speed,chat,images){this.images=images}}
+            const icons=["rps-paper.svg","rps-rock.svg","rps-scissors.svg","limited.svg"]
+            try {
+                ui.width=1920;ui.height=1080
+                verify(testDriver.startTagReplayFixture())
+                s.playReplay(false)
+                s.seekReplayTurn(1)
+                tryCompare(panel,"visible",true)
+                panel.exporter=recorder
+                waitForRendering(hud)
+                for(let i=0;i<4;i++){
+                    const face=findChild(hud,"tagAvatar-"+i)
+                    compare(face.accountName,["A","B","C","D"][i])
+                    face.imageSource=Qt.resolvedUrl("../../qml/art/"+icons[i])
+                }
+                tryVerify(()=>hud.portraits().every(p=>p.startsWith("data:image/png;base64,")))
+                tryCompare(hud,"ownAvatar",Qt.resolvedUrl("../../qml/art/"+icons[0]))
+                tryCompare(hud,"opponentAvatar",Qt.resolvedUrl("../../qml/art/"+icons[3]))
+                s.swapReplayView()
+                mouseClick(item("exportVideo"))
+                const photos=recorder.images
+                compare(photos.length,4)
+                compare(new Set(photos).size,4)
+                ui.videoPortraits=photos
+                ui.videoRendering=true
+                for(const [turn,left,right] of [[1,3,0],[2,2,0],[3,2,1],[4,3,1],[2,2,0]]){
+                    s.seekReplayTurn(turn)
+                    tryCompare(hud,"ownAvatar",photos[left])
+                    tryCompare(hud,"opponentAvatar",photos[right])
+                }
+                ui.videoPortraits=[photos[0],photos[1],"",photos[3]]
+                tryCompare(hud,"ownAvatar","")
+                compare(String(hud.opponentAvatar),photos[0])
+                s.seekReplayTurn(4)
+                tryCompare(hud,"ownAvatar",photos[3])
+            } finally {
+                ui.videoPortraits=[]
+                ui.videoRendering=false
+                panel.exporter=old
+                s.leave()
+            }
+        }
         function test_zzzVideoPortraits(){
             const s=client.session,panel=item("replayPanel"),hud=item("fieldStatusPanel")
             const a=item("playerAvatar-0"),b=item("playerAvatar-1"),old=panel.exporter
