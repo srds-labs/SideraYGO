@@ -72,6 +72,48 @@ Item {
             compare(warning.text, "")
             if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory + "/reopen.png")
         }
+        function test_defaultRoomShortcuts() {
+            ui.requestActivate()
+            const dialog=findChild(ui,"connectionDialog")
+            dialog.open();tryCompare(dialog,"opened",true)
+            const field=name=>findChild(dialog.contentItem,name)
+            const list=field("roomList"),param=field("roomParameter")
+            const expected=[
+                ["萌卡超先行服","mygo.superpre.pro","888",""],
+                ["不检查卡组","mygo.superpre.pro","888","M,NC"],
+                ["AI对局","mygo.superpre.pro","888","AI"],
+                ["双打","mygo.superpre.pro","888","T"],
+                ["编年史","duel.link","2333",""],
+                ["轮抽","2pick.moecube.com","765",""]
+            ]
+            tryCompare(list,"count",6)
+            tryVerify(()=>list.contentHeight<=list.height)
+            compare(field("bookmarkRoom").symbol,"star-filled")
+            for(const i of [1,0,2,4,3,5]) {
+                const button=findChild(list.itemAtIndex(i),"roomRow"+i)
+                compare(button.Accessible.name,expected[i][0])
+                mouseClick(button)
+                compare(field("serverAddress").text,expected[i][1])
+                compare(field("roomPort").text,expected[i][2])
+                compare(param.text,expected[i][3])
+                verify(button.checked)
+                verify(!client.session.active && dialog.opened)
+                compare(field("bookmarkRoom").symbol,"star-filled")
+                verify(!findChild(list.itemAtIndex(i),"roomEdit"+i).visible)
+            }
+            field("roomSearch").text="M,NC"
+            tryCompare(list,"count",2)
+            compare(field("bookmarkRoom").symbol,"star-filled")
+            mouseClick(findChild(list.itemAtIndex(1),"roomRow1"))
+            compare(param.text,"M,NC")
+            field("roomSearch").clear()
+            tryCompare(list,"count",6)
+            verify(findChild(list.itemAtIndex(1),"roomRow1").checked)
+            param.text="新房间"
+            compare(field("bookmarkRoom").symbol,"star")
+            verify(field("bookmarkRoom").enabled)
+            compare(client.roomBookmarks().rooms.length,0)
+        }
         function test_savedRoomParameters() {
             ui.requestActivate()
             const dialog=findChild(ui,"connectionDialog")
@@ -87,12 +129,13 @@ Item {
                 mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
                 compare(field("serverAddress").text,directory.presets[0].host)
                 compare(field("roomPort").text,String(directory.presets[0].port))
-                compare(field("bookmarkRoom").symbol,"star")
+                compare(field("bookmarkRoom").symbol,"star-filled")
                 param.text=sample
+                compare(field("bookmarkRoom").symbol,"star")
                 mouseClick(field("bookmarkRoom"));tryCompare(editor,"opened",true)
                 input("roomBookmarkName").text="周五双打"
-                verify(!input("rememberRoomParameter").checked)
-                mouseClick(input("rememberRoomParameter"))
+                verify(!input("rememberRoomParameter"))
+                verify(input("savedRoomParameter").visible)
                 compare(input("savedRoomParameter").text,sample)
                 mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
                 verify(testDriver.roomParametersProtected(sample))
@@ -102,38 +145,38 @@ Item {
                 editor.close();tryCompare(editor,"visible",false)
                 dialog.close();tryCompare(dialog,"visible",false)
                 dialog.open();tryCompare(dialog,"opened",true)
-                tryCompare(list,"count",2)
+                tryCompare(list,"count",7)
                 compare(directory.rooms[0].parameter,sample)
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/saved-rooms.png")
                 mouseClick(field("savedParameterVisibility"));verify(directory.concealed)
                 mouseClick(field("savedParameterVisibility"));verify(!directory.concealed)
-                mouseClick(findChild(list.itemAtIndex(1),"roomRow1"))
+                mouseClick(findChild(list.itemAtIndex(4),"roomRow4"))
                 compare(param.text,sample)
-                verify(findChild(list.itemAtIndex(1),"roomRow1").checked)
+                verify(findChild(list.itemAtIndex(4),"roomRow4").checked)
                 verify(!findChild(list.itemAtIndex(0),"roomRow0").checked)
                 verify(!client.session.active)
                 param.text="old"
                 compare(field("bookmarkRoom").symbol,"star")
                 mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
                 tryCompare(param,"activeFocus",true);compare(param.text,"");verify(!client.session.active)
-                mouseClick(findChild(list.itemAtIndex(1),"roomEdit1"));tryCompare(editor,"opened",true)
-                mouseClick(input("rememberRoomParameter"))
+                mouseClick(findChild(list.itemAtIndex(4),"roomEdit4"));tryCompare(editor,"opened",true)
+                input("savedRoomParameter").clear()
                 mouseClick(input("saveRoomBookmark"));tryCompare(editor,"visible",false)
                 verify(!client.roomBookmarks().rooms[0].parameter)
-                mouseClick(findChild(list.itemAtIndex(1),"roomRow1"))
-                verify(findChild(list.itemAtIndex(1),"roomRow1").checked)
+                mouseClick(findChild(list.itemAtIndex(4),"roomRow4"))
+                verify(findChild(list.itemAtIndex(4),"roomRow4").checked)
                 compare(param.text,"")
                 compare(field("bookmarkRoom").symbol,"star-filled")
                 mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
                 verify(findChild(list.itemAtIndex(0),"roomRow0").checked)
-                verify(!findChild(list.itemAtIndex(1),"roomRow1").checked)
+                verify(!findChild(list.itemAtIndex(4),"roomRow4").checked)
                 verify(!client.session.active)
                 field("roomSearch").text="周五"
                 tryCompare(list,"count",2)
                 field("roomSearch").text="找不到"
                 tryCompare(list,"count",0)
-                field("roomSearch").clear();tryCompare(list,"count",2)
-                mouseClick(findChild(list.itemAtIndex(1),"roomEdit1"));tryCompare(editor,"opened",true)
+                field("roomSearch").clear();tryCompare(list,"count",7)
+                mouseClick(findChild(list.itemAtIndex(4),"roomEdit4"));tryCompare(editor,"opened",true)
                 mouseClick(input("removeRoomBookmark"));tryCompare(editor,"visible",false)
                 compare(client.roomBookmarks().rooms.length,0)
             } finally {

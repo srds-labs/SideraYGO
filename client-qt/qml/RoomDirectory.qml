@@ -12,19 +12,28 @@ Rectangle {
     required property point presentationCenter
     signal picked(string host, string port, string parameter)
     signal edited()
-    property var presets: [{name:"萌卡联机",host:"mygo.superpre.pro",port:888}]
+    readonly property var presets: [
+        {name:"萌卡超先行服",host:"mygo.superpre.pro",port:888,shortcuts:[
+            {name:"不检查卡组",parameter:"M,NC"},
+            {name:"AI对局",parameter:"AI"},
+            {name:"双打",parameter:"T"}
+        ]},
+        {name:"编年史",host:"duel.link",port:2333},
+        {name:"轮抽",host:"2pick.moecube.com",port:765}
+    ]
     property var rooms: []
     property int pickedIndex: -1
     function matches(r) {
         return r && host.trim()===r.host && Number(port)===r.port && parameter===(r.parameter||"")
     }
-    readonly property int savedIndex: matches(rooms[pickedIndex]) ? pickedIndex : rooms.findIndex(matches)
-    // 无参收藏和预设可能使用同一地址。星标按内容匹配，高亮保留玩家点中的行。
-    readonly property int selectedIndex: pickedIndex<0 && !parameter ? -1 : savedIndex
+    // 星标匹配完整目录，搜索只过滤视图。相同组合优先高亮点选的行。
+    readonly property var rows: groups()
+    readonly property var matchingRow: rows.find(r=>r.index===pickedIndex && matches(r)) || rows.find(matches)
+    readonly property int savedIndex: matchingRow?.index ?? -1
     property bool concealed: false
     property bool readable: true
-    readonly property bool hasParameters: rooms.some(r=>!!r.parameter)
-    readonly property bool compact: presets.length+rooms.length<=4
+    readonly property bool hasParameters: rows.some(r=>!!r.parameter)
+    readonly property bool compact: rows.length<=6
     color: "#44020b21"
     function reload() {
         const data=client.roomBookmarks()
@@ -36,7 +45,7 @@ Rectangle {
     }
     function closeEditor() {editor.close()}
     function groups() {
-        const map=new Map(), q=search.text.trim().toLowerCase()
+        const map=new Map()
         function add(r,index) {
             const address=r.host+":"+r.port
             let g=map.get(address)
@@ -44,8 +53,10 @@ Rectangle {
                 g={host:r.host,port:r.port,address:address,name:"",index:-1,children:[]}
                 map.set(address,g)
             }
-            if(index<0)g.name=r.name
-            else g.children.push({entry:r,index:index})
+            if(index<0) {
+                g.name=r.name
+                for(const entry of r.shortcuts||[])g.children.push({entry:entry,index:-1})
+            } else g.children.push({entry:r,index:index})
         }
         for(const r of presets)add(r,-1)
         rooms.forEach(add)
@@ -56,13 +67,29 @@ Rectangle {
                 const head=g.children.find(c=>!c.entry.parameter)
                 if(head){g.name=head.entry.name;g.index=head.index}
             }
-            const all=(g.name+" "+g.address).toLowerCase().includes(q)
-            const children=g.children.filter(c=>c.index!==g.index && (all ||
-                (c.entry.name+" "+(concealed?"":c.entry.parameter||"")).toLowerCase().includes(q)))
-            if(!all && !children.length)continue
             out.push({server:true,name:g.name,host:g.host,port:g.port,address:g.address,index:g.index})
-            for(const c of children)out.push({server:false,name:c.entry.name,host:g.host,port:g.port,
-                    address:g.address,index:c.index,parameter:c.entry.parameter||""})
+            for(const c of g.children) {
+                if(g.index>=0 && c.index===g.index)continue
+                out.push({server:false,name:c.entry.name,host:g.host,port:g.port,
+                          address:g.address,index:c.index,parameter:c.entry.parameter||""})
+            }
+        }
+        return out
+    }
+    function filteredRows() {
+        const q=search.text.trim().toLowerCase()
+        if(!q)return rows
+        const out=[]
+        let server,wholeGroup=false
+        for(const row of rows) {
+            if(row.server) {
+                server=row
+                wholeGroup=(row.name+" "+row.address).toLowerCase().includes(q)
+                if(wholeGroup)out.push(server)
+            } else if(wholeGroup || (row.name+" "+(concealed?"":row.parameter)).toLowerCase().includes(q)) {
+                if(!wholeGroup && server) {out.push(server);server=null}
+                out.push(row)
+            }
         }
         return out
     }
@@ -73,7 +100,6 @@ Rectangle {
         address.text=r.host
         number.text=String(r.port)
         value.text=r.parameter || ""
-        keep.checked=index>=0 && !!r.parameter
         editor.hidden=concealed
         editor.error=""
         editor.open()
@@ -85,9 +111,8 @@ Rectangle {
             if(!address.text.trim() || !number.acceptableInput || Number(number.text)<1 || Number(number.text)>65535) {
                 editor.error="请检查服务器和端口";return
             }
-            if(keep.checked && !value.text) {editor.error="请填写入房参数";value.forceActiveFocus();return}
             const r={host:address.text.trim(),port:Number(number.text),name:mark.text.trim()||address.text.trim().slice(0,64)}
-            if(keep.checked)r.parameter=value.text
+            if(value.text.length)r.parameter=value.text
             if(editor.index<0)next.push(r)
             else next[editor.index]=r
         }
@@ -97,7 +122,7 @@ Rectangle {
         const saved=editor.index<0?next.length-1:editor.index
         pickedIndex=remove?-1:saved
         rooms=next
-        if(editedCurrent && !remove) {
+        if(!remove && (editor.index<0 || editedCurrent)) {
             const row=next[saved]
             root.picked(row.host,String(row.port),row.parameter||"")
         }
@@ -128,7 +153,7 @@ Rectangle {
     ListView {
         id:list;objectName:"roomList";clip:true;boundsBehavior:Flickable.StopAtBounds
         x:17;y:56;width:parent.width-24;height:parent.height-y-12
-        model:root.groups()
+        model:root.filteredRows()
         ScrollBar.vertical:SideraScrollBar {}
         delegate:Item {
             id:row
@@ -136,7 +161,7 @@ Rectangle {
             required property int index
             readonly property var dataRow:modelData
             readonly property bool server:dataRow.server
-            readonly property bool current:root.selectedIndex>=0 ? dataRow.index===root.selectedIndex
+            readonly property bool current:root.matchingRow ? dataRow.index===root.savedIndex && root.matches(dataRow)
                 : server && root.host.trim()===dataRow.host && Number(root.port)===dataRow.port
             readonly property bool wrap:!!param.text && nameText.implicitWidth+param.implicitWidth+46>area.width
             width:list.width-10
@@ -217,18 +242,18 @@ Rectangle {
                 Layout.fillWidth:true;spacing:14
                 ColumnLayout {
                     Label {text:"服务器";color:Theme.secondary}
-                    Input {id:address;objectName:"bookmarkAddress";maximumLength:255;Layout.preferredWidth:305;onTextEdited:{editor.error="";keep.checked=false}}
+                    Input {id:address;objectName:"bookmarkAddress";maximumLength:255;Layout.preferredWidth:305}
                 }
                 ColumnLayout {
                     Label {text:"端口";color:Theme.secondary}
-                    Input {id:number;objectName:"bookmarkPort";Layout.preferredWidth:104;onTextEdited:{editor.error="";keep.checked=false}
+                    Input {id:number;objectName:"bookmarkPort";Layout.preferredWidth:104
                         validator:RegularExpressionValidator {regularExpression:/[0-9]{1,5}/}}
                 }
             }
-            OptionSwitch {id:keep;objectName:"rememberRoomParameter";text:"保存入房参数";flush:true;onToggled:editor.error=""}
+            Label {text:"入房参数";color:Theme.secondary}
             Input {
-                id:value;objectName:"savedRoomParameter";visible:keep.checked;maximumLength:19;rightPadding:46
-                echoMode:editor.hidden?TextInput.Password:TextInput.Normal;placeholderText:"房间名或密码"
+                id:value;objectName:"savedRoomParameter";maximumLength:19;rightPadding:46
+                echoMode:editor.hidden?TextInput.Password:TextInput.Normal;placeholderText:"房间名或密码，可留空"
                 IconAction {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;text:editor.hidden?"显示":"隐藏";symbol:"view";onClicked:editor.hidden=!editor.hidden}
             }
             RowLayout {

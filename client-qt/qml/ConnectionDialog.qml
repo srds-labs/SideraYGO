@@ -304,12 +304,13 @@ AnimatedDialog {
         RowLayout {
             Layout.fillWidth:true
             IconAction {
-                visible:dialog.joining && !dialog.session.active;enabled:directory.readable
+                visible:dialog.joining && !dialog.session.active;enabled:directory.readable && !builtIn
                 id:bookmark
                 objectName:"bookmarkRoom";caption:true;font.pixelSize:16
-                readonly property bool saved:directory.savedIndex>=0
+                readonly property bool saved:!!directory.matchingRow
+                readonly property bool builtIn:saved && directory.savedIndex<0
                 text:saved?"已存为常用":"存为常用"
-                hint:saved?"编辑常用房间":text
+                hint:builtIn?"常用服务器":saved?"编辑常用房间":text
                 symbol:saved?"star-filled":"star"
                 iconSize:22
                 graphic:ControlIcon {
