@@ -52,6 +52,7 @@ public slots:
         if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size())return {};
         return QUrl::fromLocalFile(file.fileName());
     }
+    QUrl fixtureDataRoot() const {return QUrl::fromLocalFile(directory_.path());}
     QObject* offlineCardDisplay(int count) {
         const auto root=directory_.filePath("offline-art");
         sidera::PicturePackFixture fixture;

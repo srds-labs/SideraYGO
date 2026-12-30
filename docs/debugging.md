@@ -227,9 +227,9 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 「导出为链接」和「从链接导入」共用菜单与返回键。点击左上角返回或按 Esc 回到菜单，左键点击外部收起。导出时原地展开并读取当前编辑稿，分别显示 OURYGO 和 YDKe，点每行右侧的「复制」才将对应完整链接写入剪贴板。用 `shareEditedDeck`、`importDeckLinkFormats`、`ydkeDeckLinks`、`invalidDeckLinkPreservesDraft` 和 `DeckEditing` 的链接、菜单用例覆盖编解码、本地保存、撤销保护和离屏剪贴板。
 
-`ReplayDeck::test_openBothPlayersAndReturn` 检查录像双方牌表导出的链接，防止误用首页牌表。
+在 `practice_ui` 中用 `PracticeHome::test_resizeAndReverseProjection` 核对组卡展开中改窗、反向回收和投影坐标，用 `test_interruptEntry` 检查镜头行进 10%、40%、70% 时退出能从原地返回，用 `test_returnFromReplay` 检查立即重开，用 `test_returnClickGuard` 在返程 90% 时连续点击三次，检查落稳前不误开、落稳后第一次点击正常进入。用 `test_earlyClockAndChain` 在入场 35% 时送入我方扣时和首问，检查场面直接落稳、首帧前按下右键不能误答、首帧后正常提交。隐藏渲染时注意转场按交帧推进，长表单和列表需等到弹窗不透明度到 1 再判断背景干扰。
 
-`LegacyImport::test_multipleClients` 检查三个来源和同名卡组的显示。
+首页空投影共用导入菜单，保留「从其他客户端导入」入口。`LegacyImport::test_multipleClients` 检查三个来源和同名卡组的显示。`LegacyImport::test_emptyHomeImport` 核对文件选择、链接导入、返回编辑和投影刷新。`ReplayDeck::test_openBothPlayersAndReturn` 和 `PracticeHome::test_rankDeckCopyAndWatchList` 分别检查录像双方和天梯副本的链接，防止误用首页牌表。
 
 组卡器的「另存为」把当前草稿按原顺序写入新卡组，沿用库内原文件夹。写入完成后切到副本并清空撤销记录，重名时保留原稿。「导出」只写所选 YDK，不切换当前卡组。删除前核对库内路径和上次保存的牌表，确认后移到系统回收站，失败时保留原稿。用 `saveDeckCopyAndRecycle` 和 `test_saveAsAndDeleteDeck` 检查重名、草稿、副本独立性和删除后的选中项。测试在临时目录模拟回收，截图为 `deck-save-as.png` 和 `deck-delete.png`。
 
@@ -283,7 +283,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 同一批飞牌从 `DuelAnimations.play` 进入，原有的延迟、时长和录像倍速由各张牌保留。抽卡、手牌让位、堆墓、除外和收牌共用批次时钟。每帧只发布一次落地结果，排队期间不创建卡面。增加动效时，避免在逐张回调里重建整组绑定、同步读图或改动下一次询问的放行时间。
 
-用 `ui/QuickClientInteraction::test_pileBatchPublishesOncePerFrame` 模拟一帧落十张，检查出发计数、投影、清场和里侧卡。用 `practice_ui/PracticeHome::test_realBatchMoves` 跑割草、强欲而贪欲之壶和手札抹杀。
+用 `deck_reveal_ui/DeckReveal::test_sharedPile` 核对 5、20、40 张同批翻开与回收，每次几何更新只定位一次牌堆。用 `ui/QuickClientInteraction::test_pileBatchPublishesOncePerFrame` 模拟一帧落十张，检查出发计数、投影、清场和里侧卡。用 `practice_ui/PracticeHome::test_realBatchMoves` 跑割草、强欲而贪欲之壶和手札抹杀。
 
 同批移动只在牌堆收拢、归属、区域和厚度相同时复用堆顶投影。飞牌层空闲时逐帧准备 12 个卡面，按需增加，回收时最多保留 32 个。每次解绑都要清空卡号、正面、预读地址和特效。用 `ui/AnimationWork::test_compactPileProjection` 和 `test_coverAfterReuse` 检查展开后重新定位、清场和明牌转暗牌。
 

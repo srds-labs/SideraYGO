@@ -8,13 +8,15 @@ IconAction {
     objectName: "deckTransferButton"
     required property var editor
     required property bool allowImport
+    property bool importOnly: false
     required property bool hasCards
     signal importFileRequested()
+    signal legacyImportRequested()
     signal exportFileRequested()
     signal importLinkRequested(string link)
 
-    text: allowImport ? "导入导出" : "导出"
-    symbol: allowImport ? "swap" : "export"
+    text: importOnly ? "导入" : allowImport ? "导入导出" : "导出"
+    symbol: importOnly ? "import" : allowImport ? "swap" : "export"
     caption: true
     checked: menu.visible
     implicitWidth: heading.implicitWidth + 64
@@ -116,7 +118,7 @@ IconAction {
     Popup {
         id: menu
         closePolicy: parent?.Window.window?.popupPolicy ?? (Popup.CloseOnEscape | Popup.CloseOnPressOutside)
-        objectName: "deckTransferMenu"
+        objectName: transfer.importOnly ? "homeImportMenu" : "deckTransferMenu"
         property string page: "menu"
         readonly property bool entering: page === "import"
         property string problem: ""
@@ -183,12 +185,20 @@ IconAction {
                     }
                 }
                 Entry {
+                    objectName: "importLegacyLibrary"
+                    visible: transfer.importOnly
+                    symbol: "folder"; text: "从其他客户端导入"
+                    onClicked: { menu.close(); transfer.legacyImportRequested() }
+                }
+                Entry {
                     objectName: "exportDeckFile"
+                    visible: !transfer.importOnly
                     symbol: "export"; text: "导出为文件"
                     onClicked: { menu.close(); transfer.exportFileRequested() }
                 }
                 Entry {
                     objectName: "copyDeckLink"
+                    visible: !transfer.importOnly
                     enabled: transfer.hasCards
                     symbol: "link"; text: "导出为链接"
                     onClicked: {
