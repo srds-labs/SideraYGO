@@ -87,6 +87,15 @@ Item {
                                  0, 0, 1, 0,
                                  0, -plane.depth / 736, 0, 1 + 728 * plane.depth / 736)
         }
+        // Canvas 首次上传纹理可能晚于第一帧。直接用场景图遮住原画旧垫，避免首帧或进场渐变时透出歪格。
+        Rectangle {
+            objectName: "studyUnderlay"
+            x: -9; y: -7; width: 1018; height: 734
+            radius: 18
+            color: "#092839"
+            border.color: "#b89b63"
+            border.width: 2
+        }
         MatBinding { solid: true }
         FieldGrid {
             objectName: "studyGrid"

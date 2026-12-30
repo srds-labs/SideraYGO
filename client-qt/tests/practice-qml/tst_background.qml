@@ -31,6 +31,9 @@ Item {
             client.enableHome()
             const room = findChild(ui.contentItem, "observatory")
             const grid = findChild(room, "studyGrid")
+            const cover = findChild(room, "studyUnderlay")
+            compare(cover.parent, grid.parent)
+            compare(cover.color.a, 1)
             const duel = findChild(ui.contentItem, "fieldGrid")
             compare(grid.geometry.cells, duel.geometry.cells)
             compare(grid.geometry.cells.length, 32)
@@ -40,6 +43,12 @@ Item {
                     ui.width = size[0]
                     ui.height = size[1]
                     waitForRendering(ui.contentItem)
+                    // 即使纹理尚未就绪，原画上的旧包边也必须完全落在实底内。
+                    verify(cover.visible)
+                    for (const [x, y] of [[422,646],[1427,646],[95,1006],[1788,1006]]) {
+                        const p = room.mapToItem(cover, x * room.sx, y * room.sy)
+                        verify(cover.contains(p), "旧卡垫必须被遮住 " + x + ", " + y)
+                    }
                     const point = (x, y) => grid.mapToItem(room, x, y)
                     const far = point(52, 40), near = point(52, 680)
                     verify(far.x > near.x && far.y < near.y)
