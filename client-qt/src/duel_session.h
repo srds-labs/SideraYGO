@@ -35,14 +35,14 @@ class DuelSession : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QVariantList players READ players NOTIFY changed)
     Q_PROPERTY(int messageOffset READ messageOffset NOTIFY changed)
-    Q_PROPERTY(int chatOffset READ chatOffset NOTIFY changed)
+    Q_PROPERTY(int chatOffset READ chatOffset NOTIFY chatChanged)
     Q_PROPERTY(QList<int> replayTurnStarts READ replayTurnStarts NOTIFY replayReset)
     Q_PROPERTY(QStringList messages READ messages NOTIFY changed)
     Q_PROPERTY(QVariantList duelHistory READ duelHistory NOTIFY duelHistoryChanged)
     Q_PROPERTY(QVariantList historyGroups READ historyGroups NOTIFY duelHistoryChanged)
-    Q_PROPERTY(QStringList chatMessages READ chatMessages NOTIFY changed)
+    Q_PROPERTY(QStringList chatMessages READ chatMessages NOTIFY chatChanged)
     Q_PROPERTY(bool hasReplayChat READ hasReplayChat NOTIFY changed)
-    Q_PROPERTY(QVariantList chatEntries READ chatEntries NOTIFY changed)
+    Q_PROPERTY(QVariantList chatEntries READ chatEntries NOTIFY chatChanged)
     Q_PROPERTY(QString chatNotice READ chatNotice NOTIFY changed)
     Q_PROPERTY(QVariantMap info READ info NOTIFY infoChanged)
     Q_PROPERTY(QList<quint32> recentOwnCards READ recentOwnCards NOTIFY stateChanged)
@@ -230,6 +230,7 @@ signals:
     void practiceResponse(const QByteArray& response,bool userAction);
     void changed();
     void infoChanged();
+    void chatChanged();
     void stateChanged();
     void pauseOnEmptySummonChanged();
     void handMemoryChanged();

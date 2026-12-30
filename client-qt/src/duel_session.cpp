@@ -100,6 +100,16 @@ DuelSession::DuelSession(QObject* parent):QObject(parent) {
         last=current;
         emit infoChanged();
     });
+    // 计时、询问和回放步进共用 changed。聊天列表未变时复用共享快照，
+    // 同样内容的旧行被淘汰时仍要更新滚动锚点。
+    connect(this,&DuelSession::changed,this,[this,last=chatEntries(),offset=chatOffset()]() mutable {
+        const auto entries=chatEntries();
+        const int first=chatOffset();
+        if(first==offset && entries==last)return;
+        last=entries;
+        offset=first;
+        emit chatChanged();
+    });
     watch_.settle.setSingleShot(true);
     connect(&watch_.settle,&QTimer::timeout,this,&DuelSession::finishWatchSync);
     connect(&watch_.tick,&QTimer::timeout,this,&DuelSession::tickWatch);
@@ -2416,7 +2426,9 @@ bool DuelSession::previewHandPlacement(const QVariantMap& action,const QByteArra
     bool pendulum=false;
     if(location==4) {
         if(!materialInfo)return false;
-        const int level=state_.card(id).value("level",materialInfo(code).value("level")).toInt();
+        // 默认值会被提前求值。场上已有等级时无须再读卡图和脚本。
+        const auto card=state_.card(id);
+        const int level=(card.contains("level") ? card.value("level") : materialInfo(code).value("level")).toInt();
         if(level<1 || level>4)return false;
     } else {
         const auto type=cardType?cardType(code):0u;

@@ -6,6 +6,7 @@ Item {
     id: host
     Component { id: queueComponent; App.FrameWorkQueue { suspended: true } }
     Component { id: ownerComponent; Item {} }
+    Component { id: historyComponent; App.HistoryList {width:240; height:360; delegate: Item {width:240; height:24}} }
     Component { id: matComponent; App.MatBinding {} }
     Component {
         id: animationComponent
@@ -18,6 +19,25 @@ Item {
     TestCase {
         name: "AnimationWork"
         when: windowShown
+        function test_historyPublishesOneBatch() {
+            const view=createTemporaryObject(historyComponent,host)
+            const rows=Array.from({length:500},(_,i)=>({serial:i+1,label:"记录"+i}))
+            view.journal=rows.slice(0,10)
+            let changes=0
+            view.model.countChanged.connect(()=>++changes)
+            view.journal=rows
+            compare(changes,1,"定位或补齐一批记录只应插入一次")
+            compare(view.count,500)
+            view.journal=rows.slice(250).concat([{serial:501,label:"下一条"}])
+            compare(view.count,251)
+            compare(view.model.get(0).serial,251)
+            compare(view.model.get(250).serial,501)
+            view.journal=[rows[0],rows[2],rows[4]]
+            compare(view.model.get(1).serial,3)
+            view.journal=[rows[0],rows[3],rows[4]]
+            compare(view.model.get(1).serial,4)
+            compare(view.latestSerial,5)
+        }
         function test_trimmedMatSkipsTransparentCenter() {
             const mat=createTemporaryObject(matComponent,host)
             function layersAt(x,y) {

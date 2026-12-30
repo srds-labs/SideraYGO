@@ -722,9 +722,7 @@ QVariantMap ClientController::scene() const {
 }
 
 QVariantMap ClientController::effectContext(quint32 code, quint32 description) const {
-    if(!code || root_.isEmpty()) return {};
-    const auto info = catalog_.card(code);
-    if(info.value("kind") == "unknown") return {};
+    if(!code || root_.isEmpty() || !catalog_.contains(code)) return {};
     code=catalog_.scriptCode(code);
     if(description && (description >> 4) != code) return {};
 

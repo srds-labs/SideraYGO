@@ -59,6 +59,7 @@ Item {
                 objectName: "impermanenceArc-" + side.index
                 width: 32; height: parent.height
                 antialiasing: true
+                renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
                 opacity: 0.61 + 0.39 * column.discharge
                 readonly property real phase: column.travel * Math.PI * 2 + side.index * 1.7 + column.columnIndex * 2.4
                 onPhaseChanged: requestPaint()

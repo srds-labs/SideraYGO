@@ -93,6 +93,10 @@ Item {
             visible: false
             property alias motion: layer
             property alias ready: glow
+            property alias candidate: outline
+            property alias column: affected
+            App.SelectionOutline {id:outline}
+            App.ImpermanenceColumn {id:affected}
             App.AttackGlow {id:glow}
             App.DuelAnimations {
                 id:layer
@@ -2631,6 +2635,15 @@ Item {
                 verify(path.every((p,k)=>Math.abs(p.y)<0.001 && (!k || p.x>path[k-1].x)))
             }
         }
+        function test_candidateAndColumnCanvasScheduling() {
+            for(const exporting of [false,true]) {
+                const window=createTemporaryObject(renderWindow,null,{videoRendering:exporting})
+                const strategy=exporting ? Canvas.Immediate : Canvas.Threaded
+                compare(window.candidate.renderStrategy,strategy)
+                for(const side of [0,1])
+                    compare(findChild(window.column,"impermanenceArc-"+side).renderStrategy,strategy)
+            }
+        }
         function test_attackCanvasScheduling() {
             // 导出进程在创建场景时就已指定 videoRendering，必须在取帧前完成绘制。
             for(const exporting of [false,true]) {
@@ -4559,6 +4572,33 @@ Item {
                 tryCompare(panel,"visible",true)
                 verify(!item("videoSaved").visible && button.visible && item("openVideoFolder").visible)
             } finally {panel.exporter=null;s.leave()}
+        }
+        function test_zzzReplayChatIgnoresUnrelatedChanges() {
+            const session=client.session, panel=item("chatPanel"), list=item("chatMessages")
+            const previous=session.replaySpeed
+            let refreshes=0
+            function refresh() { ++refreshes }
+            try {
+                verify(testDriver.startChatReplayFixture())
+                session.seekReplay(3)
+                tryCompare(list,"count",2)
+                waitForRendering(list)
+                const first=list.itemAtIndex(0)
+                verify(!!first)
+                panel.entriesChanged.connect(refresh)
+                for(const rate of [0.5,1,2,4,1])session.replaySpeed=rate
+                waitForRendering(list)
+                compare(refreshes,0,"回放速度变化不应重发聊天列表")
+                compare(list.itemAtIndex(0),first)
+                session.seekReplay(1)
+                tryVerify(()=>list.count<2)
+                session.seekReplay(3)
+                tryCompare(list,"count",2)
+            } finally {
+                panel.entriesChanged.disconnect(refresh)
+                session.replaySpeed=previous
+                session.leave()
+            }
         }
         function test_zzzReplayChatKeepsControlsFixed(){
             const s=client.session, panel=item("replayPanel"), history=item("duelHistory")

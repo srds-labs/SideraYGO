@@ -28,6 +28,7 @@ class CardCatalog {
 public:
     bool load(const QString& root, QString* error, const QString& superPre = {});
     int size() const { return cards_.size(); }
+    bool contains(quint32 code) const { return cards_.contains(code); }
     QVariantMap card(quint32 code) const { return cardData(code,false); }
     QVariantMap cardArt(quint32 code) const { return cardData(code,true); }
     quint32 scriptCode(quint32 code) const {

@@ -8,6 +8,7 @@ Canvas {
     property real lineWidth: 2.5
     property real phase: 0
     antialiasing: true
+    renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
     NumberAnimation on phase {from: 0; to: 1; duration: 900; loops: Animation.Infinite; running: outline.visible}
     onPhaseChanged: requestPaint()
     onAccentChanged: requestPaint()

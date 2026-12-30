@@ -36,7 +36,7 @@ public:
     Q_INVOKABLE void filter(const QString& text,const QString& origin={});
     Q_INVOKABLE QVariantMap get(int row) const;
     Q_INVOKABLE void selectGame(int row,int number);
-    int matched() const {return matched_;}
+    int matched() const {return int(matchedIds_.size());}
     DeckList deck(int row,int seat) const;
     bool busy() const {return watcher_!=nullptr;}
     int scanned() const {return int(entries_.size());}
@@ -82,9 +82,9 @@ private:
     };
     QList<Row> visible_;
     QHash<MatchKey,int> matchRows_,choices_;
-    int matched_=0;
+    QList<int> matchedIds_; // 保留原扫描顺序，同场各小局分别参加检索。
     void rebuildRows();
-    void addRows(int first,bool notify);
+    void addRows(int firstMatch,bool notify);
     QStringList terms_;
     QString origin_;
     QFutureWatcher<Batch>* watcher_=nullptr;

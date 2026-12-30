@@ -29,8 +29,11 @@ ListView {
     property bool journalPending: false
     property var bySerial: null
     property int latestSerial: 0
+    property var serials: []
     ListModel { id: keys }
     model: bySerial ? keys : journal
+    // 只复用按序号绑定的对局记录。聊天气泡仍按发送者分组。
+    reuseItems: bySerial !== null
     onJournalChanged: syncJournal()
     function syncJournal() {
         // 拖动中改变总高度会让滚动条在松手时按新比例跳位。只保留最新快照。
@@ -39,28 +42,34 @@ ListView {
         if (!journal[0]?.serial) {
             bySerial = null
             latestSerial = 0
+            serials = []
             keys.clear()
             return
         }
-        const next = {}
+        const next = {}, order = []
         let tail = 0
         for (const entry of journal) {
-            next[entry.serial] = entry
+            const serial = entry.serial
+            order.push(serial)
+            next[serial] = entry
             // 逆序处理连锁时，新增结果可能只更新了前面的某一环。
-            tail = Math.max(tail,entry.latestSerial || entry.serial)
+            tail = Math.max(tail,entry.latestSerial || serial)
         }
         const previous = latestSerial
         latestSerial = tail
         let expired = 0
-        while (expired < keys.count && keys.get(expired).serial < journal[0].serial) ++expired
+        const old = serials
+        while (expired < old.length && old[expired] < order[0]) ++expired
         if (expired) keys.remove(0,expired)
         // 录像回跳、重开或过滤范围改变时，从首个不同的序号起替换。
         let shared = 0
-        while (shared < keys.count && shared < journal.length
-               && keys.get(shared).serial === journal[shared].serial) ++shared
+        while (shared + expired < old.length && shared < order.length
+               && old[shared + expired] === order[shared]) ++shared
         if (shared < keys.count) keys.remove(shared,keys.count-shared)
         bySerial = next
-        for (let i=shared; i<journal.length; ++i) keys.append({serial:journal[i].serial})
+        serials = order
+        // 一次定位可能补入数百条记录。整段提交，只触发一次视图更新。
+        if (shared < order.length) keys.append(order.slice(shared).map(serial => ({serial})))
         const anchor = Math.max(0,readingIndex-expired)
         if (readingIndex >= 0 && anchor < shared) {
             readingIndex = anchor

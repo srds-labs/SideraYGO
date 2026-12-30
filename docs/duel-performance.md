@@ -23,6 +23,13 @@
 - 可攻击卡的流光、攻击指向和撞击余光使用 Canvas.Threaded 提交光栅化，保留原有动画时钟和触发点。导出进程在创建窗口时设置 videoRendering，三处均走 Canvas.Immediate，避免取到上一帧。用 ui/QuickClientInteraction::test_attackCanvasScheduling 检查两种模式。
 - 对局的 binding.webp 只取四周。原图是 2056 × 1496，左右各 42 像素，中央 1972 像素宽区域只取上下各 96 像素。更换素材时确认省略区域 Alpha 全为零。首页实心卡垫不裁切。
 
+## 长局、常驻动效与录像库
+
+- 计时、询问、回放倍速不重发未变的聊天列表。聊天内容或首条偏移变化时必须通知，观战同步时仍使用当前可见视角。对局记录按序号整批追加，只回收复用按序号绑定的行。检查同序号补充内容、旧记录淘汰、拖动中更新和向前回跳。
+- 选卡虚线、无限泡影两侧电弧与攻击光效一样，交互时让 Canvas 后台绘制，离线视频导出时同步绘制。检查常驻单列、五列压力场景和多张同时可选。另用 500 行记录逐帧前进一行或往返 230 行，单独量列表刷新，不计入引擎寻址。硬件渲染测到提交为止，WARP 软件渲染若等待 GPU 完成需单独列出。
+- 录像库继续输入时缩小已有命中集，退格、换词、切换来源重新筛选。行分组前比较命中的文件序列，避免命中不变时反复创建起手卡图。另查扫描期间追加、更名、删除、同场多局与网站卡组名更新。
+- 定向回归增加 ui/AnimationWork::test_historyPublishesOneBatch、ui/QuickClientInteraction::test_zzzReplayChatIgnoresUnrelatedChanges、ui/QuickClientInteraction::test_candidateAndColumnCanvasScheduling 和 model/replayFilterKeepsUnchangedMatches。
+
 ## 可定向复测
 
 使用项目开发入口的 TestFocus，按需组合下列用例。

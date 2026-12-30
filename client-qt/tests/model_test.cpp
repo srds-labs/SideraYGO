@@ -201,6 +201,8 @@ private slots:
         }
         CardCatalog catalog; QString error;
         QVERIFY(catalog.load(a.path(),&error));
+        QVERIFY(catalog.contains(89631139));
+        QVERIFY(!catalog.contains(0));
         QVERIFY(catalog.card(89631139)["image"].toString().isEmpty());
         QFile image(a.filePath("pics/89631139.jpg"));
         QVERIFY(image.open(QIODevice::WriteOnly));image.close();
@@ -1613,6 +1615,38 @@ private slots:
         QFile replaced(other.toLocalFile());QVERIFY(replaced.open(QIODevice::Append));replaced.write("!");replaced.close();
         QVERIFY(!index.deleteReplay(other).isEmpty());QCOMPARE(calls,2);
         QCOMPARE(read(other.toLocalFile()),"other!");
+    }
+    void replayFilterKeepsUnchangedMatches() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for(int i=0;i<130;++i) {
+            QFile file(dir.filePath(QString("game-%1.yrp").arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("yrp2",4);
+        }
+        CardCatalog catalog;
+        ReplayIndex index(nullptr);
+        index.scan(dir.path(),catalog);
+        QTRY_VERIFY(!index.busy());
+        QSignalSpy resets(&index,&QAbstractItemModel::modelReset);
+        for(const auto& text:{"g","ga","Gam","GAME","game-"}) index.filter(text);
+        QCOMPARE(index.matched(),130);
+        QCOMPARE(resets.size(),0);
+        index.filter("game-12");
+        QCOMPARE(index.matched(),11);
+        index.filter("game-129");
+        QCOMPARE(index.matched(),1);
+        QCOMPARE(index.get(0)["name"].toString(),QString("game-129"));
+        index.filter("game-128");
+        QCOMPARE(index.get(0)["name"].toString(),QString("game-128"));
+        index.filter("game-1");
+        QCOMPARE(index.matched(),41);
+        index.filter("game-1 e-129");
+        QCOMPARE(index.matched(),1);
+        index.filter("game-1","观战");
+        QCOMPARE(index.matched(),0);
+        index.filter("");
+        QCOMPARE(index.matched(),130);
     }
     void replayIndexFiltersDuringScanAndCancelsOldResults() {
         QTemporaryDir dir;QVERIFY(dir.isValid());

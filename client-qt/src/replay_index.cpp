@@ -310,7 +310,7 @@ void ReplayIndex::clear() {
         watcher_=nullptr;
     }
     beginResetModel();
-    entries_.clear();visible_.clear();matchRows_.clear();matched_=0;directory_.clear();
+    entries_.clear();visible_.clear();matchRows_.clear();matchedIds_.clear();directory_.clear();
     endResetModel();
     emit progressChanged();
 }
@@ -494,24 +494,26 @@ void ReplayIndex::append(const Batch& batch) {
         }
         entries_.append(entry);
     }
-    addRows(first,true);
+    const int firstMatch=matched();
+    for(int i=first;i<scanned();++i)if(matches(entries_.at(i)))matchedIds_.append(i);
+    addRows(firstMatch,true);
     emit progressChanged();
 }
 
 void ReplayIndex::rebuildRows() {
-    visible_.clear();matchRows_.clear();matched_=0;
+    visible_.clear();matchRows_.clear();matchedIds_.clear();
+    for(int i=0;i<scanned();++i)if(matches(entries_.at(i)))matchedIds_.append(i);
     addRows(0,false);
 }
 
-void ReplayIndex::addRows(int first,bool notify) {
+void ReplayIndex::addRows(int firstMatch,bool notify) {
     // 同一场可跨扫描批次，甚至按 G3、G1、G2 保存。首行位置沿用最近保存时间。
     const int existing=rowCount();
     QList<Row> added;
     QSet<int> changed;
-    for(int id=first;id<scanned();++id) {
+    for(int i=firstMatch;i<matched();++i) {
+        const int id=matchedIds_.at(i);
         const auto& entry=entries_.at(id);
-        if(!matches(entry))continue;
-        ++matched_;
         const auto match=entry.match;
         const int number=entry.number;
         int row=matchRows_.value(match,-1);
@@ -558,6 +560,7 @@ void ReplayIndex::applyTitles(const QSet<QString>& keys) {
     bool changed=false,refilter=false;
     for(int i=0;i<entries_.size();++i) {
         auto& entry=entries_[i];
+        if(std::none_of(entry.keys,entry.keys+entry.playerCount,[&](const auto& key){return keys.contains(key);}))continue;
         const bool before=matches(entry);
         for(int seat=0;seat<entry.playerCount;++seat) {
             if(!keys.contains(entry.keys[seat]))continue;
@@ -642,9 +645,23 @@ void ReplayIndex::requestTitles() {
 void ReplayIndex::filter(const QString& text,const QString& origin) {
     const auto terms=text.simplified().toLower().split(' ',Qt::SkipEmptyParts);
     if(terms==terms_ && origin==origin_)return;
-    beginResetModel();
+    // 增补搜索词只会缩小候选范围。退格、改词或换来源时重新检查全库。
+    const bool narrowing=origin==origin_ && terms.size()>=terms_.size()
+        && std::equal(terms_.cbegin(),terms_.cend(),terms.cbegin(),
+                      [](const QString& old,const QString& current){return current.startsWith(old);});
     terms_=terms;origin_=origin;
-    rebuildRows();
+    QList<int> next;
+    if(narrowing) {
+        for(int id:std::as_const(matchedIds_))if(matches(entries_.at(id)))next.append(id);
+    } else {
+        for(int id=0;id<scanned();++id)if(matches(entries_.at(id)))next.append(id);
+    }
+    // 查询变化但命中的是同一批文件时，不销毁可见行及其起手卡图。
+    if(next==matchedIds_)return;
+    beginResetModel();
+    matchedIds_=std::move(next);
+    visible_.clear();matchRows_.clear();
+    addRows(0,false);
     endResetModel();
     emit progressChanged();
 }
