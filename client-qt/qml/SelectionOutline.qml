@@ -2,13 +2,12 @@ import QtQuick
 import "Theme.js" as Theme
 
 // 原版选择候选的移动虚线；与可发动效果的扩散光波分开。
-Canvas {
+EffectCanvas {
     id: outline
     property color accent: Theme.link
     property real lineWidth: 2.5
     property real phase: 0
     antialiasing: true
-    renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
     NumberAnimation on phase {from: 0; to: 1; duration: 900; loops: Animation.Infinite; running: outline.visible}
     onPhaseChanged: requestPaint()
     onAccentChanged: requestPaint()

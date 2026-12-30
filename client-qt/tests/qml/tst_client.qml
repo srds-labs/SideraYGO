@@ -96,6 +96,8 @@ Item {
             property alias candidate: outline
             property alias column: affected
             property alias activeCard: activeCard
+            property alias ring: ring
+            App.ChainAurora {id:ring; phase:0; opponent:false; entrance:1; resolving:0}
             App.CardActivity {id:activeCard; width:80; height:115; effectActive:true}
             App.SelectionOutline {id:outline}
             App.ImpermanenceColumn {id:affected}
@@ -2678,9 +2680,23 @@ Item {
                 const window=createTemporaryObject(renderWindow,null,{videoRendering:exporting})
                 const strategy=exporting ? Canvas.Immediate : Canvas.Threaded
                 compare(window.candidate.renderStrategy,strategy)
+                compare(window.ring.renderStrategy,strategy)
                 compare(findChild(window.activeCard,"effectTrail").renderStrategy,strategy)
                 for(const side of [0,1])
                     compare(findChild(window.column,"impermanenceArc-"+side).renderStrategy,strategy)
+            }
+        }
+        function test_effectCanvasFirstFrame() {
+            for(const exporting of [false,true]) {
+                const window=createTemporaryObject(renderWindow,null,{videoRendering:exporting})
+                const beam=findChild(window.contentItem,"attackDirection")
+                // 尚未提交第一帧。电弧在放电峰值也不能提前露出空画布。
+                window.column.elapsed=0.195
+                const layers=[window.candidate,window.ring,findChild(window.activeCard,"effectTrail"),
+                    findChild(window.column,"impermanenceArc-0"),findChild(window.column,"impermanenceArc-1"),
+                    beam.children.find(c=>c instanceof Canvas),window.ready.children.find(c=>c instanceof Canvas)]
+                for(const layer of layers)
+                    compare(layer.opacity,exporting ? 1 : 0,"实时特效等首帧画好再显示，导出同步显示")
             }
         }
         function test_attackCanvasScheduling() {
@@ -3633,8 +3649,10 @@ Item {
             compare(first.powerLoss,0)
             first.elapsed=0.195
             fuzzyCompare(first.discharge,1,0.001)
+            tryVerify(()=>arcs.every(arc=>arc.opacity===1))
             first.elapsed=0.25
             compare(first.discharge,0)
+            for(const arc of arcs)fuzzyCompare(arc.opacity,0.61,0.001)
             compare(first.powerLoss,1)
             for(const [i,slot] of [top,bottom].entries()){
                 const edge=findChild(first,"impermanenceSpell-"+i)

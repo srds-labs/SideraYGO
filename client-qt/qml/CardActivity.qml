@@ -21,7 +21,8 @@ Item {
         objectName: "waveTimeline"
         from: 0; to: 1; duration: 1800; loops: Animation.Infinite; running: activity.visible && !activity.effectActive
     }
-    component RimCanvas: Canvas {
+    component RimCanvas: EffectCanvas {
+        threaded: false
         anchors.fill: parent
         anchors.margins: -activity.wavePadding
         antialiasing: true
@@ -58,7 +59,7 @@ Item {
             active: activity.effectActive
             sourceComponent: RimCanvas {
                 objectName: "effectTrail"
-                renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
+                threaded: true
                 // 飞出的手牌跟随原有展示进度，常驻卡片使用独立的绕边周期。
                 readonly property bool presenting: activity.displayProgress >= 0
                 readonly property real phase: presenting ? activity.displayProgress * 0.58 : activity.progress
@@ -81,7 +82,7 @@ Item {
                 readonly property real phase: (activity.waveProgress + index * 0.5) % 1
                 readonly property real inset: Rim.spread(0.5) * unit
                 readonly property real travel: Rim.spread(phase) * unit - inset
-                opacity: Math.min(1, Math.sin(phase * Math.PI) * Math.pow(1 - phase, 0.68) * 1.78)
+                effectOpacity: Math.min(1, Math.sin(phase * Math.PI) * Math.pow(1 - phase, 0.68) * 1.78)
                 // 按描边中心线的宽高分别缩放，四边向外移动相同距离。
                 transform: Scale {
                     origin.x: wave.width / 2; origin.y: wave.height / 2

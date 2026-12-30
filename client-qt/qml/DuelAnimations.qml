@@ -1223,10 +1223,8 @@ Item {
         onPassChanged: if(visible)stream.requestPaint()
         onOpeningChanged: if(visible)stream.requestPaint()
         onArcChanged: if(arc)stream.requestPaint()
-        Canvas {
+        EffectCanvas {
             id: stream
-            // 实时光束和命中余光后台光栅化，逐帧导出时必须同步完成。
-            renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
             readonly property real margin: 94*direction.unit
             x: -margin
             width: visible ? Math.ceil(parent.width+2*margin) : 0
@@ -1308,13 +1306,8 @@ Item {
     property Item residue: null
     Component {
         id: meteorBurst
-        Canvas {
+        EffectCanvas {
             id: blastCanvas
-            renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
-            // 后台首帧画好前合成整张画布会闪黑。保持绘制和计时，只暂时隐藏输出。
-            property bool firstFrameReady: false
-            opacity: renderStrategy === Canvas.Immediate || firstFrameReady ? 1 : 0
-            onPainted: firstFrameReady = true
             required property real cx
             required property real cy
             required property real unit
