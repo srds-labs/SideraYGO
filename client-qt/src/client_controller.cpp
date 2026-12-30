@@ -188,12 +188,11 @@ QVariantMap ClientController::saveLocalReplay(quint64 replayId,const QString& na
     }
 }
 
-void ClientController::setManagedUserRoot(const QString& root) {
+void ClientController::setManagedUserRoot(const QString& root,const MyCardLibrary& library) {
     pendingLibrary_={};
     deckLibrary_={};
     userRoot_=root;
-    const auto roaming=QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"));
-    legacyImport_.configure(root,roaming.isEmpty()?QString():roaming+"/MyCardLibrary");
+    legacyImport_.configure(root,library);
     engine_.setPlayerRoot(root);
     const QDir packs(root+"/sound-packs");
     hasVoice_=!root.isEmpty() && QFileInfo(packs.filePath("voice")).isDir();

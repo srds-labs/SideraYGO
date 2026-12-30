@@ -142,7 +142,8 @@ int main(int argc, char* argv[]) {
             if(!QDir().mkpath(directory))
                 return startupFailure(QStringLiteral("无法创建卡组或录像目录，请检查文件夹的写入权限和剩余空间。"));
         }
-        controller.setManagedUserRoot(user);
+        controller.setManagedUserRoot(user,parser.isSet("resource-home") ? sidera::MyCardLibrary{}
+            : sidera::MyCardLibrary::fromAppData(qEnvironmentVariable("APPDATA")));
         if(!smokeProfile && !parser.isSet("connection-check")) {
             auto* replays=static_cast<sidera::ReplayIndex*>(controller.replayIndex());
             replays->setTitleSource(parser.isSet("offline") ? QUrl{} :

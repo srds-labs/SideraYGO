@@ -1,4 +1,5 @@
 #pragma once
+#include "mycard_library.h"
 #include <QFutureWatcher>
 #include <QPromise>
 #include <QObject>
@@ -21,15 +22,15 @@ class LegacyImport : public QObject {
 public:
     explicit LegacyImport(QObject* parent=nullptr);
     ~LegacyImport() override;
-    void configure(const QString& userRoot,const QString& library);
+    void configure(const QString& userRoot,const MyCardLibrary& library);
     void discover();
     bool available() const {return !user_.isEmpty();}
     bool busy() const {return busy_;}
     bool copying() const {return copying_;}
     bool pending() const {return pending_;}
     QString folder() const {return plan_.folder;}
-    QStringList decks() const {return plan_.decks;}
-    QStringList replays() const {return plan_.replays;}
+    QStringList decks() const {return plan_.names(plan_.decks);}
+    QStringList replays() const {return plan_.names(plan_.replays);}
     QString message() const {return plan_.message;}
     int progress() const {return watcher_.progressValue();}
     Q_INVOKABLE void preview(const QUrl& directory={});
@@ -40,15 +41,22 @@ signals:
     void progressChanged();
     void completed(const QUrl& firstDeck);
 private:
+    struct File {
+        QString source,relative,label;
+        QByteArray digest;
+    };
     struct Plan {
         QString folder,message;
-        QStringList decks,replays;
-        QHash<QString,QByteArray> fingerprints;
+        QList<File> decks,replays;
         QUrl firstDeck;
+        bool multiple=false;
+        int count() const {return int(decks.size()+replays.size());}
+        QStringList names(const QList<File>& files) const;
     };
-    static Plan scan(const QString& root,const QString& user,const QStringList& areas,QPromise<Plan>& task);
-    void start(QStringList folders,bool automatic);
-    QString user_,library_;
+    static Plan scan(const QList<MyCardInstallation>& roots,const QString& user,const QStringList& areas,QPromise<Plan>& task);
+    void start(const QString& folder,bool automatic);
+    QString user_;
+    MyCardLibrary library_;
     QFutureWatcher<Plan> watcher_;
     Plan plan_;
     bool busy_=false,copying_=false,pending_=false,automatic_=false;

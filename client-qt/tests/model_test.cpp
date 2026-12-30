@@ -1,4 +1,5 @@
 #include "picture_pack_fixture.h"
+#include "mycard_library_fixture.h"
 #include "card_catalog.h"
 #include "app_identity.h"
 #include <QSettings>
@@ -1070,6 +1071,44 @@ private slots:
         session.seekReplay(9);QCOMPARE(uses().size(),1);
         session.seekReplay(4);QVERIFY(uses().isEmpty());
     }
+    void legacyImportMultipleClients() {
+        QTemporaryDir temp;QVERIFY(temp.isValid());
+        const auto user=temp.filePath("user"),one=temp.filePath("游戏 A"),two=temp.filePath("B"),three=temp.filePath("C");
+        const auto library=MyCardLibrary::fromAppData(temp.filePath("roaming"));
+        createMyCardRecords(library,{{"ygopro",one},{"ygopro2",two},{"mdpro3",three}});
+        auto write=[](const QString& path,const QByteArray& data) {
+            QVERIFY(QDir().mkpath(QFileInfo(path).absolutePath()));
+            QFile file(path);QVERIFY(file.open(QIODevice::WriteOnly));QCOMPARE(file.write(data),data.size());
+        };
+        auto read=[](const QString& path) {
+            QFile file(path);return file.open(QIODevice::ReadOnly)?file.readAll():QByteArray();
+        };
+        write(one+"/deck/sub/test.ydk","one");
+        write(two+"/deck/sub/test.ydk","two");
+        write(two+"/replay/old.yrp","yrp2a");
+        write(three+"/Deck/copy.ydk","two");
+        write(three+"/Replay/old.yrp","yrp2b");
+        write(three+"/Replay/ignored.yrp3d","unsupported");
+        write(library.directory+"/ygopro/replay/duplicate.yrp","yrp2a");
+        write(library.directory+"/ygopro/deck/default.ydk","fallback");
+        const auto database=read(library.database);
+        LegacyImport migration;migration.configure(user,library);
+        migration.discover();QTRY_VERIFY(!migration.busy());QVERIFY(migration.pending());
+        QCOMPARE(migration.decks().size(),3);QCOMPARE(migration.replays().size(),2);
+        QVERIFY(migration.decks()[0].startsWith("YGOPro "));
+        QVERIFY(migration.decks()[1].startsWith("YGOPro2 "));
+        QVERIFY(migration.replays()[1].startsWith("MDPro3 "));
+        QVERIFY(!QFileInfo::exists(user+"/deck/sub/test.ydk"));
+        migration.confirm({0,1},{0,1});QTRY_VERIFY(!migration.busy());
+        QCOMPARE(read(user+"/deck/sub/test.ydk"),"one");QCOMPARE(read(user+"/deck/sub/test (2).ydk"),"two");
+        QCOMPARE(read(user+"/replay/old.yrp"),"yrp2a");QCOMPARE(read(user+"/replay/old (2).yrp"),"yrp2b");
+        QCOMPARE(read(three+"/Replay/old.yrp"),"yrp2b");QCOMPARE(read(library.database),database);
+        migration.discover();QTRY_VERIFY(!migration.busy());QVERIFY(!migration.pending());
+        migration.preview();QTRY_VERIFY(!migration.busy());
+        QCOMPARE(migration.decks(),QStringList{"default.ydk"});QVERIFY(migration.replays().isEmpty());
+        migration.preview(QUrl::fromLocalFile(three+"/Replay"));QTRY_VERIFY(!migration.busy());
+        QVERIFY(migration.replays().isEmpty());QVERIFY(migration.decks().isEmpty());
+    }
     void legacyImportEmptyLibraries() {
         QTemporaryDir temp;QVERIFY(temp.isValid());
         const auto user=temp.filePath("user"),lib=temp.filePath("MyCardLibrary"),src=lib+"/ygopro";
@@ -1081,7 +1120,7 @@ private slots:
         write(user+"/deck/readme.txt","deck");write(user+"/replay/other.zip","zip");
         QSettings(user+"/import.ini",QSettings::IniFormat).setValue("ygopro/offered",true);
         auto check=[&](bool decks,bool replays) {
-            LegacyImport migration;migration.configure(user,lib);
+            LegacyImport migration;migration.configure(user,{lib,{}});
             migration.discover();QTRY_VERIFY(!migration.busy());
             QCOMPARE(migration.pending(),decks || replays);
             QCOMPARE(migration.decks(),decks?QStringList{"old.ydk"}:QStringList{});
@@ -1116,7 +1155,7 @@ private slots:
         write(src+"/replay/a.yrp","yrp1first");write(src+"/replay/b.yrp","yrp1second");
         write(src+"/replay/repeat.yrp","yrp1first");write(user+"/replay/renamed.yrp","yrp1first");
         write(src+"/replay/no.zip","zip");write(src+"/system.conf","ignore");
-        LegacyImport migration;migration.configure(user,lib);
+        LegacyImport migration;migration.configure(user,{lib,{}});
         migration.preview();QTRY_VERIFY(!migration.busy());QVERIFY(!migration.pending());
         QCOMPARE(migration.decks(),QStringList{deck.mid(6)});
         QCOMPARE(migration.replays(),QStringList{"b.yrp"});

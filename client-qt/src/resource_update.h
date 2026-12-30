@@ -1,5 +1,6 @@
 #pragma once
 #include "card_catalog.h"
+#include "mycard_library.h"
 #include <memory>
 #include <QMap>
 #include <QThread>
@@ -33,7 +34,7 @@ class ResourceUpdate : public QThread {
     Q_OBJECT
 public:
     explicit ResourceUpdate(QString home, bool verifyInstalled = false, QObject* parent = nullptr);
-    void setLocalLibrary(const QString& directory) { library_=directory; }
+    void setLocalLibrary(const MyCardLibrary& library) { library_=library; }
     QString home() const { return home_; }
     void startReplayCompatibility() {
         if(isRunning())return;
@@ -72,7 +73,9 @@ private:
     void install(QNetworkAccessManager& network, const QString& module, const QString& version,
                  const QByteArray& checksums, const QString& previous, const QString& destination,
                  const QString& label, bool scriptsOnly = false);
-    QString home_,library_;
+    QString home_;
+    MyCardLibrary library_;
+    QList<MyCardInstallation> installations_;
     bool verifyInstalled_;
     void installReplayProcedure();
     bool compatibilityOnly_=false;

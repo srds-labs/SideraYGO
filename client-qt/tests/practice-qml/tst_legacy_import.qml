@@ -66,6 +66,35 @@ Item {
                 if(String(original))verify(editor.open(original))
             }
         }
+        function test_multipleClients() {
+            client.enableHome()
+            const dialog=findChild(ui,"legacyImportDialog")
+            testDriver.prepareMultiClientImport()
+            try {
+                tryCompare(dialog,"opened",true)
+                compare(dialog.selectedCount,5)
+                mouseClick(findChild(dialog.contentItem,"importGroup0"))
+                const list=findChild(dialog.contentItem,"importList0")
+                tryVerify(()=>!!list.itemAtIndex(2))
+                verify(list.itemAtIndex(2).modelData.startsWith("MDPro3"))
+                waitForRendering(ui.contentItem)
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/multiple.png")
+                mouseClick(list.itemAtIndex(2))
+                compare(dialog.selectedCount,4)
+                mouseClick(findChild(dialog.contentItem,"importGroup1"))
+                const replays=findChild(dialog.contentItem,"importList1")
+                tryVerify(()=>replays.visible && replays.height>0 && !!replays.itemAtIndex(1))
+                waitForRendering(replays)
+                verify(replays.itemAtIndex(1).modelData.startsWith("MDPro3"))
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/multiple-replays.png")
+                mouseClick(findChild(dialog.contentItem,"skipLegacyImport"))
+                tryCompare(dialog,"visible",false)
+                compare(client.deckFiles().length,0)
+            } finally {
+                dialog.close()
+                testDriver.useTemporaryReplayLibrary(false)
+            }
+        }
         function test_suggestAndImport() {
             client.enableHome()
             const dialog=findChild(ui,"legacyImportDialog")
@@ -105,7 +134,8 @@ Item {
                 compare(dialog.selectedCount,2)
                 mouseClick(button("importGroup0"))
                 const list=button("importList0")
-                tryVerify(()=>!!list.itemAtIndex(0))
+                tryVerify(()=>list.visible && list.height>0 && !!list.itemAtIndex(0))
+                waitForRendering(list)
                 mouseClick(list.itemAtIndex(0))
                 compare(dialog.selectedCount,1)
                 waitForRendering(ui.contentItem)

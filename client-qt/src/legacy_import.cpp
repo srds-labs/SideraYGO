@@ -40,7 +40,7 @@ LegacyImport::LegacyImport(QObject* parent):QObject(parent) {
         const bool copied=copying_;
         plan_=watcher_.result();
         copying_=busy_=false;
-        pending_=automatic_ && !plan_.fingerprints.isEmpty();
+        pending_=automatic_ && plan_.count()>0;
         emit changed();
         if(copied)emit completed(plan_.firstDeck);
     });
@@ -49,7 +49,7 @@ LegacyImport::~LegacyImport() {
     watcher_.cancel();
     watcher_.waitForFinished();
 }
-void LegacyImport::configure(const QString& userRoot,const QString& library) {
+void LegacyImport::configure(const QString& userRoot,const MyCardLibrary& library) {
     if(busy_) {
         watcher_.cancel();
         watcher_.waitForFinished();
@@ -68,20 +68,20 @@ void LegacyImport::dismiss() {
     emit changed();
 }
 void LegacyImport::discover() {
-    if(!available() || busy_ || library_.isEmpty())return;
-    start({library_+"/ygopro",library_+"/ygopro2"},true);
+    if(!available() || busy_ || library_.directory.isEmpty())return;
+    start({},true);
 }
 void LegacyImport::preview(const QUrl& directory) {
     if(!available() || busy_)return;
     if(directory.isEmpty()) {
-        start(library_.isEmpty()?QStringList():QStringList{library_+"/ygopro",library_+"/ygopro2"},false);
+        start({},false);
     } else if(directory.isLocalFile()) {
         QDir folder(directory.toLocalFile());
         if(QStringList{"deck","replay"}.contains(folder.dirName(),Qt::CaseInsensitive))folder.cdUp();
-        start({folder.absolutePath()},false);
+        start(folder.absolutePath(),false);
     }
 }
-void LegacyImport::start(QStringList folders,bool automatic) {
+void LegacyImport::start(const QString& folder,bool automatic) {
     automatic_=automatic;
     pending_=false;
     busy_=true;
@@ -90,7 +90,7 @@ void LegacyImport::start(QStringList folders,bool automatic) {
     QPromise<Plan> task;
     task.start();
     watcher_.setFuture(task.future());
-    QThreadPool::globalInstance()->start([user=user_,folders,automatic,task=std::move(task)]() mutable {
+    QThreadPool::globalInstance()->start([user=user_,library=library_,folder,automatic,task=std::move(task)]() mutable {
         QStringList areas{"deck","replay"};
         if(automatic) {
             // 本地找到一份就跳过整类，两个库都有内容时不访问外部目录。
@@ -99,97 +99,125 @@ void LegacyImport::start(QStringList folders,bool automatic) {
                 return !safe(target) || playerFiles(target,area).hasNext();
             });
         }
-        Plan best;
-        if(!automatic)best.message=QStringLiteral("请选择 YGOPro 目录。");
-        for(const auto& folder:folders) {
-            if(areas.isEmpty() || task.isCanceled())break;
-            auto result=scan(folder,user,areas,task);
-            if(result.folder.isEmpty())continue;
-            if(best.folder.isEmpty() || !result.fingerprints.isEmpty())best=std::move(result);
-            if(!best.fingerprints.isEmpty())break;
+        Plan result;
+        if(!areas.isEmpty() && !task.isCanceled()) {
+            const auto roots=folder.isEmpty()?library.installations():QList<MyCardInstallation>{{{},folder}};
+            result=scan(roots,user,areas,task);
         }
-        task.addResult(std::move(best));
+        if(!automatic && result.folder.isEmpty())result.message=QStringLiteral("请选择客户端目录。");
+        task.addResult(std::move(result));
         task.finish();
     });
 }
-LegacyImport::Plan LegacyImport::scan(const QString& root,const QString& user,const QStringList& areas,QPromise<Plan>& task) {
+
+QStringList LegacyImport::Plan::names(const QList<File>& files) const {
+    QStringList result;
+    for(const auto& file:files)result.append(multiple?file.label+"  ·  "+file.relative:file.relative);
+    return result;
+}
+
+LegacyImport::Plan LegacyImport::scan(const QList<MyCardInstallation>& roots,const QString& user,
+                                      const QStringList& areas,QPromise<Plan>& task) {
     Plan result;
-    if(!safe(root) || !safe(user) || within(user,root) || within(root,user))return result;
+    if(!safe(user) || roots.isEmpty())return result;
     int skipped=0;
-    for(const auto& area:areas) {
-        const bool deck=area=="deck";
-        const int limit=deck?65536:2*1024*1024;
-        const auto source=root+"/"+area,target=user+"/"+area;
-        if(!QFileInfo(source).isDir() || !safe(source) || !safe(target))continue;
-        result.folder=root;
-        QSet<QByteArray> known;
-        for(const auto& folder:{target,source}) {
-            auto files=playerFiles(folder,area);
+    QMap<QString,QSet<QByteArray>> known;
+    QStringList labels;
+    for(const auto& installation:roots) {
+        const auto& root=installation.root;
+        if(task.isCanceled())return {};
+        if(!safe(root) || within(user,root) || within(root,user))continue;
+        auto label=installation.label();
+        for(int suffix=2;labels.contains(label);++suffix)
+            label=installation.label()+QStringLiteral(" (%1)").arg(suffix);
+        const auto before=result.count();
+        for(const auto& area:areas) {
+            const bool deck=area=="deck";
+            const int limit=deck?65536:2*1024*1024;
+            const auto target=user+"/"+area;
+            auto source=root+"/"+area;
+            if(!QFileInfo(source).isDir())source=root+(deck?"/Deck":"/Replay");
+            if(!safe(source) || !QFileInfo(source).isDir() || !safe(target))continue;
+            if(result.folder.isEmpty())result.folder=root;
+            // 一类只扫描一次本地库。多个客户端的同内容文件共用一条候选。
+            if(!known.contains(area)) {
+                auto& hashes=known[area];
+                auto local=playerFiles(target,area);
+                while(local.hasNext()) {
+                    if(task.isCanceled())return {};
+                    hashes.insert(fingerprint(local.nextFileInfo(),limit));
+                }
+            }
+            auto& hashes=known[area];
+            auto files=playerFiles(source,area);
             while(files.hasNext()) {
                 if(task.isCanceled())return {};
                 const auto info=files.nextFileInfo();
                 const auto digest=fingerprint(info,limit);
-                if(digest.isEmpty()) {if(folder==source)++skipped;continue;}
-                if(known.contains(digest))continue;
-                known.insert(digest);
-                if(folder==target)continue;
-                const auto relative=QDir(source).relativeFilePath(info.absoluteFilePath());
-                (deck?result.decks:result.replays).append(relative);
-                result.fingerprints.insert(area+"/"+relative,digest);
+                if(digest.isEmpty()) {++skipped;continue;}
+                if(hashes.contains(digest))continue;
+                hashes.insert(digest);
+                const auto path=info.absoluteFilePath();
+                const auto relative=QDir(source).relativeFilePath(path);
+                (deck?result.decks:result.replays).append({path,relative,label,digest});
             }
         }
+        if(result.count()>before) {
+            if(labels.isEmpty())result.folder=root;
+            labels.append(label);
+        }
     }
+    result.multiple=labels.size()>1;
+    if(result.multiple)result.folder=labels.join("  ·  ");
     if(skipped)result.message=QStringLiteral("%1 个文件无法读取或超出大小限制。").arg(skipped);
     return result;
 }
+
 void LegacyImport::confirm(const QVariantList& decks,const QVariantList& replays) {
     if(!available() || busy_ || plan_.folder.isEmpty())return;
     Plan chosen;
     chosen.folder=plan_.folder;
+    chosen.multiple=plan_.multiple;
     for(const bool deck:{true,false}) {
-        const auto& names=deck?plan_.decks:plan_.replays;
+        const auto& files=deck?plan_.decks:plan_.replays;
+        QSet<int> selected;
         for(const auto& value:(deck?decks:replays)) {
             bool ok=false;
             const int index=value.toInt(&ok);
-            if(!ok || index<0 || index>=names.size())continue;
-            const auto& name=names.at(index);
-            const auto key=(deck?"deck/":"replay/")+name;
-            if(chosen.fingerprints.contains(key))continue;
-            chosen.fingerprints.insert(key,plan_.fingerprints.value(key));
-            (deck?chosen.decks:chosen.replays).append(name);
+            if(!ok || index<0 || index>=files.size() || selected.contains(index))continue;
+            selected.insert(index);
+            (deck?chosen.decks:chosen.replays).append(files.at(index));
         }
     }
-    if(chosen.fingerprints.isEmpty())return;
+    if(!chosen.count())return;
     automatic_=pending_=false;
     busy_=copying_=true;
     QPromise<Plan> task;
     task.start();
-    task.setProgressRange(0,int(chosen.fingerprints.size()));
+    task.setProgressRange(0,chosen.count());
     watcher_.setFuture(task.future());
     emit changed();
     QThreadPool::globalInstance()->start([chosen=std::move(chosen),user=user_,task=std::move(task)]() mutable {
         Plan failed;
         failed.folder=chosen.folder;
+        failed.multiple=chosen.multiple;
         int done=0;
         for(const bool deck:{true,false}) {
-            for(const auto& name:(deck?chosen.decks:chosen.replays)) {
+            for(const auto& file:(deck?chosen.decks:chosen.replays)) {
                 if(task.isCanceled())break;
-                const auto key=(deck?"deck/":"replay/")+name;
-                const auto path=chosen.folder+"/"+key;
-                const auto target=QFileInfo(user+"/"+key).absolutePath();
+                const auto area=user+(deck?"/deck":"/replay");
+                const auto target=QFileInfo(area+"/"+file.relative).absolutePath();
                 QString error;
                 QUrl local;
-                if(safe(path) && within(user,target))
-                    local=keepPlayerFile(target,QUrl::fromLocalFile(path),deck?"ydk":"yrp",error,chosen.fingerprints.value(key));
-                if(local.isEmpty()) {
-                    (deck?failed.decks:failed.replays).append(name);
-                    failed.fingerprints.insert(key,chosen.fingerprints.value(key));
-                } else if(deck && failed.firstDeck.isEmpty())failed.firstDeck=local;
+                if(safe(file.source) && within(area,target))
+                    local=keepPlayerFile(target,QUrl::fromLocalFile(file.source),deck?"ydk":"yrp",error,file.digest);
+                if(local.isEmpty())(deck?failed.decks:failed.replays).append(file);
+                else if(deck && failed.firstDeck.isEmpty())failed.firstDeck=local;
                 task.setProgressValue(++done);
             }
         }
-        if(!failed.fingerprints.isEmpty())
-            failed.message=QStringLiteral("%1 个文件未能导入，请检查文件或重新选择目录。").arg(failed.fingerprints.size());
+        if(failed.count())
+            failed.message=QStringLiteral("%1 个文件未能导入，请检查文件或重新选择目录。").arg(failed.count());
         task.addResult(std::move(failed));
         task.finish();
     });

@@ -301,6 +301,19 @@ public slots:
     bool resetRecycledFixture() {
         return QFile::rename(directory_.filePath("recycled.yrp"),directory_.filePath("replay/match.yrp"));
     }
+    void prepareMultiClientImport() {
+        const auto library=directory_.filePath("Multi/MyCardLibrary");
+        for(const auto& name:QStringList{"ygopro/deck/白龙.ydk","ygopro2/deck/星海旅人.ydk",
+                "mdpro3/Deck/白龙.ydk","mdpro3/Replay/周末练习.yrp","ygopro2/replay/决赛第三局.yrp"}) {
+            QFile file(library+"/"+name);
+            QDir().mkpath(QFileInfo(file).path());
+            if(!file.open(QIODevice::WriteOnly))qFatal("Cannot create import fixture");
+            if(name.endsWith(".ydk"))file.write("#main\n"+QByteArray::number(name.startsWith("mdpro3")?46986414:name.startsWith("ygopro2")?53129443:89631139)+"\n");
+            else file.write("yrp2"+name.toUtf8());
+        }
+        controller_.setManagedUserRoot(directory_.filePath("Multi/user"),{library,{}});
+        controller_.legacyImport()->discover();
+    }
     void prepareLegacyImport() {
         const auto library=directory_.filePath("MyCardLibrary");
         const auto root=library+"/ygopro";
@@ -314,7 +327,7 @@ public slots:
         }
         const auto user=directory_.filePath("import-user");
         controller_.setManagedUserRoot(user);
-        controller_.legacyImport()->configure(user,library);
+        controller_.legacyImport()->configure(user,{library,{}});
         controller_.legacyImport()->discover();
     }
     void useMatchReplayLibrary(bool enabled,bool legacy=false,bool mixedRoles=false) {

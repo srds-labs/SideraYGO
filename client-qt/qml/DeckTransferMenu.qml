@@ -187,7 +187,7 @@ IconAction {
                 Entry {
                     objectName: "importLegacyLibrary"
                     visible: transfer.importOnly
-                    symbol: "folder"; text: "从 YGOPro 导入"
+                    symbol: "folder"; text: "从其他客户端导入"
                     onClicked: { menu.close(); transfer.legacyImportRequested() }
                 }
                 Entry {

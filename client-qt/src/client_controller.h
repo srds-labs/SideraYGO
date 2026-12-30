@@ -56,7 +56,7 @@ class ClientController : public QObject {
 public:
     CardDisplay* cardDisplay() { return &display_; }
     explicit ClientController(QObject* parent = nullptr);
-    void setManagedUserRoot(const QString& root);
+    void setManagedUserRoot(const QString& root,const MyCardLibrary& library = {});
     QString soundMode() const {return soundMode_;}
     DuelAudio* audio() {return &audio_;}
     bool hasVoice() const {return hasVoice_;}

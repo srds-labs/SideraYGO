@@ -579,7 +579,7 @@ Item {
                             objectName: "importYgoPro"; symbol: "import"; caption: true
                             visible: client.legacyImport.available
                             enabled: !client.session.active && !client.engine.busy && !client.mycard.busy && !client.mycard.matching
-                            text: "从 YGOPro 导入"
+                            text: "从其他客户端导入"
                             onClicked: { settings.close(); sky.importRequested() }
                         }
                     }

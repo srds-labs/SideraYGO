@@ -1,4 +1,5 @@
 #include "resource_update.h"
+#include "mycard_library_fixture.h"
 #include "replay_scripts.h"
 #include "client_controller.h"
 #include <QTest>
@@ -283,11 +284,96 @@ private slots:
         const auto count=u.downloads;
         execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));QCOMPARE(u.downloads,count);
     }
+    void recordedInstallationsAndFallback() {
+        QTemporaryDir t;QVERIFY(t.isValid());
+        const auto lib=sidera::MyCardLibrary::fromAppData(t.path());
+        const auto custom=t.filePath("游戏 目录"),fallback=lib.directory+"/ygopro";
+        QVERIFY(QDir().mkpath(custom));QVERIFY(QDir().mkpath(fallback));
+        QCOMPARE(lib.installations().size(),1);
+        QVERIFY(!QFile::exists(lib.database));
+        createMyCardRecords(lib,{{"ygopro",custom},{"ygopro2",QString()},{"mdpro3",t.filePath("gone")},{"other",t.path()}});
+        const auto entries=lib.installations();
+        QCOMPARE(entries.size(),2);QCOMPARE(entries.first().root,custom);QCOMPARE(entries.last().root,fallback);
+        QVERIFY(QDir().rename(custom,t.filePath("moved")));
+        QCOMPARE(lib.installations().size(),1);
+        QFile broken(lib.database);QVERIFY(broken.open(QIODevice::WriteOnly));broken.write("invalid");broken.close();
+        QCOMPARE(lib.installations().first().root,fallback);
+        QVERIFY(sidera::MyCardLibrary::fromAppData({}).installations().isEmpty());
+    }
+    void firstInstallFromOtherClients() {
+        QTemporaryDir t;QVERIFY(t.isValid());
+        FixtureUpdate u(t.filePath("home"));prepareFixture(u,t.path());
+        const auto lib=sidera::MyCardLibrary::fromAppData(t.path());
+        const auto two=t.filePath("other"),three=t.filePath("unity"),base=lib.directory+"/ygopro";
+        createMyCardRecords(lib,{{"ygopro","relative"},{"ygopro2",two},{"mdpro3",three}});
+        const auto put=[&](const QString& from,const QString& to){
+            QVERIFY(QDir().mkpath(QFileInfo(to).path()));
+            QVERIFY(QFile::copy(t.filePath("source/"+from),to));
+        };
+        put("cards.cdb",two+"/cdb/cards.cdb");put("strings.conf",two+"/config/strings.conf");
+        put("strings.conf",two+"/config/lflist.conf"); // 不匹配的副本应继续查找
+        put("lflist.conf",three+"/Data/lflist.conf");put("pics/123.jpg",two+"/picture/card/123.jpg");
+        put("pack/中文卡包.ydk",base+"/pack/中文卡包.ydk");
+        auto pack=[&](const QString& path,const QStringList& names,bool expansion){
+            QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+            auto writer=archive_write_new();QCOMPARE(archive_write_set_format_zip(writer),ARCHIVE_OK);
+            QCOMPARE(archive_write_set_options(writer,"zip:compression=store"),ARCHIVE_OK);
+            QCOMPARE(archive_write_open_filename_w(writer,path.toStdWString().c_str()),ARCHIVE_OK);
+            for(const auto& name:names) {
+                QFile input(t.filePath((expansion?"source/expansions/":"source/")+name));
+                QVERIFY(input.open(QIODevice::ReadOnly));const auto data=input.readAll();
+                auto entry=archive_entry_new();archive_entry_set_pathname_utf8(entry,name.toUtf8().constData());
+                archive_entry_set_filetype(entry,AE_IFREG);archive_entry_set_perm(entry,0644);archive_entry_set_size(entry,data.size());
+                QCOMPARE(archive_write_header(writer,entry),ARCHIVE_OK);
+                QCOMPARE(archive_write_data(writer,data.constData(),data.size()),data.size());archive_entry_free(entry);
+            }
+            QCOMPARE(archive_write_close(writer),ARCHIVE_OK);archive_write_free(writer);
+            // 实际 MDPro3 包的「解压所需版本」写作 0x030a 或 0x0314，Qt 默认只列出文件却读不到内容。
+            QFile file(path);QVERIFY(file.open(QIODevice::ReadWrite));
+            auto bytes=file.readAll();
+            for(const auto& signature:{QByteArray("PK\x03\x04"),QByteArray("PK\x01\x02")}) {
+                qsizetype pos=0;int count=0;
+                while((pos=bytes.indexOf(signature,pos))>=0) {
+                    pos+=signature[2]==3?4:6;
+                    bytes[pos]=expansion?0x14:0x0a;bytes[pos+1]=3;++count;
+                }
+                QCOMPARE(count,names.size());
+            }
+            QVERIFY(file.seek(0));QCOMPARE(file.write(bytes),bytes.size());
+        };
+        pack(three+"/Data/script.zip",{"script/utility.lua"},false);
+        pack(three+"/Expansions/ygopro-super-pre.ypk",{"test-release.cdb","test-update.cdb","test-strings.conf",
+            "script/c572850.lua","script/c94977269.lua","script/procedure.lua","pics/234.jpg","loader.exe"},true);
+        u.setLocalLibrary(lib);execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QVERIFY(u.firstDelta.isEmpty());QVERIFY(u.linkPorts.isEmpty());QCOMPARE(u.extraRequests,1);
+        QVERIFY(!QFileInfo::exists(sidera::activeSuperPreRoot(u.home())+"/expansions/loader.exe"));
+    }
+    void customLibraryCacheAndInvalidScriptPack() {
+        QTemporaryDir t;QVERIFY(t.isValid());
+        FixtureUpdate u(t.filePath("home"));prepareFixture(u,t.path());
+        const auto lib=sidera::MyCardLibrary::fromAppData(t.path());
+        const auto root=t.filePath("自选游戏库/mdpro3");
+        createMyCardRecords(lib,{{"mdpro3",root}});
+        QVERIFY(QDir().mkpath(root+"/Data"));
+        QVERIFY(QDir().mkpath(root+"/Picture/Art"));
+        QVERIFY(QFile::copy(t.filePath("source/pics/123.jpg"),root+"/Picture/Art/123.jpg"));
+        QFile broken(root+"/Data/script.zip");QVERIFY(broken.open(QIODevice::WriteOnly));
+        broken.write("not an archive");broken.close();
+        const auto cache=t.filePath("自选游戏库/downloading");
+        QVERIFY(QDir().mkpath(cache));
+        const auto package=sidera::parseResourcePackages(u.metalink).first();
+        QVERIFY(QFile::copy(t.filePath("fixture.tar.zst"),cache+"/"+package.name));
+        u.setLocalLibrary(lib);execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.downloads,0);
+        QVERIFY(u.firstDelta.contains("script/utility.lua"));QVERIFY(!u.firstDelta.contains("pics/123.jpg"));
+        QVERIFY(QFileInfo::exists(cache+"/"+package.name));
+        QVERIFY(QFileInfo::exists(u.resultRoot+"/script/utility.lua"));
+    }
     void firstInstallReusesOnlyVerifiedLocalFiles() {
         QTemporaryDir t;QVERIFY(t.isValid());
         FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
         QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
-        u.setLocalLibrary(t.path());
+        u.setLocalLibrary({t.path(),{}});
         execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
         QCOMPARE(u.basePorts.size(),1);
         QCOMPARE(u.linkPorts.size(),0);
@@ -300,7 +386,7 @@ private slots:
         FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
         QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
         QFile old(t.path()+"/ygopro/strings.conf");QVERIFY(old.open(QIODevice::WriteOnly));old.write("old");old.close();
-        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        u.setLocalLibrary({t.path(),{}});execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
         QVERIFY(old.open(QIODevice::ReadOnly));QCOMPARE(old.readAll(),QByteArray("old"));
         QFile fixed(u.resultRoot+"/strings.conf");QVERIFY(fixed.open(QIODevice::ReadOnly));
         QCOMPARE(fixed.readAll(),QByteArray("strings.conf1"));
@@ -325,7 +411,7 @@ private slots:
         QFile cached(u.home()+"/downloads/"+name);QVERIFY(cached.open(QIODevice::WriteOnly));
         auto bytes=u.archive;if(!valid)bytes[0]=char(bytes[0]^1);
         QCOMPARE(cached.write(bytes),bytes.size());cached.close();
-        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        u.setLocalLibrary({t.path(),{}});execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
         QCOMPARE(u.firstDelta,valid?QByteArray():QByteArray("[\"strings.conf\"]"));
         QCOMPARE(u.downloads,valid?0:1);
         QVERIFY(QFileInfo::exists(u.resultRoot+"/strings.conf"));
@@ -361,7 +447,7 @@ private slots:
         QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
         QVERIFY(QFile::remove(t.path()+"/ygopro/pics/123.jpg"));
         u.deltaUnavailable=true;
-        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        u.setLocalLibrary({t.path(),{}});execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
         QCOMPARE(u.firstDelta,QByteArray("[\"pics/123.jpg\"]"));
         QCOMPARE(u.linkPorts.size(),1);
         QVERIFY(QFileInfo::exists(u.resultRoot+"/pics/123.jpg"));
@@ -372,7 +458,7 @@ private slots:
         QVERIFY(QDir().mkpath(t.path()+"/downloading"));
         const auto package=sidera::parseResourcePackages(u.metalink).first();
         QVERIFY(QFile::copy(t.path()+"/fixture.tar.zst",t.path()+"/downloading/"+package.name));
-        u.setLocalLibrary(t.path());execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        u.setLocalLibrary({t.path(),{}});execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
         QCOMPARE(u.downloads,0);
         QVERIFY(QFileInfo::exists(u.home()+"/downloads/"+package.name));
     }

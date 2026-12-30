@@ -47,7 +47,7 @@ AnimatedDialog {
     }
     FolderDialog {
         id: sourcePicker
-        title: "选择 YGOPro 目录"
+        title: "选择客户端目录"
         onAccepted: dialog.transfer.preview(selectedFolder)
     }
 
@@ -168,7 +168,7 @@ AnimatedDialog {
     contentItem: ColumnLayout {
         spacing: 14
         Label {
-            text: "从 YGOPro 导入"
+            text: "从其他客户端导入"
             font.pixelSize: 21; font.bold: true; color: Theme.text
         }
         RowLayout {

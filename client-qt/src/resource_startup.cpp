@@ -54,11 +54,11 @@ ResourceStartup prepareResources(QGuiApplication& app,const QString& home,bool h
     if(offline)return {existing};
     if (!headless && !existing.isEmpty()) return {existing, true};
     ResourceUpdate defaultUpdate(home,repair);
-    // 仅普通安装的首次资源准备读取 MyCard 标准目录。隔离运行和测试不发现外部资源。
+    // 仅普通安装的首次资源准备查找 MyCard 安装记录和默认目录。隔离运行和测试不发现外部资源。
     const auto roaming=QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"));
     if(!updater && !roaming.isEmpty() && !app.arguments().contains("--resource-home")
        && home==resourceHomeForRuntime(QCoreApplication::applicationDirPath()))
-        defaultUpdate.setLocalLibrary(roaming+"/MyCardLibrary");
+        defaultUpdate.setLocalLibrary(MyCardLibrary::fromAppData(roaming));
     auto& update=updater?*updater:defaultUpdate;QEventLoop loop;QString result;
     QQmlApplicationEngine engine;QObject* window=nullptr;
     const bool quitOnClose=app.quitOnLastWindowClosed();app.setQuitOnLastWindowClosed(false);

@@ -1,6 +1,9 @@
 #include "resource_update.h"
 #include "replay_scripts.h"
 #include <QCoreApplication>
+#include <QBuffer>
+#include <QtEndian>
+#include <QtCore/private/qzipreader_p.h>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
@@ -61,6 +64,14 @@ QByteArray digest(const QString& path) {
     while (!file.atEnd()) { checkCancelled(); const auto bytes=file.read(1024*1024); if(bytes.isEmpty() && file.error()!=QFile::NoError)fail(QStringLiteral("读取资源失败：")+path); hash.addData(bytes); }
     return hash.result().toHex();
 }
+bool stageVerified(const QString& target,const QByteArray& data,const QByteArray& expected) {
+    if(QCryptographicHash::hash(data,QCryptographicHash::Sha256).toHex()!=expected)return false;
+    if(!QDir().mkpath(QFileInfo(target).path()))fail(QStringLiteral("无法创建资源目录。"));
+    QSaveFile out(target);
+    if(!out.open(QIODevice::WriteOnly) || out.write(data)!=data.size() || !out.commit())
+        fail(QStringLiteral("无法写入资源文件。"));
+    return true;
+}
 // 只复制清单内的普通文件，来源不可用时继续走官方源。写入的副本还会逐文件校验。
 bool copyVerified(const QString& source,const QString& target,const QByteArray& expected,qint64 size=-1) {
     const QFileInfo info(source);
@@ -68,6 +79,11 @@ bool copyVerified(const QString& source,const QString& target,const QByteArray& 
     try {rejectLinks(source);} catch(const std::exception&){return false;}
     QFile file(source);
     if(!file.open(QIODevice::ReadOnly))return false;
+    // 不同客户端可能整套卡图都不同，小文件先校验再落盘。
+    if(info.size()<=2*1024*1024) {
+        const auto data=file.read(info.size()+1);
+        return data.size()==info.size() && file.error()==QFileDevice::NoError && stageVerified(target,data,expected);
+    }
     if(!QDir().mkpath(QFileInfo(target).path()))fail(QStringLiteral("无法创建资源目录。"));
     QSaveFile out(target);
     if(!out.open(QIODevice::WriteOnly))fail(QStringLiteral("无法写入资源文件。"));
@@ -84,6 +100,64 @@ bool copyVerified(const QString& source,const QString& target,const QByteArray& 
     if(!out.commit())fail(QStringLiteral("无法保存资源文件。"));
     return true;
 }
+// MDPro3 的 ZIP 在解压版本 1.0 / 2.0 的高字节带有 Unix 标记。
+// Qt 6.8 能列出文件却拒绝读取。只在内存中修正标准 ZIP 中央目录里的已知标记。
+bool prepareMyCardZip(QByteArray& bytes) {
+    const auto end=bytes.lastIndexOf("PK\x05\x06");
+    if(end<0 || end+22>bytes.size())return false;
+    const auto u16=[&](qsizetype at){return qFromLittleEndian<quint16>(bytes.constData()+at);};
+    const auto u32=[&](qsizetype at){return qFromLittleEndian<quint32>(bytes.constData()+at);};
+    const int count=u16(end+10);
+    qsizetype pos=u32(end+16);
+    if(count>50000 || u32(end+4)!=0 || u16(end+8)!=count || pos+u32(end+12)!=end ||
+       end+22+u16(end+20)!=bytes.size())return false;
+    for(int i=0;i<count;++i) {
+        if(pos+46>end || u32(pos)!=0x02014b50)return false;
+        const auto method=u16(pos+10);
+        if((method!=0 && method!=8) || (u16(pos+8)&1) || u32(pos+20)>bytes.size())return false;
+        if(u16(pos+6)==0x0314 || (method==0 && u16(pos+6)==0x030a))bytes[pos+7]=0;
+        pos+=46+u16(pos+28)+u16(pos+30)+u16(pos+32);
+    }
+    return pos==end;
+}
+// MDPro3 的脚本及超先行包是 ZIP。只按官方清单取内容，包内路径不参与生成目标路径。
+void reusePackedResources(const QString& path,bool expansion,const QString& stage,
+                          const QMap<QString,QByteArray>& manifest,QSet<QString>& missing,
+                          const std::function<void(int,int)>& report) {
+    const QFileInfo file(path);
+    if(!file.isFile() || file.size()<=0 || file.size()>128*1024*1024)return;
+    try {rejectLinks(path);} catch(const std::exception&) {return;}
+    QFile input(path);
+    if(!input.open(QIODevice::ReadOnly))return;
+    auto bytes=input.read(file.size()+1);
+    if(bytes.size()!=file.size() || !prepareMyCardZip(bytes))return;
+    QBuffer buffer(&bytes);
+    if(!buffer.open(QIODevice::ReadOnly))return;
+    QZipReader zip(&buffer);
+    if(zip.status()!=QZipReader::NoError || zip.count()>50000)return;
+    const auto entries=zip.fileInfoList();
+    qint64 total=0;
+    QSet<QString> seen;
+    for(const auto& entry:entries) {
+        if(entry.isDir)continue;
+        if(!entry.isFile || entry.size<0 || entry.size>16*1024*1024 ||
+           (total+=entry.size)>256*1024*1024 || seen.contains(entry.filePath))return;
+        seen.insert(entry.filePath);
+    }
+    int checked=0;
+    for(const auto& entry:entries) {
+        checkCancelled();
+        if(missing.isEmpty())break;
+        if(++checked%100==0)report(checked,int(entries.size()));
+        if(!entry.isFile || !safeResourcePath(entry.filePath))continue;
+        if(!expansion && !entry.filePath.startsWith("script/"))continue;
+        const auto key=expansion?"expansions/"+entry.filePath:entry.filePath;
+        if(!missing.contains(key))continue;
+        const auto data=zip.fileData(entry.filePath);
+        if(data.size()==entry.size && stageVerified(stage+"/"+key,data,manifest.value(key)))missing.remove(key);
+    }
+}
+
 void writeAtomic(const QString& path, const QByteArray& bytes) {
     QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit()) fail(QStringLiteral("无法保存资源状态：") + path);
@@ -572,7 +646,12 @@ QByteArray ResourceUpdate::metadata(QNetworkAccessManager& network,const QUrl& u
 void ResourceUpdate::download(QNetworkAccessManager& network,const ResourcePackage& package,const QString& archive,
                               const QString& label,qint64 completed,qint64 total) {
     if(QFileInfo(archive).size()==package.size && digest(archive)==package.sha256)return;
-    if(!library_.isEmpty() && copyVerified(library_+"/downloading/"+package.name,archive,package.sha256,package.size))return;
+    QStringList caches;
+    for(const auto& entry:installations_)caches.append(QFileInfo(entry.root).absolutePath()+"/downloading");
+    if(!library_.directory.isEmpty())caches.append(library_.directory+"/downloading");
+    caches.removeDuplicates();
+    for(const auto& cache:caches)
+        if(copyVerified(cache+"/"+package.name,archive,package.sha256,package.size))return;
     // 按清单摘要区分断点，同一个包切换节点或重启后都可以复用。
     const auto partial=QFileInfo(archive).path()+"/"+QString::fromLatin1(package.sha256)+".part";
     rejectLinks(partial);
@@ -673,9 +752,9 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
     if(scriptsOnly && (!manifest.contains("expansions/script/procedure.lua") ||
         !manifest.contains("expansions/script/c572850.lua") || !manifest.contains("expansions/script/c94977269.lua")))
         fail(QStringLiteral("录像兼容脚本清单不完整。"));
-    // 先复用上次完成但尚未激活的快照，其次只读 MyCard 默认目录。
+    // 先复用上次完成但尚未激活的快照，再查 MyCard 记录和默认目录。
     const bool initial=previous.isEmpty() && !scriptsOnly;
-    QStringList roots;
+    QList<MyCardInstallation> roots;
     if(initial && QFileInfo(destination).isDir()) {
         // 上次可能在安装超先行包前退出。完整快照校验通过后直接使用，避免重试时重复占盘。
         bool intact=true;
@@ -688,11 +767,11 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
             rejectLinks(destination+"/manifest.sha256");
             if(digest(destination+"/manifest.sha256")==QFileInfo(destination).fileName().toLatin1())return;
         }
-        roots.append(destination);
+        roots.append({{},destination});
     }
-    if(initial && !library_.isEmpty() && QFileInfo(library_+"/ygopro").isDir())roots.append(library_+"/ygopro");
+    if(initial)roots.append(installations_);
     QTemporaryDir stage(home_+"/.staging-XXXXXX");if(!stage.isValid())fail(QStringLiteral("无法创建资源暂存目录。"));
-    QJsonArray changed;QSet<QString> changedNames;int checked=0;
+    QSet<QString> changedNames;int checked=0;
     for(auto it=manifest.cbegin();it!=manifest.cend();++it){
         checkCancelled();
         const auto target=stage.path()+"/"+it.key();
@@ -702,11 +781,24 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
             reused=QFileInfo::exists(file) && digest(file)==it.value();
         }
         for(const auto& root:roots) {
-            if(copyVerified(root+"/"+it.key(),target,it.value())){reused=true;break;}
+            if(copyVerified(root.resourcePath(it.key()),target,it.value())){reused=true;break;}
         }
-        if(!reused){changed.append(it.key());changedNames.insert(it.key());}
+        if(!reused)changedNames.insert(it.key());
         if(++checked%100==0)emit progress(QStringLiteral("正在核对资源 %1 / %2").arg(checked).arg(manifest.size()),double(checked)/manifest.size());
     }
+    if(initial && !changedNames.isEmpty()) {
+        for(const auto& entry:installations_) {
+            if(entry.id!="mdpro3")continue;
+            const bool expansion=module!="ygopro";
+            const auto path=entry.root+(expansion?"/Expansions/ygopro-super-pre.ypk":"/Data/script.zip");
+            reusePackedResources(path,expansion,stage.path(),manifest,changedNames,[&](int current,int count){
+                emit progress(QStringLiteral("正在核对 MDPro3 资源 %1 / %2").arg(current).arg(count),double(current)/count);
+            });
+        }
+    }
+    QJsonArray changed;
+    for(auto it=manifest.cbegin();it!=manifest.cend();++it)
+        if(changedNames.contains(it.key()))changed.append(it.key());
     if(previous==destination && changed.isEmpty())return;
     QList<ResourcePackage> packages;
     if(!changed.isEmpty()) {
@@ -917,6 +1009,8 @@ void ResourceUpdate::run() {
         if(checkOnly || (changes.isEmpty() && !verifyInstalled_ && !prepareForUse_)) {
             resultRoot=previous;succeeded=true;return;
         }
+        installations_.clear();
+        if(previous.isEmpty() || previousExtra.isEmpty())installations_=library_.installations();
         install(network,"ygopro",version,base,previous,destination,QStringLiteral("正式版资源"));
         emit packState(2,1);
         install(network,"ygopro-super-pre",superVersion,extra,previousExtra,extraRoot,QStringLiteral("超先行卡包"));
