@@ -254,6 +254,8 @@ function impact(c,t,rotation,direct){
     c.rotate((angle>0?Math.PI:0)-angle)
     const spread=direct?1.15:.78, fade=1-t, front=1-fade**5
     const flash=Math.exp(-15*t),press=Math.exp(-8*t)
+    c.globalAlpha=fade**3
+    flare(c,232,184,"#e6071120","#b0031124","#00061228")
     // 在桌面上贴地掠过的光，边缘向两侧冲开
     for(const side of [1,-1]){
         c.save();c.scale(side,1)

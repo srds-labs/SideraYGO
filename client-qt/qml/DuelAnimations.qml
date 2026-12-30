@@ -1311,6 +1311,10 @@ Item {
         Canvas {
             id: blastCanvas
             renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
+            // 后台首帧画好前合成整张画布会闪黑。保持绘制和计时，只暂时隐藏输出。
+            property bool firstFrameReady: false
+            opacity: renderStrategy === Canvas.Immediate || firstFrameReady ? 1 : 0
+            onPainted: firstFrameReady = true
             required property real cx
             required property real cy
             required property real unit
