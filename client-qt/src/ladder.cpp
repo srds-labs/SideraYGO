@@ -6,14 +6,71 @@
 #include <QJsonDocument>
 #include <QNetworkReply>
 #include <algorithm>
-#include <memory>
 
 namespace sidera {
 namespace {
+constexpr int refreshInterval=15*60*1000;
+constexpr int rankingSize=100;
+
 QString playerName(const QJsonValue& value) {
     const auto name=value.toString();
     return name.size()>80 || name.contains(QChar(0)) ? QString() : name.trimmed();
 }
+QVariantList rankingArt(const QJsonObject& deck,const QString& title,const DeckList& cards) {
+    // 官网按投入数量排列分类，最后一个未隐藏的分类是主系列。缺图不能借用副系列。
+    const auto categories=deck["categories"].toArray();
+    QString label=categories.isEmpty()?title:QString();
+    quint32 code=0;
+    for(auto i=categories.size();i>0;--i) {
+        const auto category=categories.at(i-1).toObject();
+        if(category["hide_home_art"].toBool())continue;
+        label=category["label"].toString().trimmed();
+        if(label.isEmpty() || !title.contains(label))return {};
+        const auto image=category["image"].toString();
+        const auto prefix=QStringLiteral("/mc/api/art/");
+        if(image.startsWith(prefix)) {
+            const auto id=image.sliced(prefix.size());
+            code=id.toUInt();
+            if(QString::number(code)!=id)code=0;
+        }
+        break;
+    }
+    // 官网可能仍指向先行卡号。已知的同系列正式卡号优先选这副牌中实际使用的。
+    QVariantList candidates;
+    if(code)candidates.append(code);
+    if(label==QStringLiteral("鹰身") || label==QStringLiteral("鹰身女郎"))
+        candidates<<17101624u<<76812113u;
+    if(label==QStringLiteral("亚马逊"))candidates<<84539520u;
+    QVariantList art;
+    for(const auto& candidate:candidates) {
+        const auto id=candidate.toUInt();
+        if(!art.contains(candidate) && (cards.zones[0].contains(id) || cards.zones[1].contains(id)))
+            art.append(candidate);
+    }
+    return art;
+}
+
+QVariantMap rankingRow(const QString& name,const QVariantMap& rating,const QJsonObject& deck={}) {
+    DeckList cards;
+    QString link;
+    for(const auto& url:deck["links"].toArray()) {
+        const auto parsed=DeckDocument::sharedList(url.toString());
+        if(!parsed || !parsed->validate().isEmpty())continue;
+        cards=*parsed;
+        link=url.toString();
+        break;
+    }
+    const auto title=deck["name"].toString().trimmed().left(160);
+    const auto label=title.isEmpty()?(link.isEmpty()?QStringLiteral("暂无卡组"):QStringLiteral("未识别")):title;
+    auto filename=playerFileBaseName((label+" - "+name).left(150),".ydk");
+    const auto rank=rating.value("rank").toInt();
+    if(filename.isEmpty())filename=QStringLiteral("天梯卡组 %1").arg(rank);
+    auto row=cards.data();
+    row.insert({{"rank",rank},{"player",name},{"score",rating.value("score")},{"deck",label},
+                {"art",rankingArt(deck,title,cards)},{"link",link},{"filename",filename}});
+    return row;
+}
+
 QString roomId(const QJsonValue& value) {
     const auto id=value.toString();
     return id.size()>11 || id.contains(QChar(0)) ? QString() : id;
@@ -44,9 +101,10 @@ bool watchable(const QJsonObject& room) {
 }
 
 Ladder::Ladder(QObject* parent):QObject(parent) {
-    for(auto timer:{&reconnect_,&refreshTimer_,&publishTimer_,&watchdog_,&ratingTimer_,&roomRefresh_,&openingTimeout_})timer->setSingleShot(true);
+    for(auto timer:{&reconnect_,&arenaTimer_,&rankingTimer_,&publishTimer_,&watchdog_,&ratingTimer_,&roomRefresh_,&openingTimeout_})timer->setSingleShot(true);
     connect(&ratingTimer_,&QTimer::timeout,this,&Ladder::fetchRating);
-    connect(&refreshTimer_,&QTimer::timeout,this,&Ladder::refresh);
+    connect(&arenaTimer_,&QTimer::timeout,this,&Ladder::refreshArena);
+    connect(&rankingTimer_,&QTimer::timeout,this,&Ladder::refreshRanking);
     connect(&reconnect_,&QTimer::timeout,this,&Ladder::connectRooms);
     connect(&publishTimer_,&QTimer::timeout,this,&Ladder::publish);
     connect(&roomRefresh_,&QTimer::timeout,this,&Ladder::connectRooms);
@@ -68,10 +126,12 @@ void Ladder::setActive(bool active) {
     if(active==active_)return;
     active_=active;
     if(active) {
-        refresh();
+        refreshArena();
+        refreshRanking();
         connectRooms();
     } else {
-        refreshTimer_.stop();
+        arenaTimer_.stop();
+        rankingTimer_.stop();
         reconnect_.stop();
         watchdog_.stop();
         roomRefresh_.stop();
@@ -87,7 +147,7 @@ void Ladder::setActive(bool active) {
             reply->abort();
             reply->deleteLater();
         }
-        loading_=false;
+        rankingLoading_=false;
         if(stream_) {
             stream_->stop();
             stream_=nullptr;
@@ -98,19 +158,23 @@ void Ladder::setActive(bool active) {
         publish();
     }
 }
+void Ladder::setRankingVisible(bool visible) {
+    if(rankingVisible_==visible)return;
+    rankingVisible_=visible;
+    if(visible)refreshRanking();
+    else rankingTimer_.stop();
+}
 void Ladder::retry() {
     if(!active_)return;
-    if(!rankStatus_.isEmpty())refresh();
+    if(rankingFailed_)refreshRanking();
     if(!stream_)connectRooms();
 }
-void Ladder::refresh() {
-    if(!active_ || loading_)return;
-    constexpr int interval=15*60*1000;
-    if(age_.isValid() && age_.elapsed()<interval) {
-        refreshTimer_.start(interval-int(age_.elapsed()));
+void Ladder::refreshArena() {
+    if(!active_)return;
+    if(arenaAge_.isValid() && arenaAge_.elapsed()<refreshInterval) {
+        arenaTimer_.start(refreshInterval-int(arenaAge_.elapsed()));
         return;
     }
-    loading_=true;
     QNetworkRequest ranks(QUrl("https://sapi.moecube.com:444/ygopro/arena/users?o=pt"));
     ranks.setTransferTimeout(12000);
     ranks.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
@@ -118,47 +182,63 @@ void Ladder::refresh() {
     connect(points,&QNetworkReply::readyRead,points,[points]{if(points->bytesAvailable()>512*1024)points->abort();});
     connect(points,&QNetworkReply::finished,this,[this,points]{
         points->deleteLater();
-        if(points->error()!=QNetworkReply::NoError)return;
-        setArenaRanking(QJsonDocument::fromJson(points->readAll()).array());
+        const bool ok=points->error()==QNetworkReply::NoError
+            && setArenaRanking(QJsonDocument::fromJson(points->readAll()).array());
+        if(ok)arenaAge_.start();
+        if(active_)arenaTimer_.start(ok?refreshInterval:60000);
     });
-    struct Batch {QJsonObject pages[2];int pending=2;};
-    const auto batch=std::make_shared<Batch>();
-    for(int i=0;i<2;++i) {
-        QNetworkRequest request(QUrl(QStringLiteral("https://ygo.xyk.one/mc/api/leaderboard?page=%1").arg(i+1)));
-        request.setTransferTimeout(12000);
-        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
-        auto* reply=network_.get(request);
-        connect(reply,&QNetworkReply::readyRead,reply,[reply]{if(reply->bytesAvailable()>2*1024*1024)reply->abort();});
-        connect(reply,&QNetworkReply::finished,this,[this,reply,batch,i]{
-            reply->deleteLater();
-            if(reply->error()==QNetworkReply::NoError)
-                batch->pages[i]=QJsonDocument::fromJson(reply->readAll()).object();
-            if(--batch->pending)return;
-            loading_=false;
-            const bool ok=setRanking(batch->pages[0],batch->pages[1]);
-            if(ok)age_.start();
-            else {
-                rankStatus_=players_.isEmpty()?QStringLiteral("加载失败，点击重试"):QStringLiteral("更新失败，点击重试");
-                emit playersChanged();
-            }
-            if(active_)refreshTimer_.start(ok?15*60*1000:60000);
-        });
+}
+void Ladder::refreshRanking() {
+    if(!active_ || !rankingVisible_ || rankingLoading_)return;
+    if(rankingAge_.isValid() && rankingAge_.elapsed()<refreshInterval) {
+        rankingTimer_.start(refreshInterval-int(rankingAge_.elapsed()));
+        return;
     }
+    // 与官网十页榜单同一快照。只在查看排行时请求一次，避免分页恰好跨过更新时刻。
+    rankingLoading_=true;
+    QNetworkRequest request(QUrl("https://ygo.xyk.one/mc/api/deck-stats"));
+    request.setTransferTimeout(12000);
+    request.setAttribute(QNetworkRequest::RedirectPolicyAttribute,QNetworkRequest::SameOriginRedirectPolicy);
+    auto* reply=network_.get(request);
+    connect(reply,&QNetworkReply::readyRead,reply,[reply]{if(reply->bytesAvailable()>2*1024*1024)reply->abort();});
+    connect(reply,&QNetworkReply::finished,this,[this,reply]{
+        reply->deleteLater();
+        const bool ok=setRanking(reply->error()==QNetworkReply::NoError
+            ? QJsonDocument::fromJson(reply->readAll()).object() : QJsonObject{});
+        rankingLoading_=false;
+        if(ok)rankingAge_.start();
+        if(active_ && rankingVisible_)rankingTimer_.start(ok?refreshInterval:60000);
+    });
 }
 bool Ladder::setArenaRanking(const QJsonArray& list) {
     if(list.isEmpty())return false;
     QHash<QString,QVariantMap> current;
     for(const auto& item:list) {
         const auto record=item.toObject();
-        const auto name=playerName(record["username"]);
+        const auto name=record["username"].toString();
         const auto fields=arenaRating(record,int(current.size())+1);
-        if(name.isEmpty() || fields.isEmpty() || current.contains(name))return false;
+        if(playerName(record["username"]).isEmpty() || fields.isEmpty() || current.contains(name))return false;
         current.insert(name,fields);
-        if(current.size()>=100)break;
+        if(current.size()>=rankingSize)break;
     }
     top100_=std::move(current);
+    indexRoomNames();
+    if(rankingFailed_ && scores_.isEmpty())showArenaFallback();
     publish();
     return true;
+}
+
+void Ladder::indexRoomNames() {
+    // 榜单用原名，房间去掉首尾空格。两个原名对应同一个房间名时，空值表示无法确认是谁。
+    roomNames_.clear();
+    for(const auto* source:{&scores_,&top100_}) {
+        for(auto it=source->cbegin();it!=source->cend();++it) {
+            const auto key=it.key().trimmed();
+            auto name=roomNames_.find(key);
+            if(name==roomNames_.end())roomNames_.insert(key,it.key());
+            else if(name.value()!=it.key())name.value().clear();
+        }
+    }
 }
 
 void Ladder::setArenaRating(const QString& name,const QJsonObject& data) {
@@ -182,8 +262,9 @@ QStringList Ladder::missingRatings() const {
     for(const auto& id:ids) {
         const auto users=rooms_.value(id)["users"].toArray();
         for(const auto& user:users) {
-            const auto name=playerName(user.toObject()["username"]);
-            if(top100_.contains(name) || names.contains(name))continue;
+            const auto roomName=playerName(user.toObject()["username"]);
+            const auto name=roomNames_.value(roomName,roomName);
+            if(name.isEmpty() || top100_.contains(name) || names.contains(name))continue;
             const auto* cached=ratings_.object(name);
             if(!cached || cached->expires.hasExpired())names.append(name);
         }
@@ -227,51 +308,61 @@ void Ladder::fetchRating() {
     if(names.isEmpty())ratingTimer_.start(60000);
 }
 
-bool Ladder::setRanking(const QJsonObject& first,const QJsonObject& second) {
+void Ladder::showArenaFallback() {
+    // 仅在官网首次加载失败且没有可展示的快照时用竞技榜。绝不按名次套用别人的牌表。
+    if(scores_.isEmpty() && !top100_.isEmpty()) {
+        players_.resize(top100_.size());
+        for(auto it=top100_.cbegin();it!=top100_.cend();++it)
+            players_[it.value().value("rank").toInt()-1]=rankingRow(it.key(),it.value());
+    }
+    rankStatus_=players_.isEmpty()?QStringLiteral("加载失败，点击重试"):QStringLiteral("更新失败，点击重试");
+    emit playersChanged();
+}
+
+bool Ladder::setRanking(const QJsonObject& snapshot) {
+    const auto updated=snapshot["updated_at"].toDouble();
+    const auto records=snapshot["players"].toArray();
+    const auto order=snapshot["ranking_order"].toArray();
+    const auto fail=[this] {
+        rankingFailed_=true;
+        showArenaFallback();
+        return false;
+    };
+    if(updated<=0 || updated<rankingTimestamp_ || snapshot["total"].toInt()!=rankingSize
+        || order.size()!=rankingSize || records.size()>rankingSize)return fail();
+
+    // players 按个人资料的名次排序。官网十页的顺序由 ranking_order 给出，名字可能带尾空格。
+    QHash<QString,QJsonObject> byName;
+    for(const auto& item:records) {
+        const auto entry=item.toObject();
+        const auto name=entry["player"].toString();
+        if(playerName(entry["player"]).isEmpty() || byName.contains(name))return fail();
+        byName.insert(name,entry);
+    }
     QVariantList rows;
     QHash<QString,QVariantMap> scores;
-    int page=0;
-    for(const auto& part:{first,second}) {
-        const auto players=part["players"].toArray();
-        if(part["page"].toInt()!=++page || players.size()!=10)return false;
-        for(const auto& item:players) {
-            const auto entry=item.toObject();
-            const auto name=playerName(entry["player"]);
-            const auto rank=entry["rank"].toInt();
-            const auto score=entry["score"].toDouble(-1);
-            if(name.isEmpty() || scores.contains(name) || rank<1 || rank>1000 || score<0 || score>100000)return false;
-            const auto deck=entry["deck"].toObject();
-            const auto title=deck["name"].toString().trimmed().left(160);
-            QString link;
-            for(const auto& url:deck["links"].toArray()) {
-                if(DeckDocument::sharedList(url.toString())){link=url.toString();break;}
-            }
-            QVariantList art;
-            QStringList labels{title};
-            for(const auto& category:deck["categories"].toArray()) {
-                const auto field=category.toObject();
-                if(field["hide_home_art"].toBool())continue;
-                labels.append(field["label"].toString());
-                const auto code=field["image"].toString().section('/',-1).toUInt();
-                if(code)art.prepend(code);
-            }
-            // 旧卡图包可能还没有新卡，优先用网站指定的图，再尝试同系列代表卡。
-            if(!labels.filter(QStringLiteral("鹰身")).isEmpty())art<<17101624u<<76812113u;
-            if(!labels.filter(QStringLiteral("亚马逊")).isEmpty())art<<84539520u;
-            const auto label=title.isEmpty()?(link.isEmpty()?QStringLiteral("暂无卡组"):QStringLiteral("未识别")):title;
-            auto filename=playerFileBaseName((label+" - "+name).left(150),".ydk");
-            if(filename.isEmpty())filename=QStringLiteral("天梯卡组 %1").arg(rank);
-            rows.append(QVariantMap{{"rank",rank},{"player",name},{"score",qRound(score)},{"deck",label},
-                {"art",art},{"link",link},{"filename",filename}});
-            scores.insert(name,{{"rank",rank},{"score",qRound(score)}});
-        }
+    for(const auto& player:order) {
+        const auto name=player.toString();
+        if(playerName(player).isEmpty() || scores.contains(name))return fail();
+        auto& rating=scores[name];
+        const auto entry=byName.value(name);
+        const auto rank=entry["rank"].toInt();
+        const auto score=entry["score"].toDouble(-1);
+        if(rank<1 || rank>1000 || score<0 || score>100000)continue;
+        rating={{"rank",rank},{"score",qRound(score)}};
+        rows.append(rankingRow(name,rating,entry["deck"].toObject()));
     }
+    // 首次加载可先看有效的玩家。刷新不拿缺行的快照替换已有榜单。
+    if(rows.size()!=rankingSize && (rows.isEmpty() || !scores_.isEmpty()))return fail();
     scores_=std::move(scores);
+    indexRoomNames();
     players_=std::move(rows);
-    rankStatus_.clear();
+    rankingTimestamp_=updated;
+    rankingFailed_=players_.size()!=rankingSize;
+    rankStatus_=rankingFailed_?QStringLiteral("部分排行加载失败，点击重试"):QString();
     emit playersChanged();
     publish();
-    return true;
+    return !rankingFailed_;
 }
 
 void Ladder::refreshRooms() {
@@ -374,11 +465,12 @@ void Ladder::publish() {
         int priority=0;
         for(const auto& entry:it.value()["users"].toArray()) {
             const auto name=playerName(entry.toObject()["username"]);
-            auto side=top100_.isEmpty()?scores_.value(name):top100_.value(name);
+            const auto owner=roomNames_.value(name,name);
+            auto side=top100_.isEmpty()?scores_.value(owner):top100_.value(owner);
             if(!side.isEmpty())priority+=2000-side.value("rank").toInt();
             // 单人资料只能补全显示，不参与排序，避免观战入口在鼠标下跳动。
-            if(!top100_.contains(name)) {
-                const auto* cached=ratings_.object(name);
+            if(!owner.isEmpty() && !top100_.contains(owner)) {
+                const auto* cached=ratings_.object(owner);
                 if(cached && !cached->expires.hasExpired() && !cached->fields.isEmpty())side=cached->fields;
             }
             side.insert("name",name);
