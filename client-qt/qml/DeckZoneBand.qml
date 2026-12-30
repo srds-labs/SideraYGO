@@ -3,7 +3,6 @@ import "Theme.js" as Theme
 
 Item {
     id: band
-    property string countName: "exchangeCount-" + zoneIndex
     required property var zone
     required property int zoneIndex
     required property color zoneColor
@@ -62,7 +61,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 3
                 Text {
-                    objectName: band.countName
+                    objectName: "exchangeCount-" + band.zoneIndex
                     text: band.count
                     color: band.mismatch ? band.accent : Theme.number
                     font.family: digits.name; font.pixelSize: band.railWidth < 80 ? 22 : 26
@@ -100,7 +99,6 @@ Item {
                     Text {
                         anchors.verticalCenter: parent.verticalCenter
                         width: 18; horizontalAlignment: Text.AlignRight
-                        objectName: band.countName + "-type-" + trait.index
                         text: band.zone.cards.filter(card => card.type & (1 << trait.index)).length
                         color: Theme.secondary
                         font.family: digits.name; font.pixelSize: 14; font.weight: Font.DemiBold

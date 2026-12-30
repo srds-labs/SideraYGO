@@ -11,9 +11,6 @@ Item {
     required property bool searchEnabled
     required property bool exitVisible
     required property bool exitEnabled
-    required property real rankOffset
-    required property bool showRanking
-    signal rankingRequested()
     signal editRequested()
     signal searchRequested()
     signal replayRequested()
@@ -23,8 +20,8 @@ Item {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: "#8507162c" }
-            GradientStop { position: 0.67; color: "#46061736" }
+            GradientStop { position: 0; color: "#99112242" }
+            GradientStop { position: 0.67; color: "#81061736" }
             GradientStop { position: 1; color: "#00081837" }
         }
     }
@@ -41,7 +38,7 @@ Item {
         model: 2
         delegate: Item {
             required property int index
-            visible: wordmark.visible && width >= 16 && (index || x > ranking.x + ranking.width)
+            visible: wordmark.visible && width >= 16
             width: Math.min(126, shortcuts.x - wordmark.x - wordmark.width - 39)
             height: header.height
             x: wordmark.x + (index ? wordmark.width + 9 : -width - 9)
@@ -82,7 +79,7 @@ Item {
             Row {
                 anchors.centerIn: parent; spacing: 7
                 HomeIcon {
-                    glyph: button.glyph; width: 19; ink: "#f2cf91"
+                    glyph: button.glyph; width: 19; ink: "#90dcff"
                     anchors.verticalCenter: parent.verticalCenter
                 }
                 Text {
@@ -92,15 +89,6 @@ Item {
                 }
             }
         }
-    }
-    ShortcutButton {
-        id: ranking
-        objectName: "homeRanking"
-        anchors.verticalCenter: parent.verticalCenter
-        x: header.sideInset + header.rankOffset + 4
-        visible: header.showRanking
-        glyph: 3; text: "天梯排行"
-        onClicked: header.rankingRequested()
     }
     Row {
         id: shortcuts

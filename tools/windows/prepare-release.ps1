@@ -38,8 +38,8 @@ if ($BuildNumber -ge 13) {
         throw '上一版清单签名与本次发布公钥不一致'
     }
     $previous = [Text.Encoding]::UTF8.GetString($priorBytes) | ConvertFrom-Json
-    # Build 20 未正式发行，与候选下载和源码校验使用同一前版。
-    $expectedPrevious = if ($BuildNumber -eq 21) { 19 } else { $BuildNumber - 1 }
+    # Build 20 和 26 未正式发行，与候选下载和源码校验使用同一前版。
+    $expectedPrevious = if ($BuildNumber -eq 21) { 19 } elseif ($BuildNumber -eq 27) { 25 } else { $BuildNumber - 1 }
     if ($previous.build -ne $expectedPrevious) { throw '上一版清单构建号不匹配' }
     & python -B "$PSScriptRoot/../check_release_source.py" $prior $BuildNumber "$package/SideraYGO.exe" $output
     if ($LASTEXITCODE) { throw '发布前源码或运行包检查失败，停止签名' }

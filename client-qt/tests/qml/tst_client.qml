@@ -1112,6 +1112,35 @@ Item {
                 compare(first.modelData.code,14558127)
             } finally {dialog.close();editor.clear()}
         }
+        function test_editorClosedSearchKeepsDuelDetail() {
+            const editor=client.deckEditor, dialog=item("deckEditorDialog")
+            const query=item("deckSearchInput"), panel=item("cardInformationPanel")
+            editor.clear()
+            try {
+                verify(editor.add(89631139))
+                dialog.open()
+                mouseClick(item("resetDeckFilters"))
+                query.text="14558127"
+                tryVerify(()=>dialog.matches.length===1 && dialog.matches[0].code===14558127)
+                compare(client.detail.code,14558127)
+                // 清空触发延迟检索，立刻退出并查看场上另一张卡。
+                query.text=""
+                dialog.close()
+                // 光标停在详情面板，避免触发另一张手牌的悬停预览。
+                mouseMove(panel,panel.width/2,panel.height/2)
+                client.hoverCard(33)
+                compare(dialog.matches.length,1)
+                compare(client.detail.code,46986414)
+                compare(panel.card.code,46986414)
+                tryVerify(()=>dialog.matches.length>1)
+                verify(!dialog.visible && dialog.matches[0].code!==46986414)
+                compare(client.detail.code,46986414)
+                compare(panel.card.code,46986414)
+                dialog.open()
+                compare(client.detail.code,89631139)
+                compare(item("editorCard-0-0").modelData.code,89631139)
+            } finally { query.text=""; dialog.close(); editor.clear() }
+        }
         function test_editorReopenReusesSlotsAndResults() {
             const editor=client.deckEditor, dialog=item("deckEditorDialog")
             const results=item("deckSearchResults"), query=item("deckSearchInput")

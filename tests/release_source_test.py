@@ -36,12 +36,18 @@ class ReleaseSourceTest(unittest.TestCase):
             check.check_package(names.replace("showKnownArt", "").encode("utf-16-le"))
 
     def test_only_build_21_skips_unreleased_20(self):
+        self.check_predecessors(((20, 19), (21, 19), (22, 21)), (18, 19, 20, 21))
+
+    def test_only_build_27_skips_unreleased_26(self):
+        self.check_predecessors(((26, 25), (27, 25), (28, 27)), (19, 24, 25, 26, 27))
+
+    def check_predecessors(self, builds, predecessors):
         exe = " ".join(check.REQUIRED).encode("utf-16-le")
         old = archive({"client-qt/main.qml": b"unchanged"})
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
-            for build, expected in ((20, 19), (21, 19), (22, 21)):
-                for previous in (18, 19, 20, 21):
+            for build, expected in builds:
+                for previous in predecessors:
                     with self.subTest(build=build, previous=previous):
                         (path / "inputs.json").write_text(json.dumps({
                             "sourceCommit": "f" * 40, "build": previous, "sourceSha256": check.digest(old)}))

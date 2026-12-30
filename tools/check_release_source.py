@@ -67,8 +67,8 @@ def check_package(exe):
 def prepare(previous_dir, build, exe):
     inputs = json.loads((previous_dir / "inputs.json").read_text(encoding="utf-8-sig"))
     number = inputs["build"]
-    # Build 20 was never published. Only Build 21 compares against Build 19.
-    expected = 19 if build == 21 else build - 1
+    # Builds 20 and 26 were never published. Only their successors skip them.
+    expected = {21: 19, 27: 25}.get(build, build - 1)
     if number != expected:
         raise ValueError(f"expected the preceding release (Build {expected})")
     raw = (previous_dir / f"source-{number}.zip").read_bytes()
