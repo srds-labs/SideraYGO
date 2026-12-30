@@ -248,6 +248,41 @@ class ResourceTest:public QObject {
     }
     void execute(FixtureUpdate& update) {QSignalSpy finished(&update,&QThread::finished);update.start();QVERIFY(finished.wait(30000));update.wait();}
 private slots:
+    void extractionReportsVerifiedFiles() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        // 两个压缩包都包含同一批文件，已有的文件不应覆盖或重复计数。
+        auto duplicate=u.metalink;
+        duplicate.replace(".tar.zst","-second.tar.zst");
+        u.primaryLinks=u.metalink+duplicate;
+        u.primaryLinks.replace("</metalink><metalink>","");
+        QSignalSpy events(&u,&sidera::ResourceUpdate::progress);
+        execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.downloads,2);
+        double last=-1;bool partial=false;
+        for(const auto& event:events) {
+            const auto text=event[0].toString();
+            if(!text.startsWith("正在解包正式版资源"))continue;
+            const double fraction=event[1].toDouble();
+            QVERIFY2(fraction>=0 && fraction>=last && fraction<=1,qPrintable(text));
+            const auto done=qRound(fraction*6);
+            QCOMPARE(text,QStringLiteral("正在解包正式版资源  %1 / 6").arg(done));
+            QCOMPARE(fraction,done/6.0);
+            if(fraction>0 && fraction<1)partial=true;
+            last=fraction;
+        }
+        QVERIFY(partial);QCOMPARE(last,1.0);
+    }
+    void cancellingExtractionKeepsCacheForRetry() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        const auto cancel=connect(&u,&sidera::ResourceUpdate::progress,this,[&](const QString& text,double fraction) {
+            if(text.startsWith("正在解包正式版资源") && fraction>0 && fraction<1)u.requestInterruption();
+        },Qt::DirectConnection);
+        execute(u);disconnect(cancel);
+        QVERIFY(!u.succeeded);QVERIFY(sidera::activeResourceRoot(u.home()).isEmpty());
+        QVERIFY(QDir(u.home()).entryList({".staging-*"},QDir::Dirs|QDir::Hidden).isEmpty());
+        const auto count=u.downloads;
+        execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));QCOMPARE(u.downloads,count);
+    }
     void firstInstallReusesOnlyVerifiedLocalFiles() {
         QTemporaryDir t;QVERIFY(t.isValid());
         FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());

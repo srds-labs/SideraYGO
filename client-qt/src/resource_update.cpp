@@ -254,7 +254,8 @@ QByteArray request(QNetworkAccessManager& network, QUrl url, qint64 limit, QStri
     }
     fail(QStringLiteral("下载重定向次数过多。"));return {};
 }
-void extractPackage(const QString& archivePath,const QString& destination,const QMap<QString,QByteArray>& manifest,const QSet<QString>& wanted) {
+void extractPackage(const QString& archivePath,const QString& destination,const QMap<QString,QByteArray>& manifest,
+                    QSet<QString>& remaining,const std::function<void()>& onFile={}) {
     std::unique_ptr<archive,decltype(&archive_read_free)> reader(archive_read_new(),archive_read_free);
     if(!reader || archive_read_support_filter_zstd(reader.get())!=ARCHIVE_OK || archive_read_support_format_tar(reader.get())!=ARCHIVE_OK)fail(QStringLiteral("无法初始化资源解包组件。"));
     if(archive_read_set_options(reader.get(),"tar:hdrcharset=UTF-8")!=ARCHIVE_OK)fail(QStringLiteral("无法设置资源包编码。"));
@@ -278,13 +279,14 @@ void extractPackage(const QString& archivePath,const QString& destination,const 
         if(!safeResourcePath(name) || seen.contains(name.toCaseFolded()))fail(QStringLiteral("资源包包含不安全或重复路径。"));seen.insert(name.toCaseFolded());
         const qint64 size=archive_entry_size(entry);total+=size;
         if(size<0 || size>512LL*1024*1024 || total>8LL*1024*1024*1024)fail(QStringLiteral("资源包展开大小超出限制。"));
-        if(type==AE_IFDIR || !manifest.contains(name) || !wanted.contains(name)){
+        if(type==AE_IFDIR || !manifest.contains(name) || !remaining.contains(name)){
             if(archive_read_data_skip(reader.get())!=ARCHIVE_OK)fail(QStringLiteral("资源包数据不完整。"));continue;
         }
         // 路径验证后由 Qt 写文件，避免外部解包进程的系统代码页及路径处理差异。
         const auto target=QDir(destination).filePath(name);rejectLinks(target);
         if(!QDir().mkpath(QFileInfo(target).path()))fail(QStringLiteral("无法创建资源目录。"));
-        QSaveFile file(target);if(!file.open(QIODevice::WriteOnly))fail(QStringLiteral("无法写入资源文件。"));
+        // 只向本次新建的暂存目录写入。整份快照校验后才切换，无需为每个小文件单独同步和改名。
+        QFile file(target);if(!file.open(QIODevice::WriteOnly|QIODevice::NewOnly))fail(QStringLiteral("无法写入资源文件。"));
         QCryptographicHash hash(QCryptographicHash::Sha256);qint64 copied=0;char buffer[128*1024];
         for(;;){
             checkCancelled();const auto bytes=archive_read_data(reader.get(),buffer,sizeof(buffer));if(bytes==0)break;
@@ -293,7 +295,11 @@ void extractPackage(const QString& archivePath,const QString& destination,const 
             copied+=bytes;hash.addData(QByteArrayView(buffer,bytes));
         }
         if(copied!=size || hash.result().toHex()!=manifest.value(name))fail(QStringLiteral("资源文件校验失败：")+name);
-        if(!file.commit())fail(QStringLiteral("无法保存资源文件。"));
+        if(!file.flush())fail(QStringLiteral("磁盘写入失败。"));
+        file.close();
+        if(file.error()!=QFileDevice::NoError)fail(QStringLiteral("无法保存资源文件。"));
+        remaining.remove(name);
+        if(onFile)onFile();
     }
 }
 QString api(const QString& kind,const QString& module,const QString& version) {
@@ -753,13 +759,25 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
             fail(QStringLiteral("无法准备未变更资源。"));
     }
     qint64 total=0,completed=0;for(const auto& p:packages)total+=p.size;
+    // 下载与解包逐包交替。只累计本轮需要解出的文件，不重复计算本地复用项或跨包重复项。
+    QElapsedTimer lastReport;
+    const auto reportExtraction=[&] {
+        const auto done=changed.size()-changedNames.size();
+        if(done>1 && done<changed.size() && lastReport.isValid() && lastReport.elapsed()<150)return;
+        lastReport.start();
+        emit progress(QStringLiteral("正在解包%1  %2 / %3").arg(label).arg(done).arg(changed.size()),
+                      double(done)/changed.size());
+    };
     for(const auto& package:packages){
         checkCancelled();const auto archive=home_+"/downloads/"+package.name;rejectLinks(archive);
+        emit progress(QStringLiteral("正在检查%1压缩包…").arg(label),-1);
         download(network,package,archive,label,completed,total);
-        completed+=package.size;emit progress(QStringLiteral("正在解包%1…").arg(label),-1);
+        completed+=package.size;
+        lastReport.invalidate();
+        reportExtraction();
         for(int attempt=1;;++attempt) {
             try {
-                extractPackage(archive,stage.path(),manifest,changedNames);
+                extractPackage(archive,stage.path(),manifest,changedNames,reportExtraction);
                 break;
             } catch(const std::exception& e) {
                 checkCancelled();
@@ -825,7 +843,8 @@ void ResourceUpdate::installReplayProcedure() {
         download(network,package,archive,label,0,package.size);
     QTemporaryDir stage(root+"/.staging-XXXXXX");
     if(!stage.isValid())fail(QStringLiteral("无法暂存录像兼容脚本。"));
-    extractPackage(archive,stage.path(),hashes,{name});
+    QSet<QString> remaining{name};
+    extractPackage(archive,stage.path(),hashes,remaining);
     const auto source=stage.filePath(name);
     rejectLinks(destination);
     if(QFileInfo(source).size()>1024*1024 || !copyVerified(source,destination,replayScripts::procedureHash))
