@@ -3087,7 +3087,6 @@ private slots:
         first->write(wire::packet(1,move(1,0,0,1,192,0,0,12)));
         QTRY_VERIFY(s.state().instanceAt(1,192,0,0));
         QSignalSpy animations(&s,&DuelSession::animationRequested);
-        QSignalSpy reset(&s,&DuelSession::replayReset);
         const auto history=s.duelHistory(),chats=s.chatEntries();
         const auto scene=s.state().scene();
         QVERIFY(s.reconnectDuel());QVERIFY(!s.reconnectDuel());QVERIFY(!s.surrender());
@@ -3110,13 +3109,11 @@ private slots:
             +wire::packet(1,QByteArray::fromHex("06010210000000030000000b0000000102000a"))
             +wire::packet(0x18,QByteArray::fromHex("00006400")));
         QTest::qWait(60);QCOMPARE(s.state().scene(),scene);QVERIFY(s.reconnecting());
-        QVERIFY(reset.isEmpty());
         QSignalSpy sounds(&s,&DuelSession::soundRequested);
         second->write(wire::packet(0x18,QByteArray::fromHex("01005a00"))+chatPacket(8,"Tip: welcome back")+question);
         QTRY_VERIFY(s.joined() && !s.reconnecting());
         QCOMPARE(animations.size(),1);
         QCOMPARE(animations.first()[0].toMap()["kind"].toString(),"overlayClear");
-        QCOMPARE(reset.size(),1); // 完整快照清除飞牌、旧 LP 和残光，同包的新询问仍可回答。
         QTRY_COMPARE(s.chatNotice(),QStringLiteral("Tip: welcome back"));
         QCOMPARE(sounds.size(),1);QCOMPARE(sounds.first()[0].toString(),QStringLiteral("chatmessage"));
         QCOMPARE(s.info()["gameNumber"].toInt(),2);QCOMPARE(s.info()["ownWins"].toInt(),1);

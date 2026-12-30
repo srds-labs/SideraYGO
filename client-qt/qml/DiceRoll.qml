@@ -63,7 +63,6 @@ Item {
                 clip: true
                 Image {
                     objectName: "dieFaces"
-                    asynchronous: !Window.window?.videoRendering
                     readonly property int columns: 6
                     readonly property int rows: 5
                     readonly property int frame: Math.round(die.t * (columns * rows - 1))

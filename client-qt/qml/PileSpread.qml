@@ -11,7 +11,7 @@ Item {
     required property real originY
     required property var cards
     required property int covered
-    readonly property var plan: visible ? Layout.layout(fieldItem,player,location,cards.length,covered,originX,originY) : null
+    readonly property var plan: Layout.layout(fieldItem,player,location,cards.length,covered,originX,originY)
     // 同一批飞牌先预留各自的终点，原有卡片只按实例平移到新位置。
     readonly property var order: cards.map(c=>c.instance)
     property var lastOrder: []
@@ -35,7 +35,7 @@ Item {
         } else previous=[]
         lastOrder=order
     }
-    readonly property var poses: visible && plan ? Layout.frame(plan,fieldItem.spreadProgress,
+    readonly property var poses: visible ? Layout.frame(plan,fieldItem.spreadProgress,
         fieldItem.spreadProgress===1 ? previous : null,amount) : []
     function poseFor(spot) {
         const card=spot.spreadCard

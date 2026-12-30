@@ -22,17 +22,13 @@ Item {
         })
     }
     // 延迟出发、飞行途中收放 Tab 和连续进墓时，按实例重新定位，不锁死在首帧堆顶。
-    function motionPoint(spot,card,initial,kind) {
-        const pile=[16,32,64].includes(spot.location) && !collecting
-        const location=pile ? Object.assign({},spot,{spreadCard:card}) : spot
-        const w=width,h=height
+    function pilePoint(spot,card,initial) {
+        if(![16,32,64].includes(spot.location) || collecting)return initial
+        const location=Object.assign({},spot,{spreadCard:card})
         return Qt.binding(()=>{
-            // 保留批次共享的首帧投影。只有窗口尺寸改变或展开牌堆时重新定位。
-            const cw=animationSurface.width,ch=animationSurface.height
-            const resized=cw!==w || ch!==h
-            if (!resized && (!pile || (animationSurface.compactPiles && !initial.spread)))return initial
-            const current=animationSurface.locate(location,kind)
-            return current && (resized || current.spread || initial.spread) ? Geometry.normalized(current) : initial
+            if (animationSurface.compactPiles && !initial.spread) return initial
+            const current=animationSurface.locate(location)
+            return current?.spread || initial.spread ? (current || initial) : initial
         })
     }
     property Item noticeHost
@@ -76,21 +72,13 @@ Item {
         dismissPhase()
         if (!flights.length) return
         const ids=new Set(options.map(o=>o.instance).filter(id=>id>0))
-        const ready=new Set()
         for (const f of flights.slice()) {
-            if (f.motion==="showCard") {
-                if(f.handActivation && !f.opponentHand)ready.add(f)
-                else f.raised=true
-            }
+            if (f.motion==="showCard") f.yieldCenter()
             else if (f.motion==="dice") f.raised=true
             // 只把本次可选的实例交还给牌桌。目标提示、原地光效和其他飞牌继续。
             else if (ids.has(f.instance) && ["move","position","shuffleHand","shuffleSet","appear","peek","reveal"].includes(f.motion))
-                ready.add(f)
+                finish(f)
         }
-        // 同一询问交还一组实例时，仅通知牌堆、手牌和场格一次。
-        if (!ready.size)return
-        flights=flights.filter(f=>!ready.has(f))
-        for(const f of ready)retire(f)
     }
     property real phaseUnit: 1
     readonly property bool phaseVisible: banner.phase && banner.visible
@@ -255,43 +243,15 @@ Item {
     }
     // 飞牌数据属于一次移动。只复用开销较大的卡面，回收时断开对旧实例和卡图的引用。
     Item { id: parking; visible: false; width: 177; height: 254 }
-    // 骰子的十二张滚动图集异步解码，首次掷骰不在界面线程连续解压多张 WebP。
-    Repeater {
-        model: animationSurface.workQueue && animationSurface.atTable && !animationSurface.Window.window?.videoRendering ? 12 : 0
-        Image {
-            required property int index
-            visible: false; asynchronous: true
-            source: "art/dice/" + (index<6 ? "blue-" : "red-") + (1+index%6) + ".webp"
-        }
-    }
     property var spareFaces: []
-    // 飞牌的时钟与绑定不跨实例复用。只在空闲帧准备尚未装入数据的对象，起飞后仍正常销毁。
-    property var spareFlights: []
-    property bool atTable: Window.window?.preparingPractice===false
-    readonly property int warmTarget: atTable ? 32 : 12
-    readonly property int flightTarget: atTable ? 40 : 0
-    function needsPreparation() {
-        return spareFaces.length<warmTarget || spareFlights.length<flightTarget
+    function warmFace() {
+        if (!workQueue || activeCount || spareFaces.length>=12) return
+        spareFaces.push(faceComponent.createObject(parking))
+        if (spareFaces.length<12) workQueue.enqueue(animationSurface,warmFace)
     }
-    function prepareFlight() {
-        if (!workQueue || activeCount) return
-        if (spareFlights.length<flightTarget)
-            spareFlights.push(cardComponent.createObject(animationSurface,{parked:true,initialCard:{},destination:{}}))
-        if (spareFaces.length<warmTarget) spareFaces.push(faceComponent.createObject(parking))
-        if (needsPreparation()) workQueue.enqueue(animationSurface,prepareFlight)
-    }
-    onWorkQueueChanged: if (workQueue) workQueue.enqueue(animationSurface,prepareFlight)
-    onAtTableChanged: if (workQueue) workQueue.enqueue(animationSurface,prepareFlight)
-    onActiveCountChanged: if (!activeCount && workQueue && needsPreparation())
-        workQueue.enqueue(animationSurface,prepareFlight)
-    function createFlight(data) {
-        if (!spareFlights.length) return cardComponent.createObject(animationSurface,data)
-        const flight=spareFlights.pop()
-        for (const key in data) flight[key]=data[key]
-        flight.parked=false
-        flight.startTravel()
-        return flight
-    }
+    onWorkQueueChanged: if (workQueue) workQueue.enqueue(animationSurface,warmFace)
+    onActiveCountChanged: if (!activeCount && workQueue && spareFaces.length<12)
+        workQueue.enqueue(animationSurface,warmFace)
     function acquireFace(flight) {
         const face=spareFaces.pop() || faceComponent.createObject(parking)
         face.flight=flight
@@ -372,8 +332,6 @@ Item {
         NumberAnimation {
             id: clock
             property var piles: new Map()
-            property var seen: new Set()
-            property var sharedPose: ({})
             property real elapsed: 0
             target: clock; property: "elapsed"
             from: 0; to: duration
@@ -488,9 +446,7 @@ Item {
         if(!from || !to) return
         if(event.kind === "attack") {
             if(attackMotion)finish(attackMotion)
-            const arrow = attackComponent.createObject(animationSurface, {
-                from:motionPoint(event.from,null,from,"attack"),to:motionPoint(event.to,null,to,"attack"),
-                duration:event.duration || 200,
+            const arrow = attackComponent.createObject(animationSurface, {from:from,to:to,duration:event.duration || 200,
                 attacker:event.attacker || 0,defender:event.defender || 0,collision:!!event.collision})
             if(arrow) flights = flights.concat([arrow])
             return
@@ -518,9 +474,9 @@ Item {
         const handTransfer=move && (event.from.location===2)!==(event.to.location===2)
         const tableMove=move && !collecting && !!from.slot && !!to.slot
         const entryDraw = entryProgress < 1 && move && event.from.location===1 && event.to.location===2
-        const flight = createFlight({
-            from: entryDraw ? entryPoint(event.from, from) : motionPoint(event.from,event.fromCard,from),
-            to: entryDraw ? entryPoint(event.to, to) : motionPoint(event.to,event.card,to,event.kind), instance: instance,
+        const flight = cardComponent.createObject(animationSurface, {
+            from: entryDraw ? entryPoint(event.from, from) : pilePoint(event.from,event.fromCard,from),
+            to: entryDraw ? entryPoint(event.to, to) : pilePoint(event.to,event.card,to), instance: instance,
             sourceLocation:event.from, destinationLocation:event.to, moveClock:clock, fromReveal:!!shown,
             initialCard: displayCard(event.fromCard), destination: event.card,
             duration: event.duration || 167, delay: event.delay || 0, motion: event.kind,
@@ -542,9 +498,8 @@ Item {
         if(!flight)return
         if(!batch) { flights=flights.concat([flight]); return }
         // 同一实例的后续移动仍替换前一段，不能留下两个飞行副本。
-        const duplicate=instance && clock.seen.has(instance) ? batch.findIndex(f=>f.instance===instance) : -1
+        const duplicate=instance ? batch.findIndex(f=>f.instance===instance) : -1
         if(duplicate>=0)retire(batch.splice(duplicate,1)[0])
-        if(instance)clock.seen.add(instance)
         batch.push(flight)
     }
     Component {
@@ -829,8 +784,7 @@ Item {
             readonly property bool waitingInPile: !fromReveal && !departed && [1,64].includes(sourceLocation?.location)
             property int instance: 0
             // 批量堆墓时，排队的牌只参与计数与定位。在实际出发的同一帧创建卡面。
-            property bool parked: false
-            readonly property bool queued: parked || (delay>0 && waitingInPile && motion==="move")
+            readonly property bool queued: delay>0 && waitingInPile && motion==="move"
             property Item presentedCard: null
             property var initialCard
             property var destination
@@ -908,10 +862,6 @@ Item {
                     const position=travelAt(progress)
                     const face=flip ? flipAt(progress) : 1
                     const turn=turningDown ? 1-face : face
-                    // 同堆同时起落时共用一次投影。只认相同端点对象，错峰、换位及窗口缩放各自重算。
-                    const prior=moveClock?.sharedPose
-                    if(prior && prior.from===from && prior.to===to && prior.progress===progress && prior.turn===turn
-                        && prior.flip===flip && prior.departure===departure)return prior.placed
                     let placed=from.placement(to,position,progress,turn,flip)
                     if(from.spread || to.spread) {
                         // 铺开的四角已经含卡片厚度和倾角，仅补弧线离桌高度，不能再叠加整垛高度。
@@ -926,15 +876,6 @@ Item {
                         placed.corners=placed.corners.map(c=>({x:c.x+jolt,y:c.y}))
                     }
                     placed.opening=Geometry.openingFrame(turn,placed.rotation,placed.camera,width,height,placed.clearance)
-                    if(prior) {
-                        prior.from=from
-                        prior.to=to
-                        prior.progress=progress
-                        prior.turn=turn
-                        prior.flip=flip
-                        prior.departure=departure
-                        prior.placed=placed
-                    }
                     return placed
                 }
                 if(tableFlip && from.table) return from.table.project(from.rotation+(to.rotation-from.rotation)*travelProgress)
@@ -968,7 +909,7 @@ Item {
             }
             width: 177; height: 254
             // 延迟抽出的卡留在实体牌堆中，不用飞行副本盖住数量标签。
-            visible: !parked && (!waitingInPile || (motion!=="move" && motion!=="reveal"))
+            visible: !waitingInPile || (motion!=="move" && motion!=="reveal")
             z: activationReveal ? 2 : (finalCard.location===128 || destinationLocation?.location===132) ? -1 : 0
             opacity: motion==="appear" ? progress : motion==="disappear" ? 1-progress : 1
             transform: Matrix4x4 { matrix: flight.queued ? Qt.matrix4x4() : Geometry.matrix(flight.pose.corners) }
@@ -1025,8 +966,7 @@ Item {
             }
             onDepartedChanged: if (departed && !presentedCard)
                 presentedCard=animationSurface.acquireFace(flight)
-            Component.onCompleted: if(!parked)startTravel()
-            function startTravel() {
+            Component.onCompleted: {
                 if(!queued && !presentedCard)presentedCard=animationSurface.acquireFace(flight)
                 if(moveClock)departed=delay===0
                 else if(motion!=="overlayHold")travel.start()

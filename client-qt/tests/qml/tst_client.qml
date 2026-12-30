@@ -367,9 +367,6 @@ Item {
                 tryCompare(tray,"opened",true)
                 waitForRendering(tray)
                 const rail=findChild(tray,"galleryGrid")
-                verify(!findChild(tray,"card-2300"))
-                rail.contentX=rail.contentWidth-rail.width
-                tryVerify(()=>!!findChild(tray,"card-2300"))
                 rail.contentX=180
                 const order=tray.entries.map(e=>e.card.instance)
                 const tile=findChild(tray,"card-2319"), x=tile.mapToItem(tray,0,0).x
@@ -4175,12 +4172,6 @@ Item {
                 waitForRendering(field)
                 const normal=field.width
                 ui.videoRendering=true
-                const animations=item("duelAnimations")
-                animations.play({kind:"dice",player:0,values:[2],duration:550})
-                const faces=findChild(animations.flights.find(f=>f.motion==="dice"),"dieFaces")
-                verify(!faces.asynchronous)
-                compare(faces.status,Image.Ready)
-                animations.clear()
                 compare(field.spreadProgress,0,"片段从首帧起收拢牌堆")
                 verify(!field.showPiles)
                 waitForRendering(field)
@@ -4775,36 +4766,6 @@ Item {
                 verify(session.replayPlaying && session.replayPosition<session.replayLength)
                 compare(play.text,"暂停")
             } finally {session.replayReset.disconnect(observe);session.leave()}
-        }
-        function test_zzzReplayQueuedStep() {
-            const animation=item("duelAnimations"),session=client.session
-            try {
-                verify(testDriver.startFastReplayFixture(false,5))
-                session.playReplay(false)
-                session.replaySpeed=0.5
-                tryCompare(animation,"transitionBusy",false)
-                session.stepReplay()
-                compare(session.replayPosition,2)
-                verify(animation.transitionBusy)
-                const next=item("replayNext")
-                verify(next.enabled && next.visible)
-                mouseClick(next)
-                mouseClick(next) // 同一未落地动作只预订一次，不连跳。
-                compare(session.replayPosition,2)
-                tryCompare(session,"replayPosition",3,2500)
-                tryCompare(animation,"transitionBusy",false)
-                verify(!session.replayPlaying)
-                compare(session.replayPosition,3)
-                const id=client.scene.ownHand[0].instance
-                const hand=findChild(ui.contentItem,"card-"+id)
-                verify(!!hand && hand.asyncPreview)
-                session.stepReplay()
-                verify(animation.transitionBusy)
-                mouseClick(next)
-                session.seekReplay(1)
-                wait(50)
-                compare(session.replayPosition,1)
-            } finally {session.leave()}
         }
         function test_zzzFastReplayWaitsForVisibleAnimation(){
             const animation=item("duelAnimations"),session=client.session
@@ -5764,14 +5725,6 @@ Item {
                 compare(roll.opponent,data.player===1)
                 verifyFieldCenter(roll)
                 verify(surface.transitionBusy && !item("duelBanner").visible)
-                // 第一帧已可见时，预热的图集就绪；视频按导出帧同步选图。
-                roll.progress=0.016
-                waitForRendering(ui.contentItem)
-                for(let i=0;i<data.values.length;++i) {
-                    const faces=findChild(findChild(roll,"die-"+i),"dieFaces")
-                    compare(faces.status,Image.Ready)
-                    verify(faces.asynchronous)
-                }
                 for(const progress of [0.16,0.72]) {
                     roll.progress=progress
                     waitForRendering(ui.contentItem)
