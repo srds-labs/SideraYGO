@@ -35,8 +35,8 @@ Item {
                 c.fill()
             }
             c.lineCap = "round"
-            // 房间、书脊与窗台
-            fill("M0 0H157Q139 49 132 105Q145 107 145 117L513 168Q522 169 522 181V505H1920V1080H0Z")
+            // 房间、左窗立柱与窗台
+            fill("M0 0H157L131 95L530 134V155L0 100Z M0 91H38V503H0Z M106 98H138L128 505H96Z M329 120H361L352 505H319Z M488 139H529V505H488Z M0 501H530V505H1920V1080H0Z")
             // 拱窗竖肋、横梁与细分格
             fill("M327 115Q336 43 357 0H388Q361 46 356 150H325Z M513 167Q521 66 579 0H620Q535 72 534 198V521H523V174Z M1408 514V250Q1408 82 1326 0H1379Q1441 73 1441 246V514Z M1522 0Q1557 75 1559 317V509H1576V286Q1575 67 1547 0Z M1687 0Q1713 83 1720 262L1741 286Q1733 69 1707 0Z M1892 0Q1911 49 1916 96L1920 160V0Z")
             fill("M131 95L329 114V128L133 108Z M350 117L520 135V146L349 130Z M535 138L627 150V159L535 149Z M1287 158L1402 146V157L1287 169Z M1429 146L1557 134V146L1430 157Z M1567 132L1716 117V129L1568 145Z M1729 116L1918 90V101L1729 129Z M529 311Q995 323 1423 303V312Q995 333 529 321Z M1420 303L1566 293V302L1420 312Z M1563 293L1787 284V293L1563 302Z")
@@ -104,10 +104,18 @@ Item {
             cornerOpacity: 0.84
         }
     }
-    // 书脚、玻璃支架和抽屉随室内物件复位，不裁掉其间露出的桌面。
+    Image {
+        objectName: "walnutSlate"
+        source: "art/observatory/walnut.webp"
+        y: 168 * desk.sy
+        width: 560 * desk.sx
+        height: 648 * desk.sy
+        mipmap: true
+    }
+    // 玻璃支架和抽屉随室内物件复位，不裁掉其间露出的桌面。
     Canvas {
         objectName: "studyFeet"
-        width: 2560; height: 224
+        width: 2560; height: 300
         y: 626 * desk.sy
         transform: Scale { xScale: desk.width / 2560; yScale: desk.height / 1440 }
         onPaint: {
@@ -115,9 +123,31 @@ Item {
             c.reset()
             c.scale(width / 1920, width / 1920)
             c.translate(0, -626)
-            c.path = "M0 626H522V667L516 673L498 675V687L465 691L459 684L172 720L170 728H0Z"
-                + " M551 626H1369V715Q1384 718 1376 749L1379 763L1393 770V782Q1352 790 1310 781V769H610V781Q570 790 528 781V768L544 763L547 748Q538 721 551 715Z"
+            const feet = "M551 626H1369V715Q1384 718 1376 749L1379 763L1393 770V782Q1352 790 1310 781V769H610V781Q570 790 528 781V768L544 763L547 748Q538 721 551 715Z"
                 + " M1488 626H1798L1809 772L1797 775H1448Q1430 771 1436 749L1444 736V684Q1425 657 1488 626Z"
+            // 接触阴影压在卡垫之上，近处窄而深，向外逐渐散开。
+            function shadow(x,y,w,h,strength) {
+                c.save()
+                c.translate(x,y)
+                c.scale(w,h)
+                const fade = c.createRadialGradient(0,0,0,0,0,1)
+                fade.addColorStop(0, "#020209")
+                fade.addColorStop(0.51, "#9f030414")
+                fade.addColorStop(1, "#00030414")
+                c.globalAlpha = strength
+                c.fillStyle = fade
+                c.fillRect(-1,-1,2,2)
+                c.restore()
+            }
+            shadow(960,774,528,36,0.65)
+            shadow(960,771,492,13,0.88)
+            for (const x of [565,1352]) {
+                shadow(x-6,784,75,16,0.88)
+                shadow(x,782,50,7,1)
+            }
+            shadow(1612,776,267,43,0.86)
+            shadow(1620,774,228,14,0.98)
+            c.path = feet
             c.clip()
             c.drawImage(study, 0, 0, 1920, 1080)
             c.fillStyle = tone

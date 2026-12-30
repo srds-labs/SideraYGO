@@ -17,7 +17,11 @@ Item {
     readonly property bool moving: entering || returning
     // 镜头、卡盒、投影和侧栏共用同一个位置，回程只改变方向。
     readonly property real position: returning ? 1 - progress : entryProgress
-    readonly property bool departing: returning && position >= 0.27
+    // 同一事件中载入并立即离开的录像还未交帧。保留本轮交接标记以便
+    // 紧接着的新录像接管，不把一段未曾播放的入场反向播放。
+    property bool unshownExit: false
+    function settleExit() { unshownExit = false }
+    readonly property bool departing: unshownExit || returning && position >= 0.27
     readonly property bool retracting: entering && position < 0.27
     readonly property real header: 1 - ease(0, 0.24)
     readonly property real pack: ease(0, 0.27)
@@ -35,6 +39,9 @@ Item {
         entry.stop()
         entryProgress = 1
     }
+    function finishReset() {
+        if (entering && client.session.active) finishEntry()
+    }
     function finishPractice() {
         // 只有主动收牌后才回到首页，切换到组卡等操作不额外播放回程。
         collected = true
@@ -46,7 +53,8 @@ Item {
         const session = client.session
         if (session.active || session.resultPending) {
             // 新对局可以直接替换未播完的首页过渡。跳步、切换视角仍在原会话里。
-            if (departing) staged = false
+            if (returning || unshownExit) staged = false
+            unshownExit = false
             if (returning) {
                 timeline.stop()
                 progress = 1
@@ -68,6 +76,7 @@ Item {
                 timeline.duration = Math.round(duration * entryProgress)
                 progress = 1 - entryProgress
                 if (returning) timeline.restart()
+                else { unshownExit = true; Qt.callLater(settleExit) }
             }
             hadTable = false
             if (entryProgress < 1) finishEntry()

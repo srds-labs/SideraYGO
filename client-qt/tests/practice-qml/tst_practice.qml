@@ -9,6 +9,9 @@ Item {
     TestCase {
         name:"PracticeHome";when:windowShown
         function item(name){const result=findChild(ui.contentItem,name) || findChild(ui,name);verify(result!==null,name);return result}
+        // 前一用例的 leave 会异步退回书房。各用例从静止画面开始，
+        // 中断和抢点在单个用例内主动控制镜头进度。
+        function init() { tryCompare(item("homeTransition"),"moving",false) }
         // 随机起手可能包含增殖的 G。只在测试中拒绝抽卡、准备阶段的可选连锁，
         // 仍须等到主要阶段并检查实际发牌与镜头位置。
         function waitForOpeningMainPhase(){
@@ -387,6 +390,108 @@ Item {
                 tryCompare(transition,"progress",1)
             }
         }
+        function test_interruptEntry_data() {
+            return [0.10,0.40,0.70].map(t=>({tag:String(t),position:t}))
+        }
+        function test_interruptEntry(data) {
+            client.enableHome()
+            const session=client.session, transition=item("homeTransition")
+            tryCompare(transition,"progress",1)
+            verify(testDriver.startFastReplayFixture())
+            const entry=item("homeEntryTimeline")
+            tryVerify(()=>entry.running)
+            entry.pause()
+            transition.entryProgress=data.position
+            try {
+                session.leave()
+                const back=item("homeReturnTimeline")
+                verify(back.running)
+                back.pause()
+                fuzzyCompare(transition.position,data.position,0.001,"退场从当前画面连续反向")
+                compare(back.duration,Math.round(800*data.position))
+                verify(!item("homeDeckProjection").enabled,"返程中的缩放投影不能抢点")
+                back.complete()
+                tryVerify(()=>ui.preparingPractice && !transition.moving)
+            } finally {
+                if (session.active) session.leave()
+                if (entry.running) entry.complete()
+                item("homeReturnTimeline").complete()
+            }
+        }
+        function test_returnClickGuard() {
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            const projection=item("homeDeckProjection"), editor=item("deckEditorDialog")
+            const entry=item("homeEntryTimeline"), back=item("homeReturnTimeline")
+            const transition=item("homeTransition")
+            try {
+                tryVerify(()=>projection.enabled && projection.mainCount>0)
+                verify(testDriver.startFastReplayFixture())
+                tryVerify(()=>entry.running)
+                entry.pause()
+                transition.entryProgress=0.40
+                client.session.leave()
+                verify(back.running)
+                back.pause()
+                transition.progress=0.90
+                waitForRendering(ui.contentItem)
+                verify(projection.visible && !projection.enabled)
+                const point=projection.mapToItem(ui.contentItem,projection.width/2,projection.height/2)
+                for(let i=0;i<3;++i)mouseClick(ui.contentItem,point.x,point.y)
+                verify(!editor.visible)
+                back.complete()
+                tryVerify(()=>projection.enabled && !transition.moving)
+                mouseClick(item("deckProjectionPointer"))
+                verify(editor.visible && editor.fromProjection)
+            } finally {
+                if (editor.visible) editor.visible=false
+                if (client.session.active) client.session.leave()
+                if (entry.running) entry.complete()
+                if (back.running) back.complete()
+            }
+        }
+        function test_earlyClockAndChain() {
+            client.enableHome()
+            const session=client.session,transition=item("homeTransition")
+            tryCompare(transition,"progress",1)
+            const previous=session.chainMode
+            const send=hex=>testDriver.roomPacket(1,hex)
+            testDriver.startSideLobby()
+            try {
+                tryCompare(session,"joined",true)
+                testDriver.roomPacket(0x12,"00".repeat(18)+"b400")
+                tryVerify(()=>session.info.timeLimit===180)
+                verify(session.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2800")
+                const entry=item("homeEntryTimeline")
+                tryVerify(()=>entry.running)
+                entry.pause()
+                transition.entryProgress=0.35
+                verify(item("entryGuard").visible)
+                verify(!item("duelInteraction").showSignal)
+                session.chainMode=3
+                mousePress(ui.contentItem,40,40,Qt.RightButton)
+                send("290400")
+                send("5a0001a3a95705")
+                testDriver.roomPacket(0x18,"00000500")
+                send("10000101"+"00".repeat(10)+"a3a957050002000000000000")
+                tryVerify(()=>!transition.moving && session.request.serial!==undefined)
+                tryVerify(()=>!item("entryGuard").visible && item("chainDecline").enabled)
+                compare(item("duelInteraction").opacity,1)
+                const serial=session.request.serial
+                mouseRelease(ui.contentItem,40,40,Qt.RightButton)
+                compare(session.request.serial,serial)
+                mouseClick(item("chainDecline"))
+                tryVerify(()=>session.request.serial===undefined)
+            } finally {
+                session.chainMode=previous
+                session.leave()
+                tryCompare(transition,"progress",1)
+            }
+        }
         function test_returnFromDuel(){
             client.enableHome()
             const transition=item("homeTransition")
@@ -491,8 +596,10 @@ Item {
                 testDriver.startSideLobby();tryCompare(session,"inLobby",true)
                 testDriver.showRoomSeats();tryCompare(session,"host",true)
                 tryCompare(dialog,"visible",false)
-                verify(client.homeMode && ui.preparingPractice && bar.visible && box.enabled)
-                verify(!item("practicePreparation").visible && !item("homeReplay").enabled)
+                verify(client.homeMode && ui.preparingPractice && bar.visible)
+                verify(!item("practicePreparation").enabled && !item("homeReplay").enabled)
+                tryCompare(item("practicePreparation"),"visible",false)
+                verify(box.enabled,"房间镜头接管后可开盒")
                 verify(item("homeEdit").enabled && item("homeSettings").enabled)
                 verify(!item("homeExit").visible)
                 mouseClick(item("homeSearch"));tryCompare(item("homeCardSearch"),"opened",true)
@@ -593,7 +700,8 @@ Item {
                 input.text="离开前的草稿"
                 mouseClick(leave);tryCompare(session,"active",false)
                 compare(input.text,"")
-                verify(!bar.visible && item("practicePreparation").visible && item("observatoryCase").enabled)
+                verify(!bar.enabled,"退房首帧就不能继续操作房间")
+                tryVerify(()=>!bar.visible && item("practicePreparation").visible && item("observatoryCase").enabled)
                 verify(!chat.visible)
                 compare(item("homeTransition").progress,1)
             } finally {
@@ -1004,12 +1112,18 @@ Item {
                     verify(rank.mapToItem(ladder,rank.width,0).x<logo.mapToItem(ladder,0,0).x)
                     verify(logo.mapToItem(ladder,logo.width,0).x<item("homeEdit").mapToItem(ladder,0,0).x)
                     verify(panel.x+panel.width<projection.x-76)
-                    const rise=panel.mapToItem(ladder,panel.width,0).y-panel.y
-                    const slope=rise/panel.width * (ladder.width+24)/(ladder.height+24)*1080/1920
-                    fuzzyCompare(slope, 0.11276 - (0.11276+0.10126)*0.066, 0.001, "观战标题沿书页金边内缩")
-                    const bottom=panel.mapToItem(ladder,panel.width,panel.height)
-                    fuzzyCompare((bottom.y-panel.y-panel.height)/panel.width*(ladder.width+24)/(ladder.height+24)*1080/1920,
-                                 -0.10126+(0.11276+0.10126)*0.066, 0.001, "最后一场沿下金边")
+                    const board=item("walnutSlate")
+                    verify(board.visible)
+                    for (const u of [19,445]) {
+                        const scale=1/(1+(1/0.941-1)*u/464)
+                        const expectedX=(39+u*scale/0.941)*(ladder.width+24)/1920-12
+                        for (const v of [17,96,182,268,354,440,526]) {
+                            const pt=panel.mapToItem(ladder,u===19?0:panel.width,(v-17)*panel.height/509)
+                            fuzzyCompare(pt.x,expectedX,0.1,"板框两侧保持竖直")
+                            fuzzyCompare(pt.y,(395+(183+v-395)*scale)*(ladder.height+24)/1080-12,0.1,
+                                         "标题及五场点击区与胡桃木框共用消失点")
+                        }
+                    }
                     const room=item("observatory"),selector=item("observatoryCase")
                     const foot=selector.mapToItem(room,0,selector.height)
                     // 抽屉热区在后排格线右边，最远行程不接触下方开局牌。
@@ -1023,6 +1137,8 @@ Item {
                     verify(item("watchGame4").visible)
                     verify(!findChild(ladder,"watchGame5"))
                     compare(item("watchRank4-0").text,"129")
+                    compare(item("watchHash4-0").text,"#")
+                    verify(item("watchHash4-0").visible)
                     verify(!findChild(panel,"watchRate0-0"))
                     if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/ladder-"+size.join("x")+".png")
                 }
@@ -1685,6 +1801,35 @@ Item {
             verify(client.deckEditor.undo())
             tryCompare(projection,"mainCount",count)
         }
+        function test_resizeAndReverseProjection(){
+            if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
+            verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            const editor=item("deckEditorDialog"),projection=item("homeDeckProjection")
+            const original=[ui.width,ui.height]
+            try {
+                ui.width=1440;ui.height=940
+                tryVerify(()=>!projection.loading && projection.mainCount>0)
+                mouseClick(item("deckProjectionPointer"))
+                const expand=item("openProjectionMotion")
+                verify(editor.fromProjection && expand.running)
+                expand.pause()
+                editor.reveal=0.4
+                const first=editor.origins[0][0]
+                ui.width=1800;ui.height=960
+                tryVerify(()=>Math.abs(editor.origins[0][0].x-first.x)>1)
+                const tile=item("projectedDeckCard-0-0")
+                const origin=tile.mapToItem(editor.parent,0,0,tile.width,tile.height)
+                fuzzyCompare(editor.origins[0][0].x,origin.x,0.1)
+                fuzzyCompare(editor.origins[0][0].width,origin.width,0.1)
+                editor.close()
+                compare(item("closeProjectionMotion").duration,64)
+                tryVerify(()=>!editor.visible && !projection.transferring && tile.visible)
+            } finally {
+                if (editor.visible) editor.visible=false
+                ui.width=original[0];ui.height=original[1]
+            }
+        }
         function test_openProjectionEditsPreviewedDeck(){
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
@@ -1762,14 +1907,14 @@ Item {
             const compactWidth=lidCanvas.width
             verify(compactWidth<=box.width+100)
             // 小窗口还要给顶部栏和盒盖留空。按四加一加一行等比排满，不能套用大窗口的宽度。
-            const maxCardWidth=(projection.closedMaximum-14)/6*177/254
+            const maxCardWidth=(projection.closedMaximum-8-2*7)/6*177/254
             const fittedWidth=Math.min(projection.closedWidth,8+maxCardWidth*(10+9*0.08))
             fuzzyCompare(closed.width,fittedWidth,1,"合盖投影宽度")
             verify(closed.y>=item("homeHeader").y+item("homeHeader").height+10)
             const room=item("observatory")
             const center=projection.mapToItem(room,closed.width/2,closed.height/2)
             fuzzyCompare(center.y,room.height*0.418,1,"牌表在玻璃板内垂直居中")
-            verify(closed.height<=room.height*0.535+1 && center.x+closed.width/2<room.width*0.70)
+            verify(closed.height<=room.height*0.492+1 && center.x+closed.width/2<room.width*0.70)
             function checkMotion(opening){
                 motion.pause()
                 compare(motion.duration,320)
@@ -2127,11 +2272,12 @@ Item {
                     const label=item("projectedSection-"+index)
                     compare(label.text,name);verify(label.visible && !label.truncated)
                     const tile=item("projectedDeckCard-"+index+"-0")
-                    fuzzyCompare(tile.width,index ? (projection.width-8)/15.45 : projection.unit,0.01)
+                    fuzzyCompare(tile.width,projection.unit,0.01,"同一副牌的三个区大小一致")
                     if(index) {
                         const last=item("projectedDeckCard-"+index+"-14")
                         verify(last.mapToItem(projection, last.width, last.height).y<=projection.height+0.1)
-                        verify(last.x>=14*tile.width)
+                        verify(last.x<14*tile.width,"满十五张时右卡覆盖左卡")
+                        fuzzyCompare(last.x+last.width,projection.width-8,0.01,"末张完整显示")
                     }
                     verify(label.mapToItem(projection.parent,0,0).x>=0)
                 }
@@ -2155,13 +2301,17 @@ Item {
             verify(item("opponentHandRow").visible);verify(item("playerFrame-1").visible)
             compare(item("playerLife-1").text,"8000");compare(client.session.info.opponentName,"机器人")
             verify(!item("fieldStatusPanel").homeProfile)
+            tryCompare(item("homeTransition"),"moving",false)
             for(const [index,size] of profileSizes.entries()) {
-                ui.width=size[0];ui.height=size[1];waitForRendering(ui.contentItem)
+                ui.width=size[0];ui.height=size[1]
+                tryCompare(ui.contentItem,"width",size[0])
+                tryCompare(ui.contentItem,"height",size[1])
+                tryCompare(item("fieldStatusPanel"),"width",ui.sidePanelWidth)
+                waitForRendering(ui.contentItem)
                 const actual=playerGeometry()
                 duelSizes.push(actual)
                 const expected=duelSizes[0]
                 verify(!item("fieldClock").visible && !item("playerWins-0").visible)
-                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/duel-"+size[0]+".png")
                 // 首页使用独立账号卡，对局玩家面板在不同窗口保持内部比例。
                 const ratio=actual.height/expected.height
                 verify(!item("playerRatingLabel-0").visible && !item("playerRatingLabel-1").visible)
@@ -2170,6 +2320,8 @@ Item {
                 compare(actual.font,Math.round(34*item("fieldStatusPanel").hudScale),"玩家面板 LP 字号按右栏宽度取整")
                 for(const key of ["width","height","avatar","score"])
                     fuzzyCompare(actual[key],expected[key]*ratio,0.01,"玩家面板保持内部比例 "+key)
+                // 截图会驱动下一帧布局，先完成同一帧的全部几何核对。
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/duel-"+size[0]+".png")
             }
             verify(!prep.visible);const undo=item("homeUndo"),timing=item("handTimingControls"),stage=item("duelStage")
             compare(undo.text,"撤销上一步");verify(undo.visible)
@@ -2226,6 +2378,7 @@ Item {
             verify(item("homeTransition").collected)
             compare(item("tabletopCameraRig").scale,1,"收牌回到首页时不再额外缩小桌面")
             compare((client.scene.ownHand || []).length,0)
+            tryCompare(random,"enabled",true)
             mouseClick(random);tryVerify(()=>client.session.practiceMode && !client.engine.busy && client.session.info.phase===4,15000)
             compare(client.scene.ownHand.length,5)
             client.engine.stopPractice()
@@ -2387,7 +2540,7 @@ Item {
             mouseClick(item("homeAccountLogin"));tryCompare(item("mycardDialog"),"opened",true)
             item("mycardDialog").close();tryCompare(item("mycardDialog"),"visible",false)
             mouseClick(match);tryCompare(item("mycardDialog"),"opened",true)
-            item("mycardDialog").close()
+            item("mycardDialog").close();tryCompare(item("mycardDialog"),"visible",false)
             client.engine.stopPractice()
         }
         function test_undoRestoresChainAfterTimingChange() {

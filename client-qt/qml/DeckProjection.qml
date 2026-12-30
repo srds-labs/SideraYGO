@@ -106,23 +106,21 @@ Item {
     readonly property int mainCount: displayedSections.length ? displayedSections[0].cards.length : 0
     readonly property int sectionCount: displayedSections.filter(section=>section.cards.length>0).length
     readonly property int rows:displayedSections.reduce((n,s,i)=>n+Geometry.deckRows(s.cards.length,i===0),0)
-    // 玻璃牌架的第二、三区各容纳十五张，主卡组仍按十列预算宽度。
-    readonly property real glassRatio: (10 + 9 * gapRatio) / 15.45
-    property real secondaryUnit: unit
+    // 同一副牌始终只有一种卡宽。超过十列时由 deckStep 压缩横向步长。
+    readonly property real secondaryUnit: unit
     property real sectionGap: 3
     readonly property real gapRatio:0.08
-    function unitForSize(widthLimit,maximum){
+    function unitForSize(widthLimit,maximum,gap=3){
         return Math.max(8,Math.min((widthLimit-8)/(10+9*gapRatio),
-            (maximum-14)/(Math.max(6,rows)*254/177)))
+            (maximum-8-gap*2)/(Math.max(6,rows)*254/177)))
     }
     property real unit:unitForSize(maximumWidth,maximumHeight)
     width: unit*(10+9*gapRatio)+8
-    function heightForUnit(cardWidth, secondaryWidth, gap) {
-        const primary = Geometry.deckRows(mainCount, true)
-        const total = primary * cardWidth + (rows - primary) * secondaryWidth
+    function heightForUnit(cardWidth, gap) {
+        const total = rows * cardWidth
         return sectionCount ? total * 254/177 + gap * (sectionCount-1) + 8 : 48
     }
-    height:heightForUnit(unit, secondaryUnit, sectionGap)
+    height:heightForUnit(unit, sectionGap)
     Item {
     anchors.fill:parent
     objectName:"projectionFace"
@@ -207,7 +205,7 @@ Item {
                     required property int index
                     property alias tiles:tiles
                     visible:modelData.cards.length>0
-                    readonly property real cardWidth: index ? projection.secondaryUnit : projection.unit
+                    readonly property real cardWidth: projection.unit
                     width:table.width;height:Math.ceil(modelData.cards.length/columns)*cardWidth*254/177
                     readonly property int columns:Geometry.deckColumns(modelData.cards.length,index===0)
                     readonly property real step:Geometry.deckStep(width,cardWidth,columns)

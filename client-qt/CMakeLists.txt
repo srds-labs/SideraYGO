@@ -90,6 +90,8 @@ qt_add_qml_module(SideraYGO
     qml/art/observatory/foil.webp qml/art/observatory/inscriptions.png
     qml/art/observatory/trays.png qml/art/observatory/front.png
     qml/art/observatory/rays.webp qml/art/observatory/gleam.webp
+    qml/art/observatory/felt.webp qml/art/observatory/binding.webp
+    qml/art/observatory/walnut.webp qml/art/observatory/wood.webp
     qml/art/observatory/rail.webp
     qml/art/observatory/bookmark0.webp qml/art/observatory/bookmark1.webp
     qml/art/observatory/bookmark2.webp qml/art/observatory/bookmark3.webp
@@ -158,7 +160,7 @@ if(BUILD_TESTING)
     sidera_test(sidera_match_session_ui sidera_client_ui_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/match-qml")
     set_tests_properties(sidera_match_session_ui PROPERTIES TIMEOUT 60 ENVIRONMENT "QML_DISABLE_DISK_CACHE=1")
     # 翻牌用例打开真实引擎的动画计时，单独运行以免改变其他练习用例的默认时序。
-    sidera_test(sidera_deck_reveal_ui sidera_client_ui_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/deck-reveal-qml")
+    sidera_test(sidera_deck_reveal_ui sidera_client_ui_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/deck-reveal-qml" -o "${CMAKE_CURRENT_BINARY_DIR}/deck-reveal-ui-test-results.txt,txt")
     set_tests_properties(sidera_deck_reveal_ui PROPERTIES TIMEOUT 90 ENVIRONMENT "QML_DISABLE_DISK_CACHE=1")
     if(WIN32)
         set_property(TEST sidera_client_ui sidera_client_practice_ui sidera_match_session_ui sidera_deck_reveal_ui APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")

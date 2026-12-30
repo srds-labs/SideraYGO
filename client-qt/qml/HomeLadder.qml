@@ -136,108 +136,139 @@ Item {
         readonly property bool high: modelData.rank > 0 && modelData.rank <= 100
         readonly property color tint: index ? "#e3bcff" : "#91e4ff"
         required property bool lit
-        width:parent.width;height:22
-        y:parent.height*.5 - height*.5 + (index?11.2:-11.2)
-        readonly property real start:width*.237
-        readonly property real end:width-46
+        width: parent.width
+        height: parent.height * 0.36
+        y: parent.height * (index ? 0.52 : 0.16)
         Caption {
-            objectName:"nickname"+side.suffix
-            x:side.start; y:-.75; width:side.end-x-5
-            height:parent.height
-            horizontalAlignment:Text.AlignLeft
-            font.family:"Noto Sans SC";font.pixelSize:14;font.weight:Font.Medium
-            color:side.lit?"#ffffff":"#dce6ef"
-            fontSizeMode:Text.HorizontalFit;minimumPixelSize:11
-            text:side.modelData.name
+            objectName: "nickname" + side.suffix
+            x: parent.width * 0.26
+            width: parent.width * 0.48
+            height: parent.height
+            font.family: "Microsoft YaHei UI"
+            font.pixelSize: Math.max(13, Math.round(20 * watch.unit))
+            font.weight: Font.Medium
+            color: side.lit ? "white" : "#e3ebf1"
+            text: side.modelData.name
         }
-        NumberLabel {
-            objectName:"watchRank"+side.suffix
-            x:4; width:side.start-x-5
-            height:22
-            fontSizeMode:Text.HorizontalFit;minimumPixelSize:10
-            horizontalAlignment:Text.AlignLeft
-            font.pixelSize:16
-            text:side.modelData.rank>0?side.modelData.rank:"—"
-            color:side.high?"#ffda91":"#c8dbec"
+        Caption {
+            id: rank
+            objectName: "watchRank" + side.suffix
+            x: parent.width * 0.058
+            width: parent.width * 0.19
+            height: parent.height
+            font.family: "Cambria"
+            font.bold: true
+            font.pixelSize: Math.round((side.modelData.rank > 9999 ? 23 : 28) * watch.unit)
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 10
+            text: side.modelData.rank > 0 ? side.modelData.rank : "—"
+            color: side.high ? "#ffda91" : "#c8dbec"
+            Caption {
+                objectName: "watchHash" + side.suffix
+                visible: side.modelData.rank > 0
+                x: (rank.width - rank.contentWidth) / 2 - width - 2
+                height: parent.height
+                font.family: rank.font.family
+                font.bold: true
+                font.pixelSize: Math.max(10, Math.round(14 * watch.unit))
+                text: "#"
+                color: rank.color
+            }
         }
-        NumberLabel {
-            objectName:"watchScore"+side.suffix
-            x:side.end; width:side.width-x-4;height:22
-            horizontalAlignment:Text.AlignRight
-            font.pixelSize:17; fontSizeMode:Text.HorizontalFit;minimumPixelSize:13
-            color: side.tint;text:side.modelData.score??"—"
+        Caption {
+            objectName: "watchScore" + side.suffix
+            x: parent.width * 0.75
+            width: parent.width * 0.20
+            height: parent.height
+            font.family: "Cambria"
+            font.pixelSize: Math.round(28 * watch.unit)
+            font.bold: true
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: 13
+            color: side.tint
+            text: side.modelData.score ?? "—"
         }
     }
     Item {
         id: watch
         objectName: "watchPanel"
-        // 沿内侧金边逐列取同一比例，排版、分隔线和鼠标区域共用一个投影。
-        readonly property real leftX:153.6
-        readonly property real rightX:495.36
-        readonly property real margin:0.066
-        readonly property real pageW:root.width+24
-        readonly property real pageH:root.height+24
-        function edge(x,t){
-            const top=123.98+.11276*x
-            const bottom=708.81-.10126*x
-            return (top+(bottom-top)*t)*pageH/1080
+        // 胡桃木板的两条竖边保持竖直，远端缩至 94.1%。先按当前窗口布局文字，
+        // 再做透视，避免不同比例的窗口把字压扁。整场点击区域也在同一平面。
+        readonly property real sx: (root.width + 24) / 1920
+        readonly property real sy: (root.height + 24) / 1080
+        readonly property real unit: Math.min(sx, sy * 1.05)
+        readonly property real depth: 1 / 0.941 - 1
+        function corner(u, v) {
+            const scale = 1 / (1 + depth * u / 464)
+            return Qt.point((39 + u * (1 + depth) * scale) * sx - 12,
+                            (395 + (183 + v - 395) * scale) * sy - 12)
         }
-        x: root.inStudy ? leftX*pageW/1920-12 : root.inset
-        y: root.inStudy ? edge(leftX,margin)-12 : 84
-        width: root.inStudy ? (rightX-leftX)*pageW/1920 : root.rail
-        height: root.inStudy ? edge(leftX,1-margin)-edge(leftX,margin) : root.height-204
-        transform:Matrix4x4{
-            matrix:{
-                let w=watch.width,h=watch.height,m=watch.margin
-                const l=watch.edge(watch.leftX,m)
-                const tr=watch.edge(watch.rightX,m)-l,br=watch.edge(watch.rightX,1-m)-l
-                return root.inStudy?Geometry.matrix([Qt.point(0,0),Qt.point(w,tr),Qt.point(w,br),Qt.point(0,h)],w,h):Qt.matrix4x4()
+        readonly property point origin: corner(19,17)
+        x: root.inStudy ? origin.x : root.inset
+        y: root.inStudy ? origin.y : 84
+        width: root.inStudy ? 426 * sx : root.rail
+        height: root.inStudy ? 509 * sy : root.height - 204
+        transform: Matrix4x4 {
+            matrix: {
+                if (!root.inStudy) return Qt.matrix4x4()
+                const local = (u,v) => {
+                    const p = watch.corner(u,v)
+                    return Qt.point(p.x-watch.x, p.y-watch.y)
+                }
+                return Geometry.matrix([local(19,17),local(445,17),local(445,526),local(19,526)],
+                                       watch.width,watch.height)
             }
         }
         readonly property int count: 5
-        readonly property int heading:root.inStudy ? 64 : 50
+        readonly property real heading: root.inStudy ? 79 * sy : 50
         readonly property real pitch: (height-heading)/count
         Rectangle {
             anchors.fill: parent; anchors.margins: -6
             visible: !root.inStudy; color: "#eb0a1930"; border.color: "#504190c2"
         }
-        WatchEye { gold: root.inStudy; x: root.inStudy ? 4 : 8; y: root.inStudy ? 12 : 15 }
+        WatchEye { visible: !root.inStudy; x: 8; y: 15 }
         Caption {
-            x: root.inStudy ? 31 : 36; height: root.inStudy ? 44 : 50
+            x: root.inStudy ? 30 * watch.sx : 36
+            height: watch.heading
             text: "天梯观战"
             color: root.inStudy ? "#ffe8bb" : Theme.text
             font.family: root.inStudy ? "Noto Serif SC" : "Microsoft YaHei UI"
             font.weight: Font.Bold
             font.letterSpacing: root.inStudy ? 2 : 0
-            font.pixelSize: root.inStudy ? 19 : 18
+            font.pixelSize: root.inStudy ? Math.round(30 * watch.unit) : 18
         }
         Caption {
-            anchors.right: parent.right; anchors.rightMargin: 6
-            height: root.inStudy ? 44 : 50; color: root.inStudy ? "#ddc99e" : "#edd5ae"; font.pixelSize: 14
+            anchors.right: parent.right
+            anchors.rightMargin: root.inStudy ? 29 * watch.sx : 6
+            height: watch.heading
+            color: root.inStudy ? "#e2c89f" : "#edd5ae"
+            font.pixelSize: root.inStudy ? Math.max(13, Math.round(19 * watch.unit)) : 14
             text: "全部 " + root.feed.games.length + "  ›"
         }
         Rectangle {
             visible: root.inStudy
-            x:3; y:44; width:parent.width-6; height:1
-            gradient:Gradient {
-                orientation:Gradient.Horizontal
-                GradientStop{position:0;color:"#22edc180"}
-                GradientStop{position:.12;color:"#aae3bc80"}
-                GradientStop{position:.84;color:"#9ac6a468"}
-                GradientStop{position:1;color:"#20dbb778"}
+            x: 24 * watch.sx; y: watch.heading; width: watch.width - 2 * x; height: 1
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: "#aa8142" }
+                GradientStop { position: 0.32; color: "#eacb91" }
+                GradientStop { position: 0.78; color: "#527c5c36" }
+                GradientStop { position: 1; color: "#e2b071" }
             }
-            Rectangle {height:3.6;width:3.6;rotation:45;color:"#ceb07a";anchors.centerIn:parent}
-        }
-        Item {
-            visible:root.inStudy
-            width:parent.width;height:20;y:46
-            Caption{x:4;text:"排名";color:"#d9bf96";font.pixelSize:11; height:parent.height}
-            Caption{x:parent.width*.237;text:"玩家";color:"#d9bf96";font.pixelSize:11;height:parent.height}
-            Caption{anchors.right:parent.right;anchors.rightMargin:5;text:"D.P";font.family:brand.name;font.weight:Font.DemiBold;color:"#d9bf96";font.pixelSize:12;objectName:"watchScoreHeading";height:parent.height}
+            Caption {
+                objectName: "watchScoreHeading"
+                x: watch.width * 0.85 - parent.x - width/2
+                anchors.verticalCenter: parent.verticalCenter
+                text: "D.P"
+                font.family: "Cambria"; font.bold: true
+                font.pixelSize: Math.max(10, Math.round(14 * watch.unit))
+                color: "#dec69c"
+                Rectangle { z:-1; anchors.fill: parent; anchors.leftMargin:-4; anchors.rightMargin:-4; color:"#0f2431" }
+            }
         }
         Hair { visible: !root.inStudy; y: 49 }
         Rectangle { visible: !root.inStudy; x: 10; y: 48; width: 46; height: 2; color: "#e6c387" }
-        Item { width: parent.width; height: root.inStudy ? 45 : 50; Hit { objectName: "allGames"; onClicked: root.listRequested() } }
+        Item { width: parent.width; height: watch.heading; Hit { objectName: "allGames"; onClicked: root.listRequested() } }
         Repeater {
             model: root.feed.games.slice(0, watch.count)
             delegate: Item {
@@ -272,7 +303,13 @@ Item {
                     font.pixelSize: go.containsMouse ? 13 : 10
                     color: go.containsMouse ? "#9be8ff" : "#8da6be"
                 }
-                Hair { y: parent.height - 0.5; opacity: 0.75; visible: duel.index !== watch.count - 1 }
+                Hair {
+                    x: root.inStudy ? 19 * watch.sx : 0
+                    width: parent.width - 2 * x
+                    y: parent.height - 0.5
+                    opacity: 0.75
+                    visible: duel.index !== watch.count - 1
+                }
                 Hit {
                     id: go
                     pageRow: root.inStudy

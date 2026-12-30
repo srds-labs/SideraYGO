@@ -114,6 +114,12 @@ Item {
     readonly property real backTime:returning*(flipBack?490+span:260)
     readonly property real gather:smooth((backTime-(flipBack?230+span:0))/260)
     readonly property real spread:(1-Math.pow(1-Math.min(1,elapsed/240),3))*(1-gather)
+    // 同批卡从同一堆顶出发。每个展开/收拢帧只算一次，完全展开后无需再投影。
+    // mapToItem 不订阅祖先变换，缩放、窗口变化和镜头行程须显式刷新。
+    readonly property var pilePose: {
+        if (!batch || spread === 1 || width <= 0 || height <= 0 || unit <= 0) return null
+        return locate({player,location:1,count:batch.count || 0})
+    }
     readonly property point center:controller.presentationCenter
     readonly property real available:Math.min(controller.stage.width-24,1100*unit)
     readonly property int columns:Math.min(7,batch?.cards.length || 1)
@@ -215,7 +221,7 @@ Item {
             property real hover: front.hovered && option && !wave.sorting?1:0
             Behavior on hover {NumberAnimation {duration:100}}
             readonly property var pose: {
-                const pile=wave.locate({player:wave.player,location:1,count:wave.batch?.count || 0})
+                const pile=wave.pilePose
                 const w=wave.cardWidth*(1+0.055*hover),h=w*254/177
                 const x=wave.center.x+middle
                 const y=wave.center.y+(row-(wave.rows-1)/2)*(wave.cardHeight+wave.gap)-wave.unit*(10*lift+13*hover)
