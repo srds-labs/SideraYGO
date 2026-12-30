@@ -27,6 +27,40 @@ Item {
             const left = sample(0.34), middle = sample(0.55)
             verify(left.r > left.g + 0.4 && middle.g > middle.r + 0.4, name + " " + left + " " + middle)
         }
+        function test_studyProjection() {
+            client.enableHome()
+            const room = findChild(ui.contentItem, "observatory")
+            const grid = findChild(room, "studyGrid")
+            const duel = findChild(ui.contentItem, "fieldGrid")
+            compare(grid.geometry.cells, duel.geometry.cells)
+            compare(grid.geometry.cells.length, 32)
+            const previous = [ui.width, ui.height]
+            try {
+                for (const size of [[960,540], [1100,760], [2560,1377]]) {
+                    ui.width = size[0]
+                    ui.height = size[1]
+                    waitForRendering(ui.contentItem)
+                    const point = (x, y) => grid.mapToItem(room, x, y)
+                    const far = point(52, 40), near = point(52, 680)
+                    verify(far.x > near.x && far.y < near.y)
+                    for (const y of [40, 168, 296, 424, 552, 680]) {
+                        const left = point(52, y), right = point(948, y)
+                        fuzzyCompare(left.y, right.y, 0.01)
+                        fuzzyCompare(left.x + right.x, room.width, 0.01)
+                        const t = (left.y - far.y) / (near.y - far.y)
+                        fuzzyCompare(left.x, far.x + t * (near.x - far.x), 0.01)
+                        for (let i = 1; i < 7; ++i) {
+                            const p = point(52 + 128 * i, y)
+                            fuzzyCompare(p.y, left.y, 0.01)
+                            fuzzyCompare(p.x, left.x + (right.x - left.x) * i / 7, 0.01)
+                        }
+                    }
+                }
+            } finally {
+                ui.width = previous[0]
+                ui.height = previous[1]
+            }
+        }
         function test_cropBackground() {
             client.enableHome()
             const sky = ui.appearance
@@ -119,6 +153,22 @@ Item {
             const local = client.assets.cover.replace("textures/cover.jpg", encodeURIComponent("卡背 #1.png"))
             mouseClick(findChild(ui.contentItem, "homeSettings"))
             tryCompare(dialog, "opened", true)
+            checkDesk(true)
+            const mask = findChild(ui.contentItem, "studyWindow")
+            verify(!mask.visible)
+            for (let i = 0; i < 4; ++i) {
+                const thumb = control("backgroundPreview-" + i)
+                tryCompare(thumb, "status", Image.Ready)
+                verify(thumb.source.toString().endsWith("/observatory/reading.webp"))
+                mouseClick(control("themeChoice-" + i))
+                compare(sky.variant, i)
+                checkDesk(true)
+            }
+            mouseClick(control("themeChoice-0"))
+            mouseClick(control("settingsTab-1"))
+            checkDesk(true)
+            mouseClick(control("settingsTab-0"))
+            checkDesk(true)
             verify(dialog.y >= 0 && dialog.y + dialog.height <= dialog.parent.height)
             verify(control("chooseBackground").visible && !control("restoreStarfield").visible)
             const toggle = control("showBackground")
@@ -144,11 +194,13 @@ Item {
             compare(toggle.parent, control("restoreStarfield").parent)
             mouseClick(control("showBackground"))
             verify(!sky.stars)
-            checkDesk(false)
+            checkDesk(true)
+            verify(findChild(ui.contentItem, "studyWindow").visible)
             sky.chooseBackground(local)
             tryCompare(photo, "status", Image.Ready)
             verify(sky.stars && !field.visible && control("restoreStarfield").visible)
-            checkDesk(false)
+            checkDesk(true)
+            verify(findChild(ui.contentItem, "studyWindow").visible)
             compare(photo.fillMode, Image.PreserveAspectCrop)
             compare(photo.width, sky.width)
             compare(photo.height, sky.height)
@@ -173,6 +225,8 @@ Item {
             }
             mouseClick(control("restoreStarfield"))
             verify(field.visible && sky.stars && !sky.backgroundFile)
+            verify(!mask.visible)
+            checkDesk(true)
             compare(sky.variant, 2)
             sky.chooseBackground(local + ".missing")
             mouseClick(slider, (slider.width + slider.handle.width) / 4, slider.height / 2)

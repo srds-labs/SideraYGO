@@ -57,7 +57,7 @@ qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0
     QML_FILES qml/CardImage.qml qml/CardDisplaySettings.qml qml/PracticePanel.qml qml/PracticeHandPicker.qml qml/LegacyImportDialog.qml qml/ResourceNotice.qml qml/Main.qml qml/HomeTransition.qml qml/ResourceStartup.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
-    qml/SpectatorBar.qml qml/Observatory.qml qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
+    qml/SpectatorBar.qml qml/Observatory.qml qml/StudyDesk.qml qml/MatBinding.qml qml/DuelWindow.qml qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
     qml/RankingDialog.qml qml/RankingDeck.qml qml/RankingArt.qml
     qml/WindowSettings.qml qml/ClientUpdateProgress.qml qml/ReleaseNotes.qml
     qml/DeckReveal.qml qml/FrameWorkQueue.qml

@@ -18,10 +18,12 @@ Item {
     visible: opacity > 0
     onCanChooseChanged: if (!canChoose) picker.close()
 
-    Image {
+    required property bool customWindow
+    required property color tone
+    StudyDesk {
         anchors.fill: parent
-        source: "art/observatory/reading.webp"
-        mipmap: true
+        customWindow: room.customWindow
+        tone: room.tone
     }
     Image {
         source: "art/observatory/rays.webp"

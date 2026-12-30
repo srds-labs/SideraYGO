@@ -638,6 +638,19 @@ ApplicationWindow {
                     GradientStop { position: 1; color: Theme.stageBottom }
                 }
             }
+            DuelWindow {
+                anchors.left: parent.left; anchors.leftMargin: details.width
+                anchors.right: parent.right; anchors.rightMargin: activityPanel.width
+                anchors.top: parent.top; anchors.topMargin: -workspaceLayout.frameInset
+                anchors.bottom: parent.bottom
+                visible: !window.preparingPractice && !window.videoRendering && sky.stars && !sky.customBackground
+                opacity: homeTransition.panels
+                // 只在手牌后方露出窗和桌面，场内透明度仍由对局自己的两层控制。
+                farEdge: tabletopRig.y + duelField.y + workspaceLayout.frameInset
+                    + 10 * duelField.projectedHeight / 720 * duelField.depthScale(10) * duelField.fitScale
+                nearEdge: tabletopRig.y + duelField.y + workspaceLayout.frameInset
+                    + 710 * duelField.projectedHeight / 720 * duelField.depthScale(710) * duelField.fitScale
+            }
             // 牌桌本身继续裁剪卡片。边光单独铺到详情栏右边和窗口外沿，不受控件留白影响。
             Item {
                 id: fieldEdges
@@ -767,9 +780,10 @@ ApplicationWindow {
                         id: observatory
                         anchors.fill: parent; anchors.margins: -workspaceLayout.frameInset
                         z: 3
-                        // 进房、对战与自定义背景沿用立体牌桌。
+                        // 取景、主题和设置页都只改变书房内部。进房才切回立体牌桌。
                         readonly property bool active: window.preparingPractice && !window.inRoom
-                            && sky.stars && !sky.customBackground && !sky.previewingField
+                        customWindow: !sky.stars || sky.customBackground
+                        tone: sky.current.studyTint
                         opacity: active ? window.homeOpacity * (1 - duelStage.roomSlide) : 0
                         box: practiceStorage
                         canChoose: active && window.homeInput && window.deckAvailable && !homeTransition.moving
