@@ -66,6 +66,8 @@ protected:
                              QIODevice* output = nullptr, const QByteArray& body = {},
                              std::function<void(qint64)> onBytes = {});
 private:
+    QList<ResourcePackage> incrementalPackages(QNetworkAccessManager& network,const QString& module,
+        const QString& version,const QJsonArray& changed,const QString& label,qint64 limit);
     void download(QNetworkAccessManager& network, const ResourcePackage& package, const QString& archive,
                   const QString& label, qint64 completed, qint64 total);
     QByteArray metadata(QNetworkAccessManager& network, const QUrl& url, qint64 limit,

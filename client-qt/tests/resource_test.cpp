@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QFile>
 #include <QJsonDocument>
+#include <QJsonArray>
 #include <QJsonObject>
 #include <QSettings>
 #include <QSignalSpy>
@@ -122,7 +123,13 @@ public:
     using ResourceUpdate::ResourceUpdate;
     QByteArray checksums,extraChecksums,archive,metalink,lastChanges;
     QByteArray firstDelta;
-    bool deltaUnavailable=false;
+    bool deltaUnavailable=false,cancelDelta=false;
+    int deltaFailures=0;
+    QList<int> deltaPorts,extraDeltaPorts;
+    QList<QByteArray> deltaBodies;
+    QByteArray deltaLinks;
+    bool invalidFirstDelta=false;
+    QMap<QString,QByteArray> splitArchives;
     bool baseUnavailable=false,primaryUnavailable=false;
     QStringList catalogHosts;
     bool primaryApiDown=false,primaryPackageDown=false;
@@ -151,8 +158,14 @@ protected:
         }
         if(url.path().contains("/update/update/ygopro/")) {
             firstDelta=body;
-            if(deltaUnavailable)throw std::runtime_error("no delta endpoint");
+            deltaPorts.append(url.port(443));
+            deltaBodies.append(body);
+            if(cancelDelta)requestInterruption();
+            if(deltaUnavailable || deltaPorts.size()<=deltaFailures || cancelDelta)throw std::runtime_error("no delta endpoint");
+            if(invalidFirstDelta && deltaPorts.size()==1)return "<metalink/>";
+            if(!deltaLinks.isEmpty())return deltaLinks;
         }
+        if(url.path().contains("/update/update/ygopro-super-pre/"))extraDeltaPorts.append(url.port(443));
         if(url.path().contains("metalinks/ygopro/")) {
             linkPorts.append(url.port(443));
             if(primaryApiDown && url.port(443)==443)throw std::runtime_error("blocked port");
@@ -170,7 +183,7 @@ protected:
         else if(url.path().contains("checksums"))bytes=url.path().contains("ygopro-super-pre")?extraChecksums:checksums;
         else if(url.path().contains("ygopro-super-pre")){bytes=metalink;++extraRequests;}
         else if(url.path().contains("metalinks") || url.path().contains("/update/update/")){bytes=metalink;lastChanges=body;}
-        else {bytes=archive;++downloads;if(corrupt)bytes[0]=char(bytes[0]^1);if(cancelOnDownload)requestInterruption();}
+        else {bytes=splitArchives.value(url.fileName(),archive);++downloads;if(corrupt)bytes[0]=char(bytes[0]^1);if(cancelOnDownload)requestInterruption();}
         if(bytes.size()>limit)throw std::runtime_error("fixture response exceeds limit");
         if(output && diskFull)throw std::runtime_error("fixture disk full");
         if(output){
@@ -442,6 +455,90 @@ private slots:
         }
         QVERIFY2(u.succeeded,qPrintable(u.error));QCOMPARE(u.downloads,1);
     }
+    void manySmallDeltaPackagesAvoidFullDownload() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        // MyCard 可以给每张缺失卡图单独生成一个包。原有正式版文件全部命中。
+        u.deltaLinks="<metalink>";
+        for(int i=0;i<163;++i) {
+            const auto id=QByteArray::number(5000+i);
+            const auto path="pics/"+id+".jpg",name=id+".tar.zst";
+            u.checksums+=QCryptographicHash::hash(id,QCryptographicHash::Sha256).toHex()+"  "+path+"\n";
+            QByteArray bytes(16384,0);size_t written=0;
+            auto writer=archive_write_new();
+            QCOMPARE(archive_write_set_format_pax_restricted(writer),ARCHIVE_OK);
+            QCOMPARE(archive_write_add_filter_zstd(writer),ARCHIVE_OK);
+            QCOMPARE(archive_write_open_memory(writer,bytes.data(),size_t(bytes.size()),&written),ARCHIVE_OK);
+            auto entry=archive_entry_new();archive_entry_set_pathname(entry,path.constData());
+            archive_entry_set_filetype(entry,AE_IFREG);archive_entry_set_perm(entry,0644);archive_entry_set_size(entry,id.size());
+            QCOMPARE(archive_write_header(writer,entry),ARCHIVE_OK);
+            QCOMPARE(archive_write_data(writer,id.constData(),id.size()),id.size());archive_entry_free(entry);
+            QCOMPARE(archive_write_close(writer),ARCHIVE_OK);archive_write_free(writer);
+            bytes.resize(qsizetype(written));
+            u.splitArchives.insert(QString::fromLatin1(name),bytes);
+            u.deltaLinks+="<file name=\""+name+"\"><size>"+QByteArray::number(bytes.size())+"</size><hash type=\"sha-256\">"
+                +QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex()+"</hash><url>https://cdncf.moecube.com/"+name+"</url></file>";
+        }
+        u.deltaLinks+="</metalink>";
+        QVERIFY_EXCEPTION_THROWN(sidera::parseResourcePackages(u.deltaLinks),std::runtime_error);
+        u.setLocalLibrary({t.path(),{}});execute(u);
+        QCOMPARE(QJsonDocument::fromJson(u.firstDelta).array().size(),163);
+        QVERIFY(u.linkPorts.isEmpty());
+        QVERIFY2(u.succeeded,qPrintable(u.error));
+        QCOMPARE(u.deltaPorts,QList<int>{443});
+        QCOMPARE(u.extraDeltaPorts,QList<int>{443});
+        QCOMPARE(u.downloads,164); // 另有旧录像兼容脚本
+        QVERIFY(QFileInfo::exists(u.resultRoot+"/pics/5162.jpg"));
+    }
+    void retryOnlyMissingFiles_data() {
+        QTest::addColumn<int>("failures");
+        QTest::newRow("invalid-links")<<-1;
+        QTest::newRow("alternate")<<1;
+        QTest::newRow("retry-primary")<<2;
+    }
+    void retryOnlyMissingFiles() {
+        QFETCH(int,failures);
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        QVERIFY(QFile::remove(t.path()+"/ygopro/pics/123.jpg"));
+        u.invalidFirstDelta=failures<0;
+        u.deltaFailures=qMax(failures,0);
+        u.setLocalLibrary({t.path(),{}});execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
+        QVERIFY(u.linkPorts.isEmpty());
+        QCOMPARE(u.deltaPorts,QList<int>({443,444,443}).mid(0,qAbs(failures)+1));
+        for(const auto& body:u.deltaBodies)QCOMPARE(body,QByteArray("[\"pics/123.jpg\"]"));
+        QVERIFY(QFileInfo::exists(u.resultRoot+"/pics/123.jpg"));
+    }
+    void cancelDuringDeltaDoesNotRetryOrDownloadFull() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        QVERIFY(QFile::remove(t.path()+"/ygopro/pics/123.jpg"));
+        u.cancelDelta=true;
+        u.setLocalLibrary({t.path(),{}});execute(u);
+        QVERIFY(!u.succeeded);QCOMPARE(u.deltaPorts,QList<int>{443});QVERIFY(u.linkPorts.isEmpty());
+        QCOMPARE(u.downloads,0);QVERIFY(sidera::activeResourceRoot(u.home()).isEmpty());
+    }
+    void cancelDeltaBackoffKeepsLocalFiles() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
+        QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
+        QVERIFY(QFile::remove(t.path()+"/ygopro/pics/123.jpg"));
+        u.deltaUnavailable=true;
+        connect(&u,&sidera::ResourceUpdate::progress,this,[&](const QString& text,double){
+            if(text.startsWith("正在重新获取"))u.requestInterruption();
+        },Qt::DirectConnection);
+        u.setLocalLibrary({t.path(),{}});execute(u);
+        QVERIFY(!u.succeeded);QCOMPARE(u.deltaPorts,QList<int>{443});QVERIFY(u.linkPorts.isEmpty());
+        QCOMPARE(u.downloads,0);QVERIFY(QFileInfo::exists(t.filePath("ygopro/cards.cdb")));
+    }
+    void installedDeltaFailureKeepsActiveSnapshot() {
+        QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());execute(u);
+        QVERIFY2(u.succeeded,qPrintable(u.error));
+        const auto previous=u.resultRoot;
+        u.linkPorts.clear();u.deltaUnavailable=true;
+        prepareFixture(u,t.path(),2);execute(u);
+        QVERIFY(!u.succeeded);QCOMPARE(u.deltaPorts,QList<int>({443,444,443}));
+        QVERIFY(u.linkPorts.isEmpty());QCOMPARE(sidera::activeResourceRoot(u.home()),previous);
+    }
     void localDeltaUnavailableUsesFullList() {
         QTemporaryDir t;FixtureUpdate u(t.path()+"/home");prepareFixture(u,t.path());
         QVERIFY(QDir().rename(t.path()+"/source",t.path()+"/ygopro"));
@@ -449,6 +546,7 @@ private slots:
         u.deltaUnavailable=true;
         u.setLocalLibrary({t.path(),{}});execute(u);QVERIFY2(u.succeeded,qPrintable(u.error));
         QCOMPARE(u.firstDelta,QByteArray("[\"pics/123.jpg\"]"));
+        QCOMPARE(u.deltaPorts,QList<int>({443,444,443}));
         QCOMPARE(u.linkPorts.size(),1);
         QVERIFY(QFileInfo::exists(u.resultRoot+"/pics/123.jpg"));
     }
@@ -806,6 +904,7 @@ private slots:
         QCOMPARE(sidera::activeSuperPreRoot(update.home()),original);
         update.corrupt=false;execute(update);QVERIFY2(update.succeeded,qPrintable(update.error));
         QVERIFY(sidera::activeSuperPreRoot(update.home())!=original);QCOMPARE(update.resultRoot,base);
+        QCOMPARE(update.extraDeltaPorts.last(),443);
         QCOMPARE(sidera::replayScriptRoot(update.home()),compat);
         update.baseUnavailable=false;update.checkOnly=true;execute(update);QVERIFY(update.succeeded);QVERIFY(update.changes.isEmpty());
     }
@@ -953,6 +1052,7 @@ private slots:
         update.extraChecksums=QByteArray(replayScripts::procedureHash)+"  "+replayScripts::procedurePath+"\n";
         update.startReplayCompatibility();QVERIFY(update.wait(10000));
         QVERIFY(!update.succeeded);QCOMPARE(update.extraRequests,requests+1);
+        QCOMPARE(update.extraDeltaPorts.last(),443);
         QVERIFY(!replayScripts::hasProcedure(update.home()));
         QVERIFY(!QFileInfo::exists(replayScripts::procedureFile(update.home())));
         QCOMPARE(activeResourceRoot(update.home()),normal);

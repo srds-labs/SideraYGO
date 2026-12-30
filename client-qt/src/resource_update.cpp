@@ -377,9 +377,7 @@ void extractPackage(const QString& archivePath,const QString& destination,const 
     }
 }
 QString api(const QString& kind,const QString& module,const QString& version) {
-    // 只读接口优先标准 HTTPS。增量包创建保留原来的 POST 地址，不自动重发。
-    const QString server=kind=="update"?"https://sapi.moecube.com:444":"https://sapi.moecube.com";
-    return server+"/release/update/"+kind+"/"+module+"/"+version+"?platform=win32&locale=zh-CN&arch=x64";
+    return "https://sapi.moecube.com/release/update/"+kind+"/"+module+"/"+version+"?platform=win32&locale=zh-CN&arch=x64";
 }
 QList<QUrl> downloadSources(const ResourcePackage& package) {
     auto sources=package.urls;
@@ -524,7 +522,7 @@ QMap<QString,QByteArray> resourceScriptChecksums(const QByteArray& data,bool exp
 QMap<QString,QByteArray> parseResourceChecksums(const QByteArray& data) {
     return resourceFiles(data,false);
 }
-static QList<ResourcePackage> readPackageLinks(const QByteArray& data,QStringList* trace) {
+static QList<ResourcePackage> readPackageLinks(const QByteArray& data,QStringList* trace,qsizetype maxPackages=100) {
     // 只复制固定分类，不记录地址、查询参数或 XML 正文。
     const auto invalid=[&](const char* reason,const QString& message) {
         if(trace) {
@@ -537,6 +535,7 @@ static QList<ResourcePackage> readPackageLinks(const QByteArray& data,QStringLis
     while(!xml.atEnd()) {
         xml.readNext();if(xml.isDTD() || xml.isEntityReference())invalid("entity",QStringLiteral("下载清单不允许实体声明。"));
         if(!xml.isStartElement() || xml.name()!=u"file")continue;
+        if(result.size()>=maxPackages)invalid("count",QStringLiteral("下载清单中的资源包数量异常。"));
         ResourcePackage item;item.name=xml.attributes().value("name").toString();
         if(!safeResourcePath(item.name) || item.name.contains('/') || !item.name.endsWith(".tar.zst") || names.contains(item.name))invalid("name",QStringLiteral("下载包名称无效。"));
         names.insert(item.name);
@@ -556,7 +555,7 @@ static QList<ResourcePackage> readPackageLinks(const QByteArray& data,QStringLis
         if(item.urls.isEmpty())invalid("no-allowed-url",QStringLiteral("下载清单中没有可用的官方地址。"));
         result.append(item);
     }
-    if(xml.hasError() || result.isEmpty() || result.size()>100)invalid("xml",QStringLiteral("下载清单不完整。"));
+    if(xml.hasError() || result.isEmpty())invalid("xml",QStringLiteral("下载清单不完整。"));
     return result;
 }
 QList<ResourcePackage> parseResourcePackages(const QByteArray& data) {
@@ -643,6 +642,35 @@ QByteArray ResourceUpdate::metadata(QNetworkAccessManager& network,const QUrl& u
     }
     fail(QStringLiteral("暂时无法获取%1，请稍后重试。").arg(label));return {};
 }
+QList<ResourcePackage> ResourceUpdate::incrementalPackages(QNetworkAccessManager& network,const QString& module,
+        const QString& version,const QJsonArray& changed,const QString& label,qint64 limit) {
+    const auto body=QJsonDocument(changed).toJson(QJsonDocument::Compact);
+    const auto primary=QUrl(api("update",module,version));
+    // 官方可能对每张卡图单独返回一个包。整包清单仍沿用原上限。
+    const auto maxPackages=qMax<qsizetype>(100,changed.size());
+    for(int attempt=0;attempt<3;++attempt) {
+        checkCancelled();
+        auto endpoint=primary;
+        if(attempt==1)endpoint.setPort(444);
+        if(attempt) {
+            emit progress(QStringLiteral("正在重新获取%1下载信息…").arg(label),-1);
+            // 先换端口，两个端口都失败后再给首选线路一次机会。
+            for(int i=0;i<(attempt==1?3:10);++i) {
+                QThread::msleep(100);
+                checkCancelled();
+            }
+        }
+        try {
+            const auto data=fetch(network,endpoint,limit,nullptr,body);
+            checkCancelled();
+            return readPackageLinks(data,&requestTrace,maxPackages);
+        } catch(const std::exception&) {
+            checkCancelled();
+        }
+    }
+    fail(QStringLiteral("暂时无法获取%1下载信息，请稍后重试。").arg(label));return {};
+}
+
 void ResourceUpdate::download(QNetworkAccessManager& network,const ResourcePackage& package,const QString& archive,
                               const QString& label,qint64 completed,qint64 total) {
     if(QFileInfo(archive).size()==package.size && digest(archive)==package.sha256)return;
@@ -831,12 +859,11 @@ void ResourceUpdate::install(QNetworkAccessManager& network,const QString& modul
         }
         if(packages.isEmpty() && (!initial || mixed)) {
             try {
-                packages=readPackageLinks(fetch(network,QUrl(api("update",module,version)),8*1024*1024,nullptr,
-                    QJsonDocument(changed).toJson(QJsonDocument::Compact)),&requestTrace);
+                packages=incrementalPackages(network,module,version,changed,label,8*1024*1024);
             } catch(const std::exception&) {
                 checkCancelled();
                 if(!initial)throw;
-                // 增量创建请求不重发，首装允许退回官方整包。
+                // 仅首装在两条线路重试耗尽后回退，已有安装保留原快照。
             }
         }
         if(packages.isEmpty())packages=full.isEmpty()?fullList():full;
@@ -925,8 +952,7 @@ void ResourceUpdate::installReplayProcedure() {
     const auto hashes=resourceFiles(data,true,true);
     const QString name=replayScripts::procedurePath;
     if(hashes.value(name)!=replayScripts::procedureHash)fail(QStringLiteral("旧版同调脚本清单不符。"));
-    const auto packages=readPackageLinks(fetch(network,QUrl(api("update","ygopro-super-pre","30.8")),
-        1024*1024,nullptr,QJsonDocument(QJsonArray{name}).toJson(QJsonDocument::Compact)),&requestTrace);
+    const auto packages=incrementalPackages(network,"ygopro-super-pre","30.8",QJsonArray{name},label,1024*1024);
     if(packages.size()!=1 || packages.first().size>20*1024*1024)fail(QStringLiteral("录像兼容包大小或数量异常。"));
     const auto& package=packages.first();
     const auto archive=root+"/"+package.name;
