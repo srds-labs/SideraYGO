@@ -2925,6 +2925,23 @@ Item {
                 verify(a.residue && a.residue.direct)
                 verifyStrikeContact(card,strike)
                 verify(player ? card.advance>0 : card.advance<0)
+                if(player===1) {
+                    // 定格在命中后约 43 ms。落点应亮起，光核下方的手牌不能被压暗。
+                    const burst=a.residue, glow=findChild(burst,"afterglow")
+                    glow.pause()
+                    burst.time=0.1
+                    const center=a.mapToItem(ui.contentItem,burst.cx,burst.cy)
+                    const x=Math.round(center.x*ratio), y=Math.round(center.y*ratio)
+                    const sampleY=Math.round((center.y+70*burst.unit)*ratio)
+                    let hit
+                    tryVerify(()=>{
+                        hit=grabImage(ui.contentItem)
+                        return hit.red(x,y)>230 && hit.green(x,y)>210
+                    },1000,"直攻落点应有金白闪光")
+                    verify(hit.red(x,sampleY)>=frame.red(x,sampleY)-8,
+                        "直攻命中时手牌变暗："+frame.red(x,sampleY)+" → "+hit.red(x,sampleY))
+                    glow.resume()
+                }
                 strike.flow=0.68
                 const point=strike.mapToItem(a,strike.span,0)
                 const expected=table.mapToItem(a,table.width/2,player ? table.height-26 : 6)
