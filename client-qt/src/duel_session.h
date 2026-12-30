@@ -304,6 +304,7 @@ private:
     DuelJournal otherReplayJournal_;
     void recordReplayEvent(const QByteArray& message,quint32 source=0);
     bool animationBusy_=false;
+    bool pendingReplayStep_=false;
     int replayPosition_=0,replayPerspective_=0,replayWinner_=-1;
     double replaySpeed_=1;
     // 回看游标独立，实时场面始终继续结算。

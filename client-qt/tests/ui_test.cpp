@@ -51,6 +51,7 @@ public slots:
         if(!file.open(QIODevice::WriteOnly) || file.write(bytes)!=bytes.size())return {};
         return QUrl::fromLocalFile(file.fileName());
     }
+    QUrl fixtureDataRoot() const {return QUrl::fromLocalFile(directory_.path());}
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     QString enginePath() {return controller_.duelSession().engineProgram();}
     QString stageEngineUpdate() {

@@ -343,18 +343,21 @@ QVariantList ClientController::deckFiles() const {
         const auto path=files.next();const auto info=files.fileInfo();const auto name=folder.relativeFilePath(path).chopped(4);
         const auto modified=info.lastModified().toLocalTime().toString("yyyy-MM-dd HH:mm");
         // 仍逐次枚举文件以识别外部增删。仅读取变化的牌表，预览和打开始终读原文件。
-        BoxCacheEntry box{info.lastModified().toMSecsSinceEpoch(),info.birthTime().toMSecsSinceEpoch(),info.size(),{}};
+        BoxCacheEntry box{info.lastModified().toMSecsSinceEpoch(),info.birthTime().toMSecsSinceEpoch(),info.size(),{}, {}};
         const auto old=deckBoxes_.constFind(path);
         if(old!=deckBoxes_.cend() && old->modified==box.modified && old->created==box.created && old->size==box.size)
-            box.kind=old->kind;
+            box=old.value();
         else {
             DeckList deck;QString error;
-            if(DeckList::read(QUrl::fromLocalFile(path),deck,error))
+            if(DeckList::read(QUrl::fromLocalFile(path),deck,error)) {
                 box.kind=deck.boxKind([this](quint32 code){return catalog_.cardType(code);});
+                box.counts=QStringLiteral("%1 / %2 / %3").arg(deck.zones[0].size())
+                    .arg(deck.zones[1].size()).arg(deck.zones[2].size());
+            }
         }
         if(!box.kind.isEmpty())current.insert(path,box);
         const auto kind=box.kind.isEmpty()?QStringLiteral("normal"):box.kind;
-        result.append(QVariantMap{{"name",name},{"boxKind",kind},{"displayName",name+"  ·  "+modified},{"file",QUrl::fromLocalFile(path)},
+        result.append(QVariantMap{{"name",name},{"boxKind",kind},{"counts",box.counts},{"displayName",name+"  ·  "+modified},{"file",QUrl::fromLocalFile(path)},
             {"modified",modified},{"modifiedAt",info.lastModified().toMSecsSinceEpoch()},{"created",info.birthTime().toLocalTime().toString("yyyy-MM-dd HH:mm")}});
     }
     deckBoxes_.swap(current);
@@ -368,6 +371,9 @@ QVariantList ClientController::deckFiles() const {
 QVariantList ClientController::previewDeck(const QUrl& file) const {
     // 悬停只读取临时文档，不更换当前构筑，也不触碰未保存的编辑。
     DeckDocument preview;preview.cardInfo=[this](quint32 code){return catalog_.card(code);};
+    // 切换预览时和当前牌表使用同一张禁限表，避免同一张卡的限制数发生变化。
+    preview.setBanlists(deckEditor_.banlists());
+    preview.setBanlistIndex(deckEditor_.banlistIndex());
     return preview.open(file)?preview.sections():QVariantList{};
 }
 QVariantList ClientController::banlists() const {

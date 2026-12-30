@@ -483,7 +483,7 @@ Control {
             Item { id: waves; z: 1000; enabled: false; width: rail.contentWidth; height: rail.contentHeight }
             Repeater {
                 model: tray.entries.length
-                delegate: Item {
+                delegate: Loader {
                     id: slot
                     required property int index
                     readonly property var entry: tray.entries[index] || ({})
@@ -501,12 +501,19 @@ Control {
                             rail.height - cardBar.hitSize - height)
                     width: tray.tileWidth
                     height: tray.tileHeight
-                    z: tile.hovered || tile.actionMenuOpen ? 500 : tile.related || tile.effectActive ? 200 + position : position
+                    // 长墓地和除外区只提前准备视口两端各一张。保留可响应项及按住的卡，滚动不丢本次操作。
+                    property bool interacting: false
+                    active: !tray.newestFirst || tray.entries.length<=12 || playable || !!entry.chain
+                        || (tray.pileOffsets.length===tray.entries.length
+                            && tray.pileOffsets[position]+rail.startX+2*width>=rail.contentX
+                            && tray.pileOffsets[position]+rail.startX-width<=rail.contentX+rail.width)
+                        || interacting
+                    z: item?.hovered || item?.actionMenuOpen ? 500 : item?.related || item?.effectActive ? 200 + position : position
                     Item {
                         id: wave
                         parent: waves
-                        x: slot.x + tile.x; y: slot.y
-                        width: tile.width; height: tile.height
+                        x: slot.x; y: slot.y
+                        width: slot.width; height: slot.height
                     }
                     Label {
                         objectName: "materialSource"
@@ -514,7 +521,7 @@ Control {
                         text: visible ? tray.sourceLabel(slot.entry) : ""
                         anchors.top: parent.bottom
                         anchors.topMargin: 5
-                        width: tile.width
+                        width: slot.width
                         horizontalAlignment: Text.AlignHCenter
                         font.pixelSize: 16
                         font.weight: Font.DemiBold
@@ -522,13 +529,11 @@ Control {
                         minimumPixelSize: 12
                         color: slot.entry.relativePlayer === 1 ? Theme.opponent : Theme.own
                     }
-                    CardTile {
+                    sourceComponent: CardTile {
                         id: tile
                         objectName: tray.replayDeck ? "replayDeckCard-" + slot.index
                             : tray.overlay ? "overlayCard-" + slot.entry.card.instance : tray.mainDeck ? "remainingCard-" + slot.entry.code : tray.extra ? "extraDeckCard-" + slot.entry.sequence
                             : tray.browsing ? "card-" + (cardData.instance || 0) : "galleryCard-" + (slot.entry.index ?? slot.index)
-                        width: tray.tileWidth; height: tray.tileHeight
-                        anchors.horizontalCenter: parent.horizontalCenter
                         compact: true
                         // 场面快照会重建条目。卡号不变时保留原卡图和悬停详情。
                         readonly property int lookupCode: slot.entry.code || 0
@@ -575,6 +580,8 @@ Control {
                                 }
                             }
                         }
+                        onPressedChanged: slot.interacting=pressed || actionMenuOpen
+                        onActionMenuOpenChanged: slot.interacting=pressed || actionMenuOpen
                         property var pressedEntry
                         onPressed: pressedEntry = slot.entry
                         onClicked: if (pressedEntry === slot.entry) tray.activate(slot.entry,tile)

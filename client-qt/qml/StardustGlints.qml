@@ -6,6 +6,7 @@ Canvas {
     required property real angle
     required property real lift
     antialiasing: true
+    renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
     onAngleChanged: requestPaint()
     onLiftChanged: requestPaint()
     // 前两列是以 416 × 596 为基准的反光位置，第三列是接光角（百分之一弧度）。

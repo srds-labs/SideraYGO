@@ -57,7 +57,8 @@ qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0
     QML_FILES qml/CardImage.qml qml/CardDisplaySettings.qml qml/PracticePanel.qml qml/PracticeHandPicker.qml qml/LegacyImportDialog.qml qml/ResourceNotice.qml qml/Main.qml qml/HomeTransition.qml qml/ResourceStartup.qml qml/CardTile.qml qml/ZonePanel.qml qml/FieldRow.qml qml/DuelField.qml
-    qml/SpectatorBar.qml qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
+    qml/SpectatorBar.qml qml/Observatory.qml qml/StudyDesk.qml qml/MatBinding.qml qml/DuelWindow.qml qml/HomeLadder.qml qml/WatchList.qml qml/WatchEye.qml
+    qml/RankingDialog.qml qml/RankingDeck.qml qml/RankingArt.qml
     qml/WindowSettings.qml qml/ClientUpdateProgress.qml qml/ReleaseNotes.qml
     qml/DeckReveal.qml qml/FrameWorkQueue.qml
     qml/StartupLogo.qml
@@ -85,6 +86,15 @@ qt_add_qml_module(SideraYGO
     qml/art/emotes/angry.png qml/art/emotes/rage.png qml/art/emotes/sneaky.png qml/art/emotes/obedient.png
     qml/art/emotes/good.png qml/art/emotes/cool.png qml/art/emotes/despise.png qml/art/emotes/shy.png
     qml/art/sidera.ico qml/art/stardust.png qml/art/stardust-violet.png
+    qml/art/observatory/reading.webp qml/art/observatory/compass.webp
+    qml/art/observatory/foil.webp qml/art/observatory/inscriptions.png
+    qml/art/observatory/trays.png qml/art/observatory/front.png
+    qml/art/observatory/rays.webp qml/art/observatory/gleam.webp
+    qml/art/observatory/felt.webp qml/art/observatory/binding.webp
+    qml/art/observatory/walnut.webp qml/art/observatory/wood.webp
+    qml/art/observatory/rail.webp
+    qml/art/observatory/bookmark0.webp qml/art/observatory/bookmark1.webp
+    qml/art/observatory/bookmark2.webp qml/art/observatory/bookmark3.webp
     qml/art/deck-underlight.png
     qml/art/dice/blue-1.webp qml/art/dice/blue-2.webp qml/art/dice/blue-3.webp
     qml/art/dice/blue-4.webp qml/art/dice/blue-5.webp qml/art/dice/blue-6.webp
@@ -150,7 +160,7 @@ if(BUILD_TESTING)
     sidera_test(sidera_match_session_ui sidera_client_ui_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/match-qml")
     set_tests_properties(sidera_match_session_ui PROPERTIES TIMEOUT 60 ENVIRONMENT "QML_DISABLE_DISK_CACHE=1")
     # 翻牌用例打开真实引擎的动画计时，单独运行以免改变其他练习用例的默认时序。
-    sidera_test(sidera_deck_reveal_ui sidera_client_ui_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/deck-reveal-qml")
+    sidera_test(sidera_deck_reveal_ui sidera_client_ui_tests -input "${CMAKE_CURRENT_SOURCE_DIR}/tests/deck-reveal-qml" -o "${CMAKE_CURRENT_BINARY_DIR}/deck-reveal-ui-test-results.txt,txt")
     set_tests_properties(sidera_deck_reveal_ui PROPERTIES TIMEOUT 90 ENVIRONMENT "QML_DISABLE_DISK_CACHE=1")
     if(WIN32)
         set_property(TEST sidera_client_ui sidera_client_practice_ui sidera_match_session_ui sidera_deck_reveal_ui APPEND PROPERTY ENVIRONMENT "QT_QPA_FONTDIR=$ENV{SystemRoot}/Fonts")

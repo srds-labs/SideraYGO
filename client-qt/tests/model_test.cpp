@@ -675,6 +675,25 @@ private slots:
         QCOMPARE(muted.soundVolume(),0);
         QCOMPARE(DuelAudio().soundVolume(),100);
     }
+    void audioQueueSwitchesWithoutOpeningDevice() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("SoundQueue");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
+        DuelAudio audio;
+        audio.setRoot(dir.path());
+        audio.setSoundVolume(85);
+        for(int i=0;i<100;++i) {
+            audio.play({dir.filePath("absent.wav")});
+            if(i==30)audio.setScene("duel");
+            if(i==50)audio.setRoot(dir.path());
+            if(i==70)audio.setScene("advantage");
+        }
+        // 清空已排队的查询后切到视频混音。无音效文件，不能访问实际播放设备。
+        QVERIFY(audio.startOffline());
+        QCOMPARE(audio.mixFrames(512),QByteArray(2048,0));
+    }
     void liveSoundVolumeMix() {
         // 离线播放固定振幅的单声道 PCM，留出混音器平滑过渡的时间。
         QTemporaryDir dir;QVERIFY(dir.isValid());
@@ -1711,13 +1730,14 @@ private slots:
         QFile file(dir.filePath("deck/test.ydk"));
         for(int i=0;i<3;++i) {
             QVERIFY(file.open(QIODevice::ReadWrite|QIODevice::Truncate));
-            file.write(i==1?"#main\n89631139\n#extra\n!side\n":"#main\n10045474\n#extra\n!side\n");
+            file.write(i==1?"#main\n89631139\n#extra\n!side\n10045474\n":"#main\n10045474\n#extra\n89631139\n!side\n");
             QVERIFY(file.setFileTime(QDateTime(QDate(2026,1,i+1),QTime(12,0)),QFileDevice::FileModificationTime));
             file.close();
             for(int read=0;read<2;++read) {
                 const auto files=client.deckFiles();
                 QCOMPARE(files.size(),1);
                 QCOMPARE(files.first().toMap()["boxKind"].toString(),i==1?QString("normal"):QString("effect"));
+                QCOMPARE(files.first().toMap()["counts"].toString(),i==1?QString("1 / 0 / 1"):QString("1 / 1 / 0"));
             }
         }
         QVERIFY(QDir().mkpath(dir.filePath("deck/sub")));

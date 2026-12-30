@@ -7,6 +7,41 @@ Item {
     TestCase {
         name:"DeckReveal"
         when:windowShown
+        function test_sharedPile_data() { return [5,20,40].map(count=>({tag:String(count),count})) }
+        function test_sharedPile(data) {
+            const wave=findChild(ui.contentItem,"deckReveal")
+            const surface=findChild(ui.contentItem,"duelAnimations")
+            const cards=Array.from({length:data.count},(_,i)=>({instance:900+i,known:false,faceDown:true}))
+            const initialWidth=ui.width
+            let calls=0
+            wave.locate=spot=>{++calls;return surface.locate(spot)}
+            try {
+                wave.open({cards,player:0,count:40,open:2500})
+                const first=findChild(wave,"revealedCard-0").parent
+                const last=findChild(wave,"revealedCard-"+(data.count-1)).parent
+                calls=0
+                wave.elapsed=100
+                verify(first.pose.center.x<last.pose.center.x || first.pose.center.y<last.pose.center.y)
+                compare(calls,1,"同一批同一帧只定位一次")
+                wave.elapsed=290
+                verify(first.pose && last.pose)
+                compare(calls,1,"完全摊开无需重复投影")
+                wave.returning=0.5
+                verify(first.pose && last.pose)
+                compare(calls,2,"回收时恢复共享堆顶")
+                const oldWidth=wave.width
+                ui.width=initialWidth-120
+                tryVerify(()=>wave.width!==oldWidth && calls>2,3000,"更新实际内容区后须重新定位堆顶")
+                waitForRendering(ui.contentItem)
+                const expected=surface.locate({player:0,location:1,count:40})
+                fuzzyCompare(wave.pilePose.center.x,expected.center.x,0.1)
+                fuzzyCompare(wave.pilePose.center.y,expected.center.y,0.1)
+            } finally {
+                wave.clear()
+                ui.width=initialWidth
+                wave.locate=Qt.binding(()=>surface.locate)
+            }
+        }
         function test_excavate_data() {
             return [{tag:"six",count:6,reversed:false},{tag:"reversed",count:3,reversed:true},
                 {tag:"duality",count:3,reversed:false,shuffle:true}]

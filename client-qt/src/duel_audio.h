@@ -2,6 +2,9 @@
 #include <QObject>
 #include <QTimer>
 #include <memory>
+#include <QThreadPool>
+#include <functional>
+#include <atomic>
 
 namespace sidera {
 // 复用仓库已使用的 miniaudio；资源只读，音频设备不可用时不影响决斗。
@@ -23,13 +26,14 @@ signals:
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
-    QString root_,scene_,currentTrack_;
+    QThreadPool queue_;
+    std::atomic<int> pendingEffects_{0};
+    bool offline_=false,workerStarted_=false;
+    void stopWorker();
+    QString root_,scene_;
     QTimer timer_;
-    bool musicEnabled_=true;
     int soundVolume_=100;
-    float musicVolume_=1;
     void applySoundVolume(int percent);
-    bool initialize();
-    void refresh();
+    void dispatch(std::function<void(Impl&)> command);
 };
 }
