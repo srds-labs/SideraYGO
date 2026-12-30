@@ -696,6 +696,7 @@ Item {
                 visible: false
                 record: dissolve.concealed ? null : dissolve.card
                 fallback:dissolve.concealed ? Theme.backSource(dissolve.backPath) : (dissolve.card.image || "")
+                fillMode: dissolve.concealed ? Image.Stretch : Image.PreserveAspectFit
                 sourceSize:Qt.size(354,508); asynchronous:true; cache:true; mipmap:true
             }
             // 小片按错开的节奏向上收散，保留完整卡图直到各片开始离开。
@@ -709,7 +710,8 @@ Item {
                     width:177/4;height:254/6;clip:true;opacity:1-amount
                     Image {
                         id: fragment
-                        source: dissolveFace.source
+                        source: dissolveFace.displayedSource
+                        fillMode: dissolveFace.fillMode
                         x:-(parent.index%4)*177/4;y:-Math.floor(parent.index/4)*254/6
                         width:177;height:254
                         sourceSize:Qt.size(354,508);asynchronous:true;cache:true;mipmap:true
@@ -741,14 +743,17 @@ Item {
             anchors.fill: parent; compact: true
             knownBackAmount: flight?.shownBack ?? 0
             asyncPreview: !Window.window?.videoRendering
-            // 只预读即将公开的本地小图，复用 CardFace 的解码尺寸。卡背、里侧除外和不可查看的牌不请求。
+            // 只预读即将公开牌的本地图。高清由实际卡面和最近解码缓存复用，批量飞行不重复请求。
             Image {
                 objectName: "flightPreview"
                 visible: false
                 asynchronous: true
-                sourceSize: Qt.size(177,254)
+                sourceSize: Qt.size(354,508)
+                mipmap: true
+                fillMode: Image.PreserveAspectFit
                 source: flight && flight.flip && !flight.turningDown
                     && !flight.finalCard.viewLocked && !flight.finalCard.faceDown
+                    && flight.finalCard.known !== false && flight.finalCard.kind !== "hidden"
                     ? flight.finalCard.image || "" : ""
             }
             cardData: !flight ? ({empty:true}) : flight.knownSet ? flight.finalCard

@@ -12,7 +12,7 @@ Item {
     property string backPath: ""
     readonly property bool emptySlot: cardData.empty === true
     readonly property alias image: artwork
-    readonly property bool artworkReady: artwork.status === Image.Ready || previewArt.status === Image.Ready
+    readonly property bool artworkReady: artwork.imageAvailable || previewArt.status === Image.Ready
     CardImage {
         id: artwork
         objectName: "cardArtwork"
@@ -26,16 +26,13 @@ Item {
         sourceSize: Qt.size(354,508)
         mipmap: true
         antialiasing: face.concealed
-        visible: status === Image.Ready
     }
-    // 高清缓存仍需异步解码。只在等待时读当前卡的小图，切卡或盖牌不沿用旧正面。
+    // 仅静态预览和逐帧导出需要立即拿到首张本地图。异步入口与飞牌共用上面的解码尺寸。
     Image {
         id: previewArt
-        // 批量飞行期间不在界面线程解码。静态卡片仍保证立即显示本地小图。
-        asynchronous: face.asyncPreview
         anchors.fill: artwork
-        source: !face.concealed && !face.emptySlot
-            && (artwork.status === Image.Loading || artwork.status === Image.Error)
+        source: !face.asyncPreview && !face.concealed && !face.emptySlot
+            && !artwork.imageAvailable && artwork.loading
             ? face.cardData.image || "" : ""
         sourceSize: Qt.size(177, 254)
         fillMode: Image.PreserveAspectFit
@@ -44,7 +41,7 @@ Item {
     Loader {
         anchors.fill: parent
         z: 1
-        active: !face.artworkReady && (!face.emptySlot || face.visible)
+        active: !face.artworkReady && !artwork.loading && (!face.emptySlot || face.visible)
         sourceComponent: Item {
             id: placeholder
             // 卡图本身在边框内等比显示。只有缺图文字可能越界，避免每张卡单独裁剪。

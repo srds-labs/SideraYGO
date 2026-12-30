@@ -16,7 +16,7 @@ Item {
     Component {
         id: card
         App.CardTile {
-            property var client: ({cardDisplay: mockDisplay})
+            property var client: ({cardDisplay: mockDisplay,session:{request:{}}})
             anchors.fill: parent
         }
     }
@@ -36,7 +36,10 @@ Item {
     TestCase {
         name: "CardLoading"
         when: windowShown
-        function init() { mockDisplay.cache = ({}) }
+        function init() {
+            mockDisplay.pictures = "ygopro"
+            mockDisplay.cache = ({})
+        }
 
         function test_projectionHover() {
             const data = client.cardInfo(46986414)
@@ -175,6 +178,127 @@ Item {
             tile.cardData = {kind: "hidden", known: false, code: next.code}
             wait(50)
             verify(!tile.artworkReady, "切到未知卡后不回填正面")
+        }
+
+        function test_stableUpgrade_data() {
+            return [{tag:"对局与详情",component:card}, {tag:"组卡与换备",component:thumbnail}]
+        }
+        function test_stableUpgrade(row) {
+            // 用有纹理的图片捕获尺寸变化。纯色图和 artworkReady 都分不出是否退回小图。
+            const data = {code: 89631139, name: "A", image: Qt.resolvedUrl("../../qml/art/astral.jpg").toString()}
+            const tile = createTemporaryObject(row.component, scene, {cardData:data})
+            const image = findChild(tile, "cardArtwork")
+            tryCompare(image, "status", Image.Ready)
+            const before = grabImage(tile)
+            mockDisplay.cache[data.code] = testDriver.avatarFixtureEndpoint() + "art/slow-upgrade-" + row.tag
+            mockDisplay.pictureReady(data.code)
+            compare(image.status, Image.Loading)
+            verify(tile.artworkReady)
+            verify(grabImage(tile).equals(before), "等待高清时必须逐像素保留当前卡面")
+            tryCompare(image,"status",Image.Ready)
+            verify(grabImage(tile).pixel(70,80).b > 0.95)
+        }
+
+        function test_sameCardAndReuse() {
+            mouseMove(scene,-5,-5)
+            const first = client.cardInfo(14558127)
+            const next = client.cardInfo(89631139)
+            const base = testDriver.avatarFixtureEndpoint() + "art/"
+            mockDisplay.cache[first.code] = base + "first"
+            const tile = createTemporaryObject(card, scene, {cardData:first, asyncPreview:true, enabled:false})
+            const image = findChild(tile, "cardArtwork")
+            tryCompare(image, "status", Image.Ready)
+            const hd = grabImage(tile)
+            verify(hd.pixel(70,80).r > 0.95)
+            for (let i = 0; i < 5; ++i) {
+                tile.cardData = Object.assign({},first,{instance:i})
+                mockDisplay.pictureReady(first.code)
+                compare(image.status,Image.Ready)
+                verify(grabImage(tile).equals(hd))
+            }
+            mockDisplay.cache[first.code] = base + "slow-replace"
+            mockDisplay.pictureReady(first.code)
+            compare(image.status,Image.Loading)
+            verify(grabImage(tile).equals(hd), "同卡新图未就绪时保持高清")
+            tile.cardData = next
+            tryCompare(image,"status",Image.Ready)
+            fuzzyCompare(grabImage(tile).pixel(70,80).r,0xad/255,0.03)
+            tile.cardData = first
+            tile.cardData = {kind:"hidden",known:false,code:first.code,image:first.image}
+            wait(550)
+            compare(image.number,0)
+            verify(!tile.artworkReady, "复用为暗牌后迟到的请求不能显示")
+        }
+
+        function test_diskCacheHandoff() {
+            const display = testDriver.offlineCardDisplay(1)
+            verify(!!display)
+            compare(display.pictures,"ygopro")
+            const context = {cardDisplay:display}
+            const data = client.cardInfo(89631139)
+            const home = createTemporaryObject(projection,scene,{client:context,sections:[{cards:[data]}]})
+            tryVerify(() => findChild(home,"projectedArtwork")?.faceUrl.endsWith("89631139.webp"))
+            const hd = findChild(home,"projectedArtwork")
+            tryCompare(hd,"status",Image.Ready)
+            verify(hd.source.toString().startsWith("image://cardpicture/"))
+            const editor = createTemporaryObject(thumbnail,scene,{client:context,cardData:data})
+            compare(findChild(editor,"cardArtwork").status,Image.Ready)
+            const hand = createTemporaryObject(card,scene,{client:context,cardData:data,asyncPreview:true})
+            const art = findChild(hand,"cardArtwork")
+            const other = client.cardInfo(14558127)
+            for (let i = 0; i < 6; ++i) {
+                compare(art.status, Image.Ready)
+                fuzzyCompare(grabImage(hand).pixel(70,80).r,0x49/255,0.03)
+                hand.cardData = other
+                tryCompare(art,"status",Image.Ready)
+                fuzzyCompare(grabImage(hand).pixel(70,80).r,0xad/255,0.03)
+                hand.cardData = data
+            }
+        }
+
+        function test_failedUpgrade() {
+            const data = client.cardInfo(14558127)
+            const tile = createTemporaryObject(thumbnail,scene,{cardData:data})
+            const image = findChild(tile,"cardArtwork")
+            const endpoint = testDriver.avatarFixtureEndpoint()
+            tryCompare(image,"status",Image.Ready)
+            // 无高清时保留本地图，有高清时保留上次成功解码的版本。
+            for (const variant of ["local","hd"]) {
+                if (variant==="hd") {
+                    mockDisplay.cache[data.code]=endpoint+"art/hd"
+                    mockDisplay.pictureReady(data.code)
+                    tryCompare(image,"status",Image.Ready)
+                    verify(grabImage(tile).pixel(70,80).r > 0.95)
+                }
+                const before=grabImage(tile)
+                mockDisplay.cache[data.code]=endpoint+"missing-"+variant
+                ignoreWarning(/QML CardImage: Error transferring http:\/\/127\.0\.0\.1:\d+\/missing-(local|hd) - server replied: Not Found/)
+                mockDisplay.pictureReady(data.code)
+                tryCompare(image,"status",Image.Error)
+                verify(tile.artworkReady)
+                verify(grabImage(tile).equals(before))
+            }
+        }
+
+        function test_changePictureSet() {
+            const data = client.cardInfo(14558127)
+            const base = testDriver.avatarFixtureEndpoint()+"art/"
+            mockDisplay.cache[data.code] = base+"slow-old-set"
+            const tile = createTemporaryObject(card,scene,{cardData:data,asyncPreview:true,enabled:false})
+            const image = findChild(tile,"cardArtwork")
+            compare(image.status,Image.Loading)
+            mockDisplay.pictures = "local"
+            tryCompare(image,"status",Image.Ready)
+            compare(image.source.toString(),data.image)
+            mockDisplay.cache[data.code] = base+"new-set"
+            mockDisplay.pictures = "jp"
+            tryCompare(image,"status",Image.Ready)
+            wait(550)
+            compare(image.displayedSource.toString(),base+"new-set")
+            verify(grabImage(tile).pixel(70,80).r > 0.95)
+            tile.cardData = Object.assign({},data,{known:false})
+            verify(!tile.artworkReady)
+            compare(image.number,0)
         }
     }
 }

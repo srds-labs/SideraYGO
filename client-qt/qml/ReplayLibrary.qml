@@ -465,14 +465,13 @@ AnimatedDialog {
                         id: face
                         anchors.fill: parent
                         record: thumb.card
-                        thumbnail: true
                         sourceSize.width: 128
                         asynchronous: true
                     }
                     Label {
                         anchors.fill: parent
                         anchors.margins: 2
-                        visible: !face.imageAvailable
+                        visible: !face.imageAvailable && !face.loading
                         text: thumb.card.name
                         textFormat: Text.PlainText
                         elide: Text.ElideRight

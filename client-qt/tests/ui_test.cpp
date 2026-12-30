@@ -52,6 +52,20 @@ public slots:
         return QUrl::fromLocalFile(file.fileName());
     }
     QUrl fixtureDataRoot() const {return QUrl::fromLocalFile(directory_.path());}
+    QObject* offlineCardDisplay(int count) {
+        const auto root=directory_.filePath("offline-art");
+        if(!QDir().mkpath(root+"/ygopro"))return nullptr;
+        QImage art(177,254,QImage::Format_RGB32);
+        for(int i=0;i<count;++i) {
+            const auto file=root+"/ygopro/"+QString::number(89631139+i)+".webp";
+            if(QFileInfo::exists(file))continue;
+            art.fill(QColor(i==0?0x49:(i%2?220:20), i+20, 90));
+            if(!art.save(file,"WEBP",100))return nullptr;
+        }
+        QQmlEngine::setObjectOwnership(&offlineDisplay_,QQmlEngine::CppOwnership);
+        offlineDisplay_.initialize(root,true);
+        return &offlineDisplay_;
+    }
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     QString enginePath() {return controller_.duelSession().engineProgram();}
     QString stageEngineUpdate() {
@@ -672,6 +686,7 @@ private:
     }
     QStringList sentChats_;
     QTemporaryDir directory_;
+    sidera::CardDisplay offlineDisplay_;
     sidera::ClientController controller_;
     QTcpServer server_;
     QTcpServer avatarServer_;

@@ -27,7 +27,6 @@ Item {
             matrix: Qt.matrix4x4(1,strip.slope,0,strip.slope * (image.y - strip.height / 2),
                                  0,1,0,0, 0,0,1,0, 0,0,0,1)
         }
-        thumbnail: true
         asynchronous: true
         sourceSize: Qt.size(354, 508)
         mipmap: true

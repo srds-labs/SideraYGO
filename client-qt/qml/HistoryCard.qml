@@ -81,7 +81,6 @@ AbstractButton {
                             : thumb.card?.image || ""
                         sourceSize.width: 144
                         asynchronous: true
-                        thumbnail: true
                     }
                 }
                 Rectangle {

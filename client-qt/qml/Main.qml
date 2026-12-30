@@ -10,6 +10,49 @@ ApplicationWindow {
     width: 1440
     height: 940
     readonly property var windowDisplay: client.createWindowDisplay(window)
+    // Qt 很快回收离开视口的图片。保留一副完整牌表的近期高清解码结果，
+    // 让重建的卡位、飞牌和详情共享它们。填充方式也参与 Qt 的缓存匹配。
+    readonly property Item cardImageCache: Item {
+        parent: window.contentItem
+        visible: false
+        readonly property var entries: new Map()
+        readonly property string root: client.dataRoot
+        readonly property string pictures: client.cardDisplay.pictures
+        // 只估算持有的解码像素，按实际屏幕缩放限制为 144 MiB 或 90 张。
+        readonly property real ratio: Screen.devicePixelRatio
+        readonly property int capacity: Math.min(90, Math.floor(144 * 1024 * 1024
+            / (Math.ceil(354 * ratio) * Math.ceil(508 * ratio) * 4)))
+        readonly property Component holder: Component {
+            Image {
+                visible: false; asynchronous: true; mipmap: true
+                fillMode: Image.PreserveAspectFit
+                sourceSize: Qt.size(354,508)
+            }
+        }
+        function keep(source) {
+            if (!capacity) return
+            const key = source.toString()
+            let item = entries.get(key)
+            if (item) entries.delete(key)
+            else if (entries.size >= capacity) {
+                const oldest = entries.keys().next().value
+                item = entries.get(oldest)
+                entries.delete(oldest)
+                item.source = source
+            } else item = holder.createObject(this,{source})
+            entries.set(key,item)
+        }
+        function clear() {
+            for (const item of entries.values()) {
+                item.source = ""
+                item.destroy()
+            }
+            entries.clear()
+        }
+        onRootChanged: clear()
+        onPicturesChanged: clear()
+        onRatioChanged: clear()
+    }
     // Qt 的 CloseOnPressOutside 也会响应右键。只有左键按下时才允许点外部收起。
     readonly property int popupPolicy: Popup.CloseOnEscape | (windowDisplay.dismissOnPress ? Popup.CloseOnPressOutside : 0)
     minimumWidth: windowDisplay.minimum.width

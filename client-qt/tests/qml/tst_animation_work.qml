@@ -154,8 +154,11 @@ Item {
             play(0,false)
             compare(layer.flights[0].presentedCard,face)
             verify(!!preview.source.toString())
+            compare(preview.sourceSize,findChild(face,"cardArtwork").sourceSize)
+            compare(preview.mipmap,findChild(face,"cardArtwork").mipmap)
             layer.flights[0].progress=0.95
             compare(face.cardData.code,89631139)
+            compare(preview.fillMode,findChild(face,"cardArtwork").fillMode)
             layer.clear()
             compare(face.flight,null)
             verify(face.cardData.empty)

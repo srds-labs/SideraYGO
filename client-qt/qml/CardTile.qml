@@ -54,7 +54,7 @@ AbstractButton {
     readonly property bool hoverRim: detailHovered && !emptySlot && (!!cardData.instance || !!waveSurface)
     readonly property bool artworkReady: surface.artworkReady
     readonly property bool emptySlot: cardData.empty === true
-    readonly property bool concealed: Theme.opaqueBack(cardData, knownBackAmount, Window.window)
+    readonly property bool concealed: cardData.known === false || Theme.opaqueBack(cardData, knownBackAmount, Window.window)
     implicitWidth: 70
     implicitHeight: implicitWidth * 254 / 177
     padding: 0

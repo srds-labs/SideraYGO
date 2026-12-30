@@ -12,6 +12,14 @@ Item {
     width: 1
     height: 1
     App.Main { id: ui; width: 1100; height: 760; avatarLookupEnabled: false }
+    Component {
+        id: cachedCard
+        App.DeckThumbnail {
+            required property var client
+            width: 95
+            height: 136
+        }
+    }
     Component { id: translationPanel; App.CardInformationPanel { width:310; height:690; inSidebar:true; stacked:true; card:({}) } }
     Component { id: playerHudComponent; App.DuelStatusPanel { width: 280; avatarLookupEnabled: false } }
     Component { id: playerHudBackdrop; Rectangle { color: Theme.canvas; z: 300 } }
@@ -514,6 +522,33 @@ Item {
                 testSession.request=({})
                 for(const binding of overrides)binding.destroy()
             }
+        }
+        function test_hdAfterSlotRecycling() {
+            const display = testDriver.offlineCardDisplay(96)
+            verify(!!display)
+            const base = client.cardInfo(89631139)
+            const data = i => Object.assign({},base,{code:base.code+i})
+            const tile = createTemporaryObject(cachedCard,ui.contentItem,{client:{cardDisplay:display},cardData:data(0)})
+            const image = findChild(tile,"cardArtwork")
+            // 反复复用唯一卡位，确保没有其他可见卡片碰巧为前一张保着纹理。
+            for (let i=0;i<96;++i) {
+                tile.cardData = data(i)
+                tryVerify(() => image.faceUrl.endsWith((base.code+i)+".webp") && image.status===Image.Ready)
+            }
+            tile.cardData = {empty:true}
+            const limit = ui.cardImageCache.capacity
+            compare(limit, Math.min(90, Math.floor(144*1024*1024 / (Math.ceil(354*ui.screen.devicePixelRatio)
+                * Math.ceil(508*ui.screen.devicePixelRatio) * 4))))
+            for (let i=96-limit;i<96;++i) {
+                tile.cardData = data(i)
+                compare(image.status,Image.Ready,"回看第 "+i+" 张时不得退到标清")
+                verify(image.faceUrl.endsWith((base.code+i)+".webp"))
+                if (i<98-limit || i>=94)
+                    fuzzyCompare(grabImage(tile).pixel(40,50).r,(i%2?220:20)/255,0.03)
+            }
+            compare(ui.cardImageCache.entries.size,limit)
+            ui.cardImageCache.clear()
+            compare(ui.cardImageCache.entries.size,0)
         }
         function test_projectionReplacesWholeDeckAfterImagesLoad() {
             const base=testDriver.avatarFixtureEndpoint()+"art/"

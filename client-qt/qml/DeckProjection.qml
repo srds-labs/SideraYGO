@@ -244,7 +244,7 @@ Item {
                             readonly property var cardData:section.modelData.cards[index] || ({})
                             readonly property bool hovered:false
                             readonly property bool artworkReady:art.imageAvailable
-                            readonly property bool artworkSettled:artworkReady || art.status!==Image.Loading
+                            readonly property bool artworkSettled:artworkReady || !art.loading
                             objectName:(table.front?"projectedDeckCard-":"loadingDeckCard-")+section.index+"-"+index
                             x:(index%section.columns)*section.step
                             y:Math.floor(index/section.columns)*height
@@ -262,14 +262,14 @@ Item {
                                     id:art;objectName:"projectedArtwork"
                                     x:0.5;y:0.5;width:tile.width-1;height:tile.height-1
                                     record:tile.cardData
-                                    thumbnail:true
                                     // 与组卡和对局共用解码缓存，打开当前卡组无需再读一遍。
                                     asynchronous:true;cache:true;mipmap:true;sourceSize:Qt.size(354,508)
                                     fillMode:Image.PreserveAspectFit
                                     onStatusChanged:Qt.callLater(projection.publishIfReady)
                                     onImageAvailableChanged:Qt.callLater(projection.publishIfReady)
+                                    onLoadingChanged:Qt.callLater(projection.publishIfReady)
                                 }
-                                Text {anchors.fill:parent;anchors.margins:2;visible:!tile.artworkReady && (art.status===Image.Error || art.status===Image.Null);text:tile.cardData.name || "";color:Theme.secondary;font.pixelSize:8;wrapMode:Text.WrapAnywhere;elide:Text.ElideRight}
+                                Text {anchors.fill:parent;anchors.margins:2;visible:!tile.artworkReady && !art.loading;text:tile.cardData.name || "";color:Theme.secondary;font.pixelSize:8;wrapMode:Text.WrapAnywhere;elide:Text.ElideRight}
                             }
                         }
                     }
