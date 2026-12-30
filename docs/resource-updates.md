@@ -104,14 +104,18 @@ CI 在编译缓存中单独保存第三方库的 CMake 能力检查和类型大�
 
 #### 下次推送内容
 
-- 首次安装时可按需补齐超过 100 张的缺失卡图。获取增量下载信息失败时先换线路重试，减少重复下载整套资源。
 - 首页牌表为空时可直接从文件、OURYGO 或 YDKe 链接、其他客户端导入。
-- 首次准备资源时优先查找 MyCard 记录的 YGOPro、YGOPro2 和 MDPro3 安装目录，复用与官方清单一致的文件。首页和设置可一起选择多个客户端的卡组和录像，重复内容只列一次。
 - 天梯排行同步官网前 100 名，可搜索玩家、卡组或 #名次。每行和右侧题图渐隐展示主系列代表卡，右侧牌表可点开卡片详情。进入组卡副本后返回排行，保留原来的筛选、选中玩家和滚动位置。
 - 首页与对局共用深青包边卡垫，首页格线按对局格位重新绘制。打开设置、更换或关闭背景时保留书房和入口，自选图片显示在窗外。
 - 首页改为天文台书房，牌表投影、观战、排行弹窗和四个书签入口随之调整（`51727a4a`，Build 21 锁版后合入）。
 
 #### 已发布版本
+
+- 2026-12-31 · v0.2.0 · Build 27 · [玩家更新日志](release-notes/27.txt) · [发布源码](https://github.com/srds-labs/SideraYGO/tree/c6e4ec1d34aad15778d6a77002e8c6699f2609d3) · [正式构建](https://github.com/srds-labs/SideraYGO/actions/runs/52830214726) · [GitHub 发行版](https://github.com/srds-labs/SideraYGO/releases/tag/build-27) · [Gitee 发行版](https://gitee.com/xyk_one/SideraYGO/releases/tag/build-27)
+- 发布整套卡图下载与直接显示、MyCard 三端资源复用和卡组录像导入、首装缺图和增量更新重试、组卡查卡、对局演出与长局性能、重连和回放改进。沿用 Build 25 首页。锁版后由 `d19b9792` 恢复开发首页，保留组卡详情修复、测试、前版核验和发行说明。
+- [Build 26](https://github.com/srds-labs/SideraYGO/actions/runs/52820835709) 在界面回归阶段停止，未签署、未发行，保留 Gitee 原标签。修复关闭组卡后延迟检索覆盖对局详情的问题，新增回归并保留原用例。Build 27 仅接受已发行的 Build 25 作为前版，源码对比 82 项，无移除项。
+- 正式构建通过全部 10 组回归、60 项 Python 测试、运行包切换、独立启动、签名升级和来源证明。GitHub、Gitee、官网匿名实下 `SideraYGO-Setup-Build-27.exe` 均为 47,101,748 字节，SHA-256 为 `194655d4672d843cb111c7b91b2b2c952ea57711bbdc873377771c3f61320de4`。线上清单验签通过。日本和香港线路均核对安装包与四个组件的分段、ETag 和跨域响应，以及四个组件的完整摘要。
+- 隔离的 Build 25 更新助手验签后下载 17,767,259 字节升级。另将官网下载的完整包解包，模拟原目录覆盖，未执行 NSIS 注册表和快捷方式写入。两条路径均核对新旧版本各 1,402 个文件、回退指针、启动器、引擎、首页和 14,949、15,250 张卡的两套测试卡库，卡组、录像及设置样本保持不变。
 
 - 2026-12-31 · v0.2.0 · Build 25 · [玩家更新日志](release-notes/25.txt) · [发布源码](https://github.com/srds-labs/SideraYGO/tree/24df405eb3a11083e42cb0ddf2255ba3d58e461a) · [正式构建](https://github.com/srds-labs/SideraYGO/actions/runs/52777214815) · [GitHub 发行版](https://github.com/srds-labs/SideraYGO/releases/tag/build-25) · [Gitee 发行版](https://gitee.com/xyk_one/SideraYGO/releases/tag/build-25)
 - 紧急发布资源解包提速及文件数、百分比进度。对照 Build 24 的实际源码只改动解包代码、回归测试和两份发行说明，无移除项。保留 Build 24 的首页与对局。锁版后由 `d71b7344` 恢复开发主线，除两份发行说明外与 `d8a77d65` 一致。
