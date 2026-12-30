@@ -1,5 +1,4 @@
-#include "card_picture_pack.h"
-#include <QImage>
+#include "picture_pack_fixture.h"
 #include "duel_session.h"
 #include "replay_events.h"
 #include "chain_candidates.h"
@@ -61,70 +60,6 @@ QByteArray replayCache(const QList<QByteArray>& frames) {
     QByteArray cache="YGEC1\n";wire::u32(cache,metadata.size());cache+=metadata;
     for(const auto& frame:frames){wire::u32(cache,frame.size());cache+=frame;}return cache;
 }
-}
-namespace sidera {
-class PicturePackFixture {
-public:
-    QTemporaryDir folder;
-    QTcpServer server;
-    CardPicturePack pack;
-    QMap<int,QByteArray> images;
-    QHash<QByteArray,int> hits;
-    QByteArray badList, hold, corrupt, redirect;
-    int failures=0;
-
-    static QByteArray image(QRgb color) {
-        QImage test(20,30,QImage::Format_RGB32);
-        test.fill(color);
-        QByteArray result;
-        QBuffer buffer(&result);
-        buffer.open(QIODevice::WriteOnly);
-        if(!test.save(&buffer,"WEBP")) qFatal("WebP fixture unavailable");
-        return result;
-    }
-    QByteArray metadata() const {
-        QByteArray result;
-        for(auto it=images.begin();it!=images.end();++it)
-            result+=QByteArray::number(it.key())+".webp:"+QByteArray::number(it.value().size())
-                +",1796437059,"+QCryptographicHash::hash(it.value(),QCryptographicHash::Md5).toHex()+"\n";
-        return result;
-    }
-    void init(CardPicturePack& target, bool offline=false, const QString& source="ygopro") {
-        target.endpoint_=QString("http://127.0.0.1:%1/").arg(server.serverPort());
-        target.minimumRows_=3;
-        target.initialize(folder.path(),offline,source);
-    }
-    PicturePackFixture() {
-        images={{0,image(0xff000000)},{11,image(0xff0000ff)},{22,image(0xff00ff00)}};
-        if(!folder.isValid() || !server.listen(QHostAddress::LocalHost)) qFatal("No fixture server");
-        QObject::connect(&server,&QTcpServer::newConnection,&server,[this] {
-            auto socket=server.nextPendingConnection();
-            QObject::connect(socket,&QTcpSocket::readyRead,socket,[this,socket] {
-                if(!socket->peek(4096).contains("\r\n\r\n")) return;
-                auto name=socket->readAll().split(' ').value(1).split('/').last();
-                ++hits[name];
-                if(name==hold) return;
-                const auto isList=name=="metadata";
-                auto bytes=isList ? (badList.isEmpty()?metadata():badList) : images.value(name.split('.').first().toInt());
-                if(name==corrupt && failures-->0) bytes.fill('X');
-                QByteArray header="HTTP/1.1 200 OK\r\n";
-                if(name==redirect) header="HTTP/1.1 302 Found\r\nLocation: /jp/metadata\r\n";
-                socket->write(header+"Connection: close\r\nContent-Length: "+QByteArray::number(bytes.size())
-                    +"\r\nETag: \""+QCryptographicHash::hash(bytes,QCryptographicHash::Md5).toHex()+"\"\r\n\r\n"+bytes);
-                socket->disconnectFromHost();
-            });
-        });
-        init(pack);
-    }
-    QVariantMap state() const { return pack.states().value("ygopro").toMap(); }
-    QString phase() const { return state().value("phase").toString(); }
-    QString path(int code) const { return QUrl(pack.picture("ygopro",code)).toLocalFile(); }
-    void write(const QString& path, const QByteArray& bytes) {
-        QFile f(path);
-        QVERIFY(f.open(QIODevice::WriteOnly));
-        QCOMPARE(f.write(bytes),bytes.size());
-    }
-};
 }
 class NetworkTest:public QObject {
     Q_OBJECT

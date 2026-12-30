@@ -1,3 +1,4 @@
+#include "picture_pack_fixture.h"
 #include "card_catalog.h"
 #include "app_identity.h"
 #include <QSettings>
@@ -234,40 +235,97 @@ private slots:
         QCoreApplication::setApplicationName("CardPictureAsync");
         QSettings::setDefaultFormat(QSettings::IniFormat);
         QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
-        for(const auto& folder:{"ygopro","jp"}) {
-            QVERIFY(QDir().mkpath(dir.filePath(folder)));
-            for(int i=1;i<=12;++i) {
-                QFile image(dir.filePath(QString("%1/%2.webp").arg(folder).arg(i)));
-                QVERIFY(image.open(QIODevice::WriteOnly));
-            }
-        }
+        PicturePackFixture f;
+        for(int i=1;i<=12;++i) f.images[i]=f.image(qRgb(i,20,90));
+        const auto root=f.folder.path();
+        const auto legacy=root+"/ygopro/1.webp";
+        QVERIFY(QDir().mkpath(root+"/ygopro"));
+        f.write(legacy,f.images[1]);
+        QSettings().setValue("cards/pictures","ygopro");
         CardDisplay display;
-        display.initialize(dir.path(),true);
-        QSignalSpy ready(&display,&CardDisplay::pictureReady);
-        QSignalSpy failed(&display,&CardDisplay::pictureFailed);
+        auto* pack=display.picturePack();
+        f.configure(*pack);
+        display.initialize(root,false);
+        QCOMPARE(display.pictures(),"local");
         QVERIFY(!display.picturePending(1));
+        display.setPictures("ygopro");
         QVERIFY(display.requestPicture(1).isEmpty());
-        QVERIFY(display.picturePending(1));
-        display.setPictures("jp"); // 旧图源的在途结果不能写回。
-        for(int pass=0;pass<2;++pass)for(int i=1;i<=13;++i)QVERIFY(display.requestPicture(i).isEmpty());
-        QTRY_COMPARE(ready.count(),12);
-        QTRY_COMPARE(failed.count(),1);
-        QCOMPARE(failed.first().first().toUInt(),13u);
-        QVERIFY(!display.picturePending(1));
-        QVERIFY(!display.picturePending(13));
-        for(int i=1;i<=12;++i)
-            QCOMPARE(display.requestPicture(i),QUrl::fromLocalFile(dir.filePath(QString("jp/%1.webp").arg(i))).toString());
-        QVERIFY(display.requestPicture(13).isEmpty());
+        QCOMPARE(display.pictures(),"local");
+        QVERIFY(f.hits.isEmpty());
+        auto phase=[&](const QString& source) { return pack->states().value(source).toMap().value("phase").toString(); };
+        display.downloadPictures("ygopro");
+        display.setPictures("ygopro");
+        QCOMPARE(display.pictures(),"local");
+        QTRY_COMPARE(phase("ygopro"),"ready");
+        QCOMPARE(display.pictures(),"local");
+        QCOMPARE(f.hits.value("1.webp"),0);
+        QCOMPARE(QSettings().value("cards/pictures").toString(),"local");
+        display.setPictures("ygopro");
+        QCOMPARE(display.picture(1),QUrl::fromLocalFile(legacy).toString());
+        const auto installed=f.hits;
+        for(int pass=0;pass<2;++pass) for(int i=1;i<=13;++i) {
+            QCOMPARE(display.requestPicture(i),display.picture(i));
+            QCOMPARE(display.picture(i).isEmpty(),i==13);
+            QVERIFY(!display.picturePending(i));
+        }
+        QCOMPARE(f.hits,installed);
+
+        display.downloadPictures("jp");
+        display.setPictures("jp");
+        QCOMPARE(display.pictures(),"ygopro");
+        QTRY_COMPARE(phase("jp"),"ready");
+        display.setPictures("jp");
+        QVERIFY(display.requestPicture(1).contains("/jp/"));
         display.setPictures("local");
         QVERIFY(display.requestPicture(1).isEmpty());
         display.setPictures("ygopro");
-        QVERIFY(display.requestPicture(1).isEmpty());
-        QTRY_COMPARE(ready.count(),13);
-        QVERIFY(display.requestPicture(13).isEmpty());
-        QVERIFY(display.picturePending(13));
-        QTRY_COMPARE(failed.count(),2);
+        f.hits.clear();
+        f.sources.clear();
+        display.initialize(root,false);
+        QVERIFY(display.picturePending(1));
+        QCOMPARE(display.pictureTarget(),"ygopro");
+        QTRY_COMPARE(phase("ygopro"),"ready");
+        QTRY_COMPARE(phase("jp"),"ready");
+        QCOMPARE(f.sources.size(),1);
+        QCOMPARE(f.sources.value("ygopro"),1);
+        QCOMPARE(f.hits.value("metadata"),1);
+        QCOMPARE(display.requestPicture(1),QUrl::fromLocalFile(legacy).toString());
         QVERIFY(!display.picturePending(13));
-        QCOMPARE(display.requestPicture(1),QUrl::fromLocalFile(dir.filePath("ygopro/1.webp")).toString());
+        const auto rev=display.pictureRevision();
+        const auto old=display.picture(2);
+        f.images[2]=f.image(qRgb(0,130,80));
+        f.hold="2.webp";
+        display.checkPictures();
+        QTRY_COMPARE(f.hits.value("2.webp"),1);
+        QCOMPARE(display.picture(2),old);
+        QCOMPARE(display.pictureRevision(),rev);
+        pack->pause("ygopro");
+        QTRY_COMPARE(phase("ygopro"),"paused");
+        f.hold.clear();
+        display.downloadPictures("ygopro");
+        QTRY_COMPARE(phase("ygopro"),"ready");
+        QVERIFY(display.pictureRevision()>rev);
+        QVERIFY(display.picture(2)!=old);
+        QCOMPARE(display.picture(1),QUrl::fromLocalFile(legacy).toString());
+        const auto latest=display.picture(2);
+        const auto beforeOffline=f.hits;
+        display.initialize(root,true);
+        QVERIFY(display.picturePending(2));
+        QTRY_COMPARE(phase("ygopro"),"ready");
+        QCOMPARE(display.picture(2),latest);
+        display.initialize(root,true);
+        display.setPictures("local"); // 后到的旧图源结果不能抢回选择。
+        QTRY_COMPARE(phase("ygopro"),"ready");
+        QCOMPARE(display.pictures(),"local");
+        display.setPictures("ygopro");
+        QVERIFY(QFile::remove(QUrl(latest).toLocalFile()));
+        display.initialize(root,true);
+        QTRY_COMPARE(phase("ygopro"),"failed");
+        QCOMPARE(display.pictures(),"local");
+        QVERIFY(!display.picturePending(1));
+        QVERIFY(display.requestPicture(1).isEmpty());
+        QVERIFY(QFileInfo::exists(legacy));
+        QCOMPARE(f.hits,beforeOffline);
     }
     void cardTranslations() {
         QTemporaryDir dir;
@@ -433,7 +491,7 @@ private slots:
         legacy.close();
         ClientController first;
         first.cardDisplay()->initialize(dir.path(),true);
-        QCOMPARE(first.cardDisplay()->pictures(),QString("ygopro"));
+        QCOMPARE(first.cardDisplay()->pictures(),QString("local"));
         QVERIFY(first.cardDisplay()->picture(89631139).isEmpty());
         QVERIFY(first.loadData(QUrl::fromLocalFile(dir.path())));
         first.inspectCode(89631139);
@@ -445,14 +503,14 @@ private slots:
         CardDisplay second;
         second.initialize(dir.path(),true);
         second.setPictures("../");
-        QCOMPARE(second.pictures(),QString("jp"));
+        QCOMPARE(second.pictures(),QString("local"));
         QCOMPARE(second.language(),QString("jp_name"));
         for(const auto& retired : {"md_name","nwbbs_n","cnocg_n"}) {
             QSettings().setValue("cards/language",retired);
             CardDisplay migrated;
             migrated.initialize(dir.path(),true);
             QCOMPARE(migrated.language(),QString("local"));
-            QCOMPARE(migrated.pictures(),QString("jp"));
+            QCOMPARE(migrated.pictures(),QString("local"));
             migrated.setLanguage(retired);
             QCOMPARE(migrated.language(),QString("local"));
         }
@@ -466,7 +524,7 @@ private slots:
     }
 
     void liveCardDisplay() {
-        if(!qEnvironmentVariableIsSet("SIDERA_TEST_LIVE_CARD_DISPLAY")) QSKIP("按需联网核对译名、卡文和卡图");
+        if(!qEnvironmentVariableIsSet("SIDERA_TEST_LIVE_CARD_DISPLAY")) QSKIP("按需联网核对译名和卡文");
         QTemporaryDir dir;
         QCoreApplication::setOrganizationName("SRDS.Tests");
         QCoreApplication::setApplicationName("CardDisplayLive");
@@ -500,16 +558,14 @@ private slots:
         QVERIFY(display.effects()["48739627"]["jp_name"].toString().contains("一番上"));
         QVERIFY(display.effects()["74733322"]["en_name"].toString().contains("Normal Summon"));
         QVERIFY(display.effects()["48739627"]["en_name"].toString().contains("top card"));
-        QCOMPARE(display.pictures(),QString("ygopro"));
-        QSignalSpy spy(&display,&CardDisplay::pictureReady);
-        QVERIFY(display.picture(31425736).isEmpty());
-        QTRY_COMPARE_WITH_TIMEOUT(spy.count(),1,30000);
-        const auto hd=display.picture(31425736);
-        QVERIFY(hd.endsWith("/ygopro/31425736.webp"));
-        spy.clear();
-        display.setPictures("jp");
-        QVERIFY(display.picture(89631139).isEmpty());
-        QTRY_COMPARE_WITH_TIMEOUT(spy.count(),1,30000);
+        // 真实联网测试只下载文字资料，查看卡片和尝试切源都不触发卡图下载。
+        for(const auto& source:{"ygopro","jp","sc","en"}) {
+            display.setPictures(source);
+            QCOMPARE(display.pictures(),QString("local"));
+            QVERIFY(display.picture(31425736).isEmpty());
+            QVERIFY(display.requestPicture(89631139).isEmpty());
+            QCOMPARE(display.picturePack()->states().value(source).toMap().value("phase").toString(),"idle");
+        }
         CardDisplay offline;
         offline.initialize(dir.path(),true);
         QCOMPARE(offline.picture(89631139),display.picture(89631139));
@@ -518,7 +574,8 @@ private slots:
         QCOMPARE(offline.effects()["74733322"],display.effects()["74733322"]);
         QCOMPARE(offline.effects()["48739627"],display.effects()["48739627"]);
         offline.setPictures("ygopro");
-        QCOMPARE(offline.picture(31425736),hd);
+        QCOMPARE(offline.pictures(),QString("local"));
+        QVERIFY(offline.picture(31425736).isEmpty());
         offline.setPictures("local");
         QVERIFY(offline.picture(31425736).isEmpty());
         offline.setLanguage("jp_name");

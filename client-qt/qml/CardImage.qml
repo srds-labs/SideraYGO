@@ -5,7 +5,7 @@ Image {
     required property var record
     property string fallback: record?.known === false || record?.kind === "hidden" ? "" : record?.image || ""
     readonly property var display: typeof client !== "undefined" ? client.cardDisplay : null
-    readonly property string pictureSet: display?.pictures || ""
+    readonly property string pictureSet: display?.pictureTarget || display?.pictures || ""
     readonly property int number: display && pictureSet !== "local" && record?.known !== false
         && record?.kind !== "hidden" ? record?.code || 0 : 0
     property int revision: 0
@@ -13,7 +13,8 @@ Image {
     readonly property bool direct: !!number && !!display.picturePending && !Window.window?.videoRendering
     readonly property var target: {
         if (!number || pictureSet === "local") return fallback
-        const refresh = revision
+        // 同源增量包完整切换时重新查索引，未变更的路径复用原有解码。
+        const refresh = revision + (display.pictureRevision || 0)
         const url = display.requestPicture ? display.requestPicture(number) : display.picture(number)
         // null 只表示尚未查明，空字符串表示两种图都没有。
         return url || (direct && display.picturePending(number) ? null : fallback)
@@ -34,7 +35,7 @@ Image {
         decoded = {number, local:record?.image, pictures:pictureSet, source}
         if (faceUrl !== fallback && fillMode === Image.PreserveAspectFit
             && sourceSize.width === 354 && sourceSize.height === 508)
-            Window.window?.cardImageCache?.keep(source)
+            Window.window?.cardImageCache?.keep(source, number, faceUrl)
     }
     readonly property bool imageAvailable: status === Image.Ready || retained.status === Image.Ready
     readonly property bool loading: target === null || status === Image.Loading || retained.status === Image.Loading

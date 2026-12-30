@@ -1,3 +1,4 @@
+#include "picture_pack_fixture.h"
 #include "client_controller.h"
 #include "replay_video.h"
 #include "card_tone_provider.h"
@@ -54,17 +55,37 @@ public slots:
     QUrl fixtureDataRoot() const {return QUrl::fromLocalFile(directory_.path());}
     QObject* offlineCardDisplay(int count) {
         const auto root=directory_.filePath("offline-art");
-        if(!QDir().mkpath(root+"/ygopro"))return nullptr;
-        QImage art(177,254,QImage::Format_RGB32);
-        for(int i=0;i<count;++i) {
-            const auto file=root+"/ygopro/"+QString::number(89631139+i)+".webp";
-            if(QFileInfo::exists(file))continue;
-            art.fill(QColor(i==0?0x49:(i%2?220:20), i+20, 90));
-            if(!art.save(file,"WEBP",100))return nullptr;
-        }
+        sidera::PicturePackFixture fixture;
+        for(int i=0;i<count;++i)
+            fixture.images[89631139+i]=fixture.image(qRgb(i==0?0x49:(i%2?220:20),i+20,90));
+        if(!fixture.installedFixture(root+"/ygopro")) return nullptr;
         QQmlEngine::setObjectOwnership(&offlineDisplay_,QQmlEngine::CppOwnership);
+        fixture.configure(*offlineDisplay_.picturePack());
+        QSettings settings;
+        const auto previous=settings.value("cards/pictures");
+        settings.setValue("cards/pictures","ygopro");
         offlineDisplay_.initialize(root,true);
+        if(previous.isValid()) settings.setValue("cards/pictures",previous);
+        else settings.remove("cards/pictures");
         return &offlineDisplay_;
+    }
+    void preparePictureSettings() {
+        auto* display=controller_.cardDisplay();
+        pictureFixture_=std::make_unique<sidera::PicturePackFixture>();
+        // 有本地测试卡图时用它们模拟下载内容，CI 缺图时仍能用纯色图验证。
+        for(const int code:{31425736,11587414}) {
+            const QImage art(practiceDataRoot()+"/pics/"+QString::number(code)+".jpg");
+            if(art.isNull()) pictureFixture_->images[code]=pictureFixture_->image(code==31425736?0xff124e68:0xffc06b43);
+            else {
+                QBuffer buffer(&pictureFixture_->images[code]);
+                if(!buffer.open(QIODevice::WriteOnly) || !art.save(&buffer,"WEBP")) qFatal("Cannot create art fixture");
+            }
+        }
+        pictureFixture_->configure(*display->picturePack());
+        display->initialize(pictureFixture_->folder.path(),false);
+    }
+    void holdPictureTransfer(bool hold) {
+        pictureFixture_->hold=hold ? "31425736.webp" : "";
     }
     QString practiceDataRoot() const {return qEnvironmentVariable("YGO_ENGINE_TEST_DATA");}
     QString enginePath() {return controller_.duelSession().engineProgram();}
@@ -583,11 +604,11 @@ public slots:
             for (int x = 210; x < 390; ++x)
                 sleeve.setPixelColor(x, y, x < 300 ? Qt::green : Qt::transparent);
         if (!sleeve.save(directory_.filePath(QStringLiteral("卡背 #1.png")))) qFatal("Cannot create sleeve fixture");
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("CardDisplayUi");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,directory_.path());
         if(qEnvironmentVariableIsSet("SIDERA_TEST_LIVE_CARD_DISPLAY")) {
-            QCoreApplication::setOrganizationName("SRDS.Tests");
-            QCoreApplication::setApplicationName("CardDisplayUi");
-            QSettings::setDefaultFormat(QSettings::IniFormat);
-            QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,directory_.path());
             controller_.cardDisplay()->initialize(directory_.filePath("display"),false);
         }
         if(!controller_.loadData(QUrl::fromLocalFile(directory_.path()))) qFatal("Cannot load test fixture");
@@ -686,6 +707,7 @@ private:
     }
     QStringList sentChats_;
     QTemporaryDir directory_;
+    std::unique_ptr<sidera::PicturePackFixture> pictureFixture_;
     sidera::CardDisplay offlineDisplay_;
     sidera::ClientController controller_;
     QTcpServer server_;

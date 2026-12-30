@@ -39,6 +39,7 @@ Item {
         property string pictures: "ygopro"
         property var cache: ({})
         property var missing: ({})
+        property int pictureRevision: 0
         signal pictureReady(int code)
         signal pictureFailed(int code)
         function requestPicture(code) { return cache[code] || "" }
@@ -109,6 +110,27 @@ Item {
             compare(art.number,0)
             verify(!tile.artworkReady)
         }
+        function test_installedRevision() {
+            const data=client.cardInfo(89631139)
+            const first=client.assets.cover.replace("cover.jpg","hd.webp")
+            const updated=testDriver.avatarFixtureEndpoint()+"art/slow-pack-revision"
+            indexedDisplay.cache[data.code]=first
+            const tile=createTemporaryObject(card,scene,{cardData:data,enabled:false,
+                client:{cardDisplay:indexedDisplay,session:{request:{}}}})
+            const art=findChild(tile,"cardArtwork")
+            tryCompare(art,"status",Image.Ready)
+            const original=grabImage(tile)
+            indexedDisplay.cache[data.code]=updated
+            compare(art.faceUrl,first)
+            ++indexedDisplay.pictureRevision
+            compare(art.faceUrl,updated)
+            compare(art.status,Image.Loading)
+            verify(grabImage(tile).equals(original))
+            tryCompare(art,"status",Image.Ready)
+            verify(grabImage(tile).pixel(70,80).b>0.95)
+            ++indexedDisplay.pictureRevision
+            compare(art.status,Image.Ready)
+        }
         function test_coldDisk() {
             const display=testDriver.offlineCardDisplay(1)
             const data=client.cardInfo(89631139)
@@ -123,7 +145,8 @@ Item {
             fuzzyCompare(grabImage(scene).pixel(70,80).r,0x49/255,0.03)
             const missing=client.cardInfo(14558127)
             tile.cardData=missing
-            verify(grabImage(scene).equals(background))
+            verify(!display.picturePending(missing.code))
+            compare(art.faceUrl,missing.image)
             tryCompare(art,"status",Image.Ready)
             compare(art.faceUrl,missing.image)
             fuzzyCompare(grabImage(scene).pixel(70,80).r,0xad/255,0.03)
@@ -345,7 +368,7 @@ Item {
         function test_diskCacheHandoff() {
             const display = testDriver.offlineCardDisplay(1)
             verify(!!display)
-            compare(display.pictures,"ygopro")
+            compare(display.pictureTarget,"ygopro")
             const context = {cardDisplay:display}
             const data = client.cardInfo(89631139)
             const home = createTemporaryObject(projection,scene,{client:context,sections:[{cards:[data]}]})

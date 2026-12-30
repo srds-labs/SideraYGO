@@ -24,12 +24,23 @@ ApplicationWindow {
             / (Math.ceil(354 * ratio) * Math.ceil(508 * ratio) * 4)))
         readonly property Component holder: Component {
             Image {
+                property int code
+                property string path
                 visible: false; asynchronous: true; mipmap: true
                 fillMode: Image.PreserveAspectFit
                 sourceSize: Qt.size(354,508)
             }
         }
-        function keep(source) {
+        readonly property int revision: client.cardDisplay.pictureRevision
+        onRevisionChanged: {
+            for (const [key,item] of entries) {
+                if (item.code && client.cardDisplay.picture(item.code) === item.path) continue
+                entries.delete(key)
+                item.source = ""
+                item.destroy()
+            }
+        }
+        function keep(source, code=0, path="") {
             if (!capacity) return
             const key = source.toString()
             let item = entries.get(key)
@@ -40,6 +51,8 @@ ApplicationWindow {
                 entries.delete(oldest)
                 item.source = source
             } else item = holder.createObject(this,{source})
+            item.code = code
+            item.path = path
             entries.set(key,item)
         }
         function clear() {
@@ -467,7 +480,10 @@ ApplicationWindow {
     onCanApplyResourcesChanged: if (canApplyResources) Qt.callLater(applyResources)
     function applyResources() {
         // 退出房间或关闭编辑器的信号处理结束后，再次确认没有开始新对局。
-        if (canApplyResources) window.resourcePhase = client.applyResourceUpdate() ? "" : "failed"
+        if (!canApplyResources) return
+        const applied = client.applyResourceUpdate()
+        window.resourcePhase = applied ? "" : "failed"
+        if (applied) client.cardDisplay.checkPictures()
     }
     // 资源安装可以在后台继续。仅在玩家没有未保存内容且资源切换结束后才允许重启。
     readonly property bool clientUpdateSafe: homeReady && !window.exitDeck.hasUnsavedDraft

@@ -4,7 +4,6 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFutureWatcher>
-#include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QMap>
@@ -18,7 +17,6 @@
 namespace sidera {
 namespace {
 const QStringList languages{"local","sc_name","jp_name","en_name"};
-const QStringList images{"local","jp","en","sc","ygopro"};
 const QString api = "https://ygocdb.com/api/v0/cards.zip";
 constexpr int MiB = 1024*1024;
 bool usesEffects(const QString& language) {
@@ -181,14 +179,36 @@ void CardDisplay::loadEffects() {
     effects_=matchEffects(names_,rows);
 }
 
+CardDisplay::CardDisplay() {
+    connect(&pack_,&CardPicturePack::changed,this,[this] {
+        if(restoring_.isEmpty()) return;
+        const auto state=pack_.states().value(restoring_).toMap();
+        if(state.value("phase")=="restoring") return;
+        // 先发布完整的本地索引，再让 QML 查图。残缺的旧包修复后可手动启用。
+        if(pack_.ready(restoring_)) pictures_=restoring_;
+        restoring_.clear();
+        emit picturesChanged();
+    });
+    connect(&pack_,&CardPicturePack::packChanged,this,[this](const QString& source) {
+        if(source!=pictures_) return;
+        if(!pack_.ready(source)) pictures_="local";
+        ++pictureRevision_;
+        emit picturesChanged();
+    });
+}
+
 void CardDisplay::initialize(const QString& directory,bool offline) {
-    resetPictures();
+    restoring_.clear();
+    pictures_="local";
     directory_=directory;
     offline_=offline;
     QSettings settings;
     const auto language=settings.value("cards/language").toString();
     const auto pictures=settings.value("cards/pictures").toString();
-    if(images.contains(pictures)) pictures_=pictures;
+    pack_.initialize(directory_,offline_,pictures);
+    if(pack_.states().value(pictures).toMap().value("phase")=="restoring")
+        restoring_=pictures;
+    ++pictureRevision_;
     language_=languages.contains(language) ? language : QStringLiteral("local");
     names_=load(directory_+"/names.json");
     effectSource_={};
@@ -283,118 +303,28 @@ void CardDisplay::finish(bool success) {
     emit statusChanged();
 }
 
-void CardDisplay::resetPictures() {
-    ++generation_;
-    queue_.clear();
-    checks_.clear();
-    resolved_.clear();
-    requested_.clear();
-}
-
 void CardDisplay::setPictures(const QString& value) {
-    if(!images.contains(value) || pictures_==value) return;
-    resetPictures();
+    if(value!="local" && !pack_.ready(value)) return;
+    if(value==pictures_ && restoring_.isEmpty()) return;
+    restoring_.clear();
     pictures_=value;
     if(!directory_.isEmpty()) QSettings().setValue("cards/pictures",value);
     emit picturesChanged();
 }
 
-QString CardDisplay::path(quint32 code) const {
-    return directory_+"/"+pictures_+"/"+QString::number(code)+".webp";
-}
-
-// 动画只读内存；磁盘已缓存但从未显示的高清图也经 pictureReady 通知切换。
-QString CardDisplay::requestPicture(quint32 code) {
-    if(!code || pictures_=="local" || directory_.isEmpty())return {};
-    if(requested_.contains(code))return resolved_.value(code);
-    requested_.insert(code);
-    checks_.enqueue(code);
-    checkCache();
-    return {};
-}
-
-// 空地址可能表示仍在查找，也可能表示已经确认没有可用图。
 bool CardDisplay::picturePending(quint32 code) const {
-    return requested_.contains(code) && !resolved_.contains(code);
+    return code && !restoring_.isEmpty();
 }
 
-void CardDisplay::failPicture(quint32 code) {
-    resolved_.insert(code,{});
-    emit pictureFailed(code);
+void CardDisplay::downloadPictures(const QString& source) {
+    if(!pictureDownloads() || !pack_.states().contains(source)) return;
+    // 旧版可能记住了一个从未安装的图源。首次安装后仍由玩家明确选择是否启用。
+    if(!pack_.ready(source) && restoring_.isEmpty()) QSettings().setValue("cards/pictures",pictures_);
+    pack_.download(source);
 }
 
-void CardDisplay::checkCache() {
-    if(checking_ || checks_.isEmpty())return;
-    checking_=true;
-    // 同一时间只派发一个小批次，避免一副卡组同时创建几十个后台任务和回调。
-    QList<quint32> batch;
-    while(batch.size()<8 && !checks_.isEmpty())batch.append(checks_.dequeue());
-    auto watcher=new QFutureWatcher<QSet<quint32>>(this);
-    connect(watcher,&QFutureWatcherBase::finished,this,[this,watcher,batch,generation=generation_] {
-        const auto found=watcher->result();
-        watcher->deleteLater();
-        for(const auto code:batch) {
-            if(generation!=generation_)break;
-            if(found.contains(code)) {
-                resolved_.insert(code,QUrl::fromLocalFile(path(code)).toString());
-                emit pictureReady(code);
-            } else if(!offline_)queue_.enqueue(code);
-            else failPicture(code);
-        }
-        checking_=false;
-        checkCache();
-        pump();
-    });
-    watcher->setFuture(QtConcurrent::run([batch,root=directory_+"/"+pictures_+"/"] {
-        QSet<quint32> found;
-        for(const auto code:batch)
-            if(QFileInfo(root+QString::number(code)+".webp").isFile())found.insert(code);
-        return found;
-    }));
-}
-
-QString CardDisplay::picture(quint32 code) {
-    if(!code || pictures_=="local" || directory_.isEmpty()) return {};
-    const auto file=path(code);
-    if(QFileInfo(file).isFile()) return QUrl::fromLocalFile(file).toString();
-    if(!offline_ && !requested_.contains(code)) {
-        requested_.insert(code);
-        queue_.enqueue(code);
-        pump();
-    }
-    return {};
-}
-
-void CardDisplay::pump() {
-    while(active_<4 && !queue_.isEmpty()) {
-        const auto code=queue_.dequeue();
-        ++active_;
-        get("https://cdn.233.momobako.com/ygoimg/"+pictures_+"/"+QString::number(code)+".webp",3*MiB,
-            [this,code,generation=generation_](QByteArray data,QByteArray) {
-                if(generation!=generation_ || data.isEmpty()) {
-                    --active_;
-                    if(generation==generation_)failPicture(code);
-                    return pump();
-                }
-                auto watcher=new QFutureWatcher<bool>(this);
-                connect(watcher,&QFutureWatcherBase::finished,this,[this,watcher,generation,code] {
-                    --active_;
-                    watcher->deleteLater();
-                    if(watcher->result() && generation==generation_) {
-                        resolved_.insert(code,QUrl::fromLocalFile(path(code)).toString());
-                        emit pictureReady(code);
-                    } else if(generation==generation_)failPicture(code);
-                    pump();
-                });
-                watcher->setFuture(QtConcurrent::run([data,file=path(code)]() mutable {
-                    QBuffer input(&data);
-                    input.open(QIODevice::ReadOnly);
-                    QImageReader reader(&input,"webp");
-                    const auto size=reader.size();
-                    return size.width()>0 && size.width()<=1600 && size.height()>0 && size.height()<=2400
-                        && !reader.read().isNull() && save(file,data);
-                }));
-            });
-    }
+void CardDisplay::checkPictures() {
+    if(pack_.states().value(pictures_).toMap().value("phase")!="paused")
+        pack_.check(pictures_);
 }
 }
