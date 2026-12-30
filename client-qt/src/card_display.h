@@ -29,6 +29,7 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE QString picture(quint32 code);
     Q_INVOKABLE QString requestPicture(quint32 code);
+    Q_INVOKABLE bool picturePending(quint32 code) const;
     static QJsonObject readNames(const QByteArray& zip, const QByteArray& checksum);
     static QJsonArray readEffects(const QByteArray& json);
     static QJsonObject matchEffects(const QJsonObject& names, const QJsonArray& rows);
@@ -36,6 +37,7 @@ signals:
     void changed();
     void picturesChanged();
     void pictureReady(quint32 code);
+    void pictureFailed(quint32 code);
     void statusChanged();
 private:
     using Callback = std::function<void(QByteArray,QByteArray)>;
@@ -45,6 +47,7 @@ private:
     void finish(bool success);
     void resetPictures();
     void checkCache();
+    void failPicture(quint32 code);
     void pump();
     QString path(quint32 code) const;
     QString directory_, language_ = "local", pictures_ = "ygopro", status_;
@@ -53,7 +56,7 @@ private:
     QNetworkAccessManager network_;
     QQueue<quint32> queue_;
     QQueue<quint32> checks_;
-    QHash<quint32,QString> available_;
+    QHash<quint32,QString> resolved_;
     QSet<quint32> requested_;
     bool checking_ = false;
     int active_ = 0;

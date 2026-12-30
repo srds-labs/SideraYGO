@@ -287,7 +287,7 @@ void CardDisplay::resetPictures() {
     ++generation_;
     queue_.clear();
     checks_.clear();
-    available_.clear();
+    resolved_.clear();
     requested_.clear();
 }
 
@@ -306,11 +306,21 @@ QString CardDisplay::path(quint32 code) const {
 // 动画只读内存；磁盘已缓存但从未显示的高清图也经 pictureReady 通知切换。
 QString CardDisplay::requestPicture(quint32 code) {
     if(!code || pictures_=="local" || directory_.isEmpty())return {};
-    if(requested_.contains(code))return available_.value(code);
+    if(requested_.contains(code))return resolved_.value(code);
     requested_.insert(code);
     checks_.enqueue(code);
     checkCache();
     return {};
+}
+
+// 空地址可能表示仍在查找，也可能表示已经确认没有可用图。
+bool CardDisplay::picturePending(quint32 code) const {
+    return requested_.contains(code) && !resolved_.contains(code);
+}
+
+void CardDisplay::failPicture(quint32 code) {
+    resolved_.insert(code,{});
+    emit pictureFailed(code);
 }
 
 void CardDisplay::checkCache() {
@@ -326,9 +336,10 @@ void CardDisplay::checkCache() {
         for(const auto code:batch) {
             if(generation!=generation_)break;
             if(found.contains(code)) {
-                available_.insert(code,QUrl::fromLocalFile(path(code)).toString());
+                resolved_.insert(code,QUrl::fromLocalFile(path(code)).toString());
                 emit pictureReady(code);
             } else if(!offline_)queue_.enqueue(code);
+            else failPicture(code);
         }
         checking_=false;
         checkCache();
@@ -362,6 +373,7 @@ void CardDisplay::pump() {
             [this,code,generation=generation_](QByteArray data,QByteArray) {
                 if(generation!=generation_ || data.isEmpty()) {
                     --active_;
+                    if(generation==generation_)failPicture(code);
                     return pump();
                 }
                 auto watcher=new QFutureWatcher<bool>(this);
@@ -369,9 +381,9 @@ void CardDisplay::pump() {
                     --active_;
                     watcher->deleteLater();
                     if(watcher->result() && generation==generation_) {
-                        available_.insert(code,QUrl::fromLocalFile(path(code)).toString());
+                        resolved_.insert(code,QUrl::fromLocalFile(path(code)).toString());
                         emit pictureReady(code);
-                    }
+                    } else if(generation==generation_)failPicture(code);
                     pump();
                 });
                 watcher->setFuture(QtConcurrent::run([data,file=path(code)]() mutable {

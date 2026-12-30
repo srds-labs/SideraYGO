@@ -6,6 +6,7 @@ Item {
     id: scene
     width: 140
     height: 201
+    // 仅有 picture() 的旧图源仍可使用本地图，供原有切换和复用测试覆盖。
     QtObject {
         id: mockDisplay
         property string pictures: "ygopro"
@@ -33,14 +34,125 @@ Item {
             property var client: ({cardDisplay: mockDisplay})
         }
     }
+    QtObject {
+        id: indexedDisplay
+        property string pictures: "ygopro"
+        property var cache: ({})
+        property var missing: ({})
+        signal pictureReady(int code)
+        signal pictureFailed(int code)
+        function requestPicture(code) { return cache[code] || "" }
+        function picturePending(code) { return !cache[code] && !missing[code] }
+        function resolve(code, source) {
+            cache[code] = source
+            if (source) pictureReady(code)
+            else {
+                missing[code] = true
+                pictureFailed(code)
+            }
+        }
+    }
     TestCase {
         name: "CardLoading"
         when: windowShown
         function init() {
             mockDisplay.pictures = "ygopro"
             mockDisplay.cache = ({})
+            indexedDisplay.cache = ({})
+            indexedDisplay.missing = ({})
         }
 
+        function test_firstVisible_data() {
+            return [{tag:"tile",component:card}, {tag:"thumbnail",component:thumbnail}]
+        }
+        function test_firstVisible(row) {
+            const context={cardDisplay:indexedDisplay,session:{request:{}}}
+            const data=client.cardInfo(89631139)
+            const other=client.cardInfo(14558127)
+            const background=grabImage(scene)
+            const tile=createTemporaryObject(row.component,scene,{client:context,cardData:data,enabled:false})
+            const art=findChild(tile,"cardArtwork")
+            verify(art.loading)
+            verify(grabImage(scene).equals(background),"查盘期间不出现标清、文字或空卡框")
+            indexedDisplay.resolve(data.code,testDriver.avatarFixtureEndpoint()+"art/slow-first-"+row.tag)
+            compare(art.status,Image.Loading)
+            for (let i=0;i<180 && art.loading;++i) {
+                verify(grabImage(scene).equals(background),"高清解码前不画临时图")
+                wait(16)
+            }
+            compare(art.status,Image.Ready)
+            verify(grabImage(scene).pixel(70,80).b>0.95)
+            const hd=grabImage(scene)
+            tile.cardData=Object.assign({},data,{instance:10})
+            verify(grabImage(scene).equals(hd))
+            tile.cardData=other
+            verify(grabImage(scene).equals(background),"另一张卡不能留下上一张的正面")
+            indexedDisplay.resolve(other.code,client.assets.cover.replace("cover.jpg","hd.webp"))
+            tryCompare(art,"status",Image.Ready)
+            fuzzyCompare(grabImage(scene).pixel(70,80).r,0x49/255,0.03)
+        }
+        function test_finalFallback() {
+            const data=client.cardInfo(89631139)
+            const tile=createTemporaryObject(card,scene,{cardData:data,enabled:false,
+                client:{cardDisplay:indexedDisplay,session:{request:{}}}})
+            const art=findChild(tile,"cardArtwork")
+            verify(!tile.artworkReady)
+            indexedDisplay.resolve(data.code,"")
+            tryCompare(art,"status",Image.Ready)
+            compare(art.faceUrl,data.image)
+            const local=grabImage(tile)
+            indexedDisplay.resolve(data.code,client.assets.cover.replace("cover.jpg","hd.webp"))
+            compare(art.faceUrl,data.image)
+            verify(grabImage(tile).equals(local))
+            tile.cardData={known:false,kind:"hidden",code:data.code,image:data.image}
+            indexedDisplay.pictureReady(data.code)
+            compare(art.number,0)
+            verify(!tile.artworkReady)
+        }
+        function test_coldDisk() {
+            const display=testDriver.offlineCardDisplay(1)
+            const data=client.cardInfo(89631139)
+            const background=grabImage(scene)
+            const tile=createTemporaryObject(card,scene,{cardData:data,enabled:false,
+                client:{cardDisplay:display,session:{request:{}}}})
+            const art=findChild(tile,"cardArtwork")
+            verify(display.picturePending(data.code))
+            verify(grabImage(scene).equals(background))
+            tryCompare(art,"status",Image.Ready)
+            verify(art.faceUrl.endsWith("89631139.webp"))
+            fuzzyCompare(grabImage(scene).pixel(70,80).r,0x49/255,0.03)
+            const missing=client.cardInfo(14558127)
+            tile.cardData=missing
+            verify(grabImage(scene).equals(background))
+            tryCompare(art,"status",Image.Ready)
+            compare(art.faceUrl,missing.image)
+            fuzzyCompare(grabImage(scene).pixel(70,80).r,0xad/255,0.03)
+        }
+        function test_directDecodeFailure() {
+            const data=client.cardInfo(89631139)
+            const url=testDriver.avatarFixtureEndpoint()+"missing-decode"
+            indexedDisplay.resolve(data.code,url)
+            ignoreWarning(/QML CardImage: Error transferring http:\/\/127\.0\.0\.1:\d+\/missing-decode - server replied: Not Found/)
+            const tile=createTemporaryObject(thumbnail,scene,{cardData:data,client:{cardDisplay:indexedDisplay}})
+            const art=findChild(tile,"cardArtwork")
+            tryCompare(art,"status",Image.Error)
+            tryVerify(()=>tile.artworkReady)
+            compare(art.displayedSource.toString(),data.image)
+            fuzzyCompare(grabImage(scene).pixel(70,80).r,0xad/255,0.03)
+        }
+        function test_preparedProjection() {
+            const data=client.cardInfo(89631139)
+            const context={cardDisplay:indexedDisplay}
+            const home=createTemporaryObject(projection,scene,{client:context,sections:[{cards:[data]}]})
+            wait(40)
+            verify(home.loading && !home.displayedSections.length)
+            indexedDisplay.resolve(data.code,client.assets.cover.replace("cover.jpg","hd.webp"))
+            tryVerify(()=>!home.loading && home.mainCount===1)
+            const hand=createTemporaryObject(card,scene,{client:context,cardData:data,enabled:false})
+            const art=findChild(hand,"cardArtwork")
+            compare(art.status,Image.Ready)
+            fuzzyCompare(grabImage(hand).pixel(70,80).r,0x49/255,0.03)
+        }
         function test_projectionHover() {
             const data = client.cardInfo(46986414)
             const home = createTemporaryObject(projection, scene, {

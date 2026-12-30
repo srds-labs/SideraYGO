@@ -11,7 +11,8 @@
 
 - 首页按空闲预算准备 12 个卡面。对局继续补到 32 个，另准备最多 40 个未绑定实例的飞牌对象，每帧至多补一组。起飞后只回收断开引用的卡面，动作对象销毁；无预热时同步创建。移交可操作卡一次发布，错峰和落地时钟均保持原时序。同批同端点、同翻转及进度才能共用一次空间投影。
 - 长墓地与除外区仅实例化视口附近的卡片和需交互的卡。保留原序号和定位。牌桌与录像异步解码小图，进入牌桌异步预热掷骰图集。视频导出保持同步卡图、画布和离线混音。
-- 高清卡图落盘不代表已经解码。首页、组卡、详情、飞牌和落地共用 354 × 508 及 `Image.PreserveAspectFit`，填充方式不同也会让 Qt 重读。切换到同卡的高清图时保留已解码的当前卡面，成功才替换。切卡、换图源或盖牌必须断开旧正面引用。
+- 高清卡图落盘不代表已经解码。首页、组卡、详情、飞牌和落地共用 354 × 508 及 `Image.PreserveAspectFit`，填充方式不同也会让 Qt 重读。翻牌沿用起飞时的预读，只取即将公开的正面。对局记录只预热指针下已公开卡片的详情图。切卡、换图源或盖牌必须断开旧正面引用。
+- 在线图源查找或解码期间不画标清、卡框或文字，原有交互和详情卡文仍可用。命中已解码缓存就直接显示。查明无图或解码失败后才显示最终可用的本地图。同卡已有高清图时，重新取图期间保留当前正面。录像视频导出保持原即时绘制路径。
 - 每个主窗口按最近使用顺序保留至多 90 张高清图。解码像素按屏幕缩放、每像素 4 字节估算，以 144 MiB 为限。100%、150%、200% 缩放时分别可保留 90、90、52 张。与当前使用的图片共享缓存，不计入额外的界面、驱动和 Qt 自身开销。图源、数据目录或屏幕缩放改变时清空这批引用。
 - 实时音频由串行工作线程初始化、播放、释放。待播音效和混音声道分别以 32 为上限。设备不可用时仍可正常对局。离线测试只验证工作线程切换、回退、音量和按帧混音，外设首次启动和听感需另验。
 
@@ -29,6 +30,7 @@
 
 - ui/QuickClientInteraction::test_waveAnimationReusesPaintedEdges、test_handWaveOverNeighbor、test_extraDeckWavesAndGroupHitArea 验证绘制次数、置顶与点击。ui/AnimationWork::test_trimmedMatSkipsTransparentCenter 验证包边覆盖。
 - ui/AnimationWork 的批量投影、交还、预热、窗口连续缩放和卡背复用用例。
+- ui/CardLoading 的 test_coldDisk、test_firstVisible、test_preparedProjection 验证首次查盘、等待时逐帧背景和预热后的首帧。test_finalFallback、test_directDecodeFailure 检查缺图、迟到通知和加载失败。
 - ui/CardLoading 的 test_stableUpgrade、test_sameCardAndReuse、test_failedUpgrade、test_diskCacheHandoff 用像素比对与隔离 WebP 检查切图。ui/QuickClientInteraction::test_hdAfterSlotRecycling 用唯一卡位连续加载 96 张不同颜色的图，再逐一检查限额内的回看是否立即就绪。
 - ui/QuickClientInteraction::test_zzzReplayQueuedStep、test_zzzFastReplayWaitsForVisibleAnimation、test_diceRoll、test_readPileDuringQuestions、test_videoFrameRetiresLandedCards。
 - practice_ui/PracticeHome::test_zBatchMillFrames、test_realBatchMoves 和 test_openingDrawFollowsTable，另查 deck_reveal_ui、match_session_ui。

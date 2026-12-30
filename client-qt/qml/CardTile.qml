@@ -149,7 +149,7 @@ AbstractButton {
         }
     }
     background: Rectangle {
-        opacity: tile.faceOpacity
+        opacity: surface.image.preparing ? 0 : tile.faceOpacity
         radius: tile.stardustBack ? width * 0.04 : 2
         color: tile.emptySlot ? "#151e29" : (tile.concealed ? "#202c3a" : "#283240")
         border.width: 1

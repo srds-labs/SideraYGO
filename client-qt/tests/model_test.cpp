@@ -244,10 +244,17 @@ private slots:
         CardDisplay display;
         display.initialize(dir.path(),true);
         QSignalSpy ready(&display,&CardDisplay::pictureReady);
+        QSignalSpy failed(&display,&CardDisplay::pictureFailed);
+        QVERIFY(!display.picturePending(1));
         QVERIFY(display.requestPicture(1).isEmpty());
+        QVERIFY(display.picturePending(1));
         display.setPictures("jp"); // 旧图源的在途结果不能写回。
         for(int pass=0;pass<2;++pass)for(int i=1;i<=13;++i)QVERIFY(display.requestPicture(i).isEmpty());
         QTRY_COMPARE(ready.count(),12);
+        QTRY_COMPARE(failed.count(),1);
+        QCOMPARE(failed.first().first().toUInt(),13u);
+        QVERIFY(!display.picturePending(1));
+        QVERIFY(!display.picturePending(13));
         for(int i=1;i<=12;++i)
             QCOMPARE(display.requestPicture(i),QUrl::fromLocalFile(dir.filePath(QString("jp/%1.webp").arg(i))).toString());
         QVERIFY(display.requestPicture(13).isEmpty());
@@ -256,6 +263,10 @@ private slots:
         display.setPictures("ygopro");
         QVERIFY(display.requestPicture(1).isEmpty());
         QTRY_COMPARE(ready.count(),13);
+        QVERIFY(display.requestPicture(13).isEmpty());
+        QVERIFY(display.picturePending(13));
+        QTRY_COMPARE(failed.count(),2);
+        QVERIFY(!display.picturePending(13));
         QCOMPARE(display.requestPicture(1),QUrl::fromLocalFile(dir.filePath("ygopro/1.webp")).toString());
     }
     void cardTranslations() {

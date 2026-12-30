@@ -257,7 +257,7 @@ Item {
                                 width:hasNext?Math.min(tile.width,section.step):tile.width
                                 height:tile.height
                                 clip:width<tile.width
-                                color:tile.artworkReady?"transparent":"#28283240"
+                                color:tile.artworkReady || art.preparing?"transparent":"#28283240"
                                 CardImage {
                                     id:art;objectName:"projectedArtwork"
                                     x:0.5;y:0.5;width:tile.width-1;height:tile.height-1
@@ -269,7 +269,7 @@ Item {
                                     onImageAvailableChanged:Qt.callLater(projection.publishIfReady)
                                     onLoadingChanged:Qt.callLater(projection.publishIfReady)
                                 }
-                                Text {anchors.fill:parent;anchors.margins:2;visible:!tile.artworkReady && !art.loading;text:tile.cardData.name || "";color:Theme.secondary;font.pixelSize:8;wrapMode:Text.WrapAnywhere;elide:Text.ElideRight}
+                                Text {anchors.fill:parent;anchors.margins:2;visible:!tile.artworkReady && !art.loading && !art.preparing;text:tile.cardData.name || "";color:Theme.secondary;font.pixelSize:8;wrapMode:Text.WrapAnywhere;elide:Text.ElideRight}
                             }
                         }
                     }

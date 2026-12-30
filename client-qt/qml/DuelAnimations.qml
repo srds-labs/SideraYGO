@@ -743,18 +743,18 @@ Item {
             anchors.fill: parent; compact: true
             knownBackAmount: flight?.shownBack ?? 0
             asyncPreview: !Window.window?.videoRendering
-            // 只预读即将公开牌的本地图。高清由实际卡面和最近解码缓存复用，批量飞行不重复请求。
-            Image {
+            // 沿用翻面前的预读时段和实际卡面缓存，只取即将公开的正面。
+            CardImage {
                 objectName: "flightPreview"
                 visible: false
                 asynchronous: true
                 sourceSize: Qt.size(354,508)
                 mipmap: true
                 fillMode: Image.PreserveAspectFit
-                source: flight && flight.flip && !flight.turningDown
+                record: flight && flight.flip && !flight.turningDown
                     && !flight.finalCard.viewLocked && !flight.finalCard.faceDown
                     && flight.finalCard.known !== false && flight.finalCard.kind !== "hidden"
-                    ? flight.finalCard.image || "" : ""
+                    ? flight.finalCard : null
             }
             cardData: !flight ? ({empty:true}) : flight.knownSet ? flight.finalCard
                 : flight.motion==="move" && !flight.flip && flight.initialCard.kind==="hidden"
