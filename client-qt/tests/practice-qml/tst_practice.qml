@@ -1358,7 +1358,7 @@ Item {
             tryVerify(()=>findChild(lookup.contentItem,"homeSearchPreview")?.card.code===89631139)
             input.text=client.cardInfo(89631139).name
             verify(results.count>0)
-            compare(results.model[0].name,input.text)
+            tryVerify(()=>results.itemAtIndex(0)?.modelData.name===input.text)
             const preview=findChild(lookup.contentItem,"homeSearchPreview")
             tryVerify(()=>preview.card.name===input.text)
             if(captureDirectory){wait(200);grabImage(ui.contentItem).save(captureDirectory+"/home-search.png")}
@@ -1493,7 +1493,7 @@ Item {
                     const sun = findChild(settings.contentItem,"previewName-11587414")
                     const reading = findChild(settings.contentItem,"previewRuby-11587414")
                     const effect = findChild(settings.contentItem,"previewText-31425736")
-                    verify(name("local").checked && art("ygopro").checked)
+                    verify(name("local").checked && art("local").checked)
                     for(const key of ["md_name","nwbbs_n","cnocg_n"]) compare(name(key),null)
                     const titles = ["local","sc_name","jp_name","en_name"].map(name)
                     compare(titles.map(button=>button.text),["YGOPro","简中官方","日文","英文"])
@@ -1501,7 +1501,8 @@ Item {
                         compare(titles[j].y,titles[0].y)
                         verify(titles[j].x>titles[j-1].x)
                     }
-                    verify(art("ygopro").x<art("sc").x && art("sc").x<art("jp").x && art("jp").x<art("en").x)
+                    const position=key=>art(key).mapToItem(settings.contentItem,0,0).x
+                    verify(position("ygopro")<position("sc") && position("sc")<position("jp") && position("jp")<position("en"))
                     compare(art("local").text,"YGOPro 标清")
                     compare(art("ygopro").text,"YGOPro 高清")
                     verify(!art("local").contentItem.truncated && !art("ygopro").contentItem.truncated)
@@ -1511,10 +1512,8 @@ Item {
                     const localEffect = effect.text
                     mouseClick(name("jp_name"))
                     const liveDisplay = client.cardDisplay.busy
-                    if(liveDisplay)
-                        tryVerify(()=>!!client.cardDisplay.picture(31425736) && !!client.cardDisplay.picture(11587414),30000)
-                    mouseClick(art("en"))
-                    verify(name("jp_name").checked && art("en").checked)
+                    verify(name("jp_name").checked && art("local").checked)
+                    for (const source of ["ygopro","sc","jp","en"]) verify(!art(source).enabled)
                     if(liveDisplay) {
                         tryCompare(client.cardDisplay,"busy",false,120000)
                         compare(client.cardDisplay.status,"")
@@ -1523,8 +1522,6 @@ Item {
                         verify(reading.visible)
                         compare(reading.text,"しんなるたいようしん")
                         verify(effect.text.startsWith("このカード名"))
-                        mouseClick(art("jp"))
-                        tryVerify(()=>!!client.cardDisplay.picture(31425736) && !!client.cardDisplay.picture(11587414),30000)
                         wait(350)
                         if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/settings-jp.png")
                         mouseClick(name("en_name"))
@@ -1538,8 +1535,6 @@ Item {
                         verify(effect.text.includes("等级2的同步怪兽"))
                         const links = client.cardDetails(11587414).textCards
                         compare(links["拉之翼神龙"],10000010)
-                        mouseClick(art("sc"))
-                        tryVerify(()=>!!client.cardDisplay.picture(31425736) && !!client.cardDisplay.picture(11587414),30000)
                         if(captureDirectory) {
                             wait(350)
                             grabImage(ui.contentItem).save(captureDirectory+"/settings-sc.png")
@@ -1547,10 +1542,72 @@ Item {
                     }
                     mouseClick(name("local"))
                     compare(effect.text,localEffect)
-                    mouseClick(art("local"))
-                    verify(art("local").checked)
-                    mouseClick(art("ygopro"))
-                    verify(art("ygopro").checked)
+                    // 真联网译名测试也只向本机夹具请求模拟整包。
+                    testDriver.preparePictureSettings()
+                    const transfer=key=>findChild(settings.contentItem,"cardTransfer-"+key)
+                    const stage=key=>client.cardDisplay.picturePack.states[key].phase
+                    if(captureDirectory) {
+                        wait(200)
+                        grabImage(ui.contentItem).save(captureDirectory+"/settings-idle.png")
+                    }
+                    testDriver.holdPictureTransfer(true)
+                    mouseClick(transfer("ygopro"))
+                    tryVerify(()=>stage("ygopro")==="downloading")
+                    tryVerify(()=>client.cardDisplay.picturePack.states.ygopro.done===4)
+                    verify(!art("ygopro").enabled && art("local").checked)
+                    verify(transfer("ygopro").text.includes("暂停"))
+                    if(captureDirectory) {
+                        wait(150)
+                        grabImage(ui.contentItem).save(captureDirectory+"/settings-download.png")
+                    }
+                    for (const [width,height] of [[960,540],[2560,1377],[1100,760]]) {
+                        ui.width=width
+                        ui.height=height
+                        waitForRendering(ui.contentItem)
+                        wait(100)
+                        for (const source of ["local","ygopro","sc","jp","en"]) {
+                            verify(!art(source).contentItem.truncated)
+                            verify(!transfer(source).contentItem.truncated)
+                        }
+                        if(captureDirectory)
+                            grabImage(ui.contentItem).save(captureDirectory+"/settings-download-"+width+".png")
+                    }
+                    settings.close()
+                    tryCompare(settings,"visible",false)
+                    compare(stage("ygopro"),"downloading")
+                    mouseClick(item("homeSettings"))
+                    tryCompare(settings,"opened",true)
+                    mouseClick(findChild(settings.contentItem,"settingsTab-3"))
+                    mouseClick(transfer("ygopro"))
+                    tryVerify(()=>stage("ygopro")==="paused")
+                    compare(transfer("ygopro").text,"继续下载")
+                    if(captureDirectory) {
+                        wait(120)
+                        grabImage(ui.contentItem).save(captureDirectory+"/settings-paused.png")
+                    }
+                    testDriver.holdPictureTransfer(false)
+                    for (const source of ["ygopro","sc","jp","en"]) {
+                        const previous=client.cardDisplay.pictures
+                        mouseClick(transfer(source))
+                        tryVerify(()=>stage(source)==="ready")
+                        verify(art(source).enabled && art(previous).checked)
+                        compare(transfer(source).text,"启用")
+                        if (source==="ygopro" && captureDirectory) {
+                            wait(150)
+                            grabImage(ui.contentItem).save(captureDirectory+"/settings-ready.png")
+                        }
+                        mouseClick(source==="ygopro" ? transfer(source) : art(source))
+                        verify(art(source).checked)
+                        compare(transfer(source).text,"已启用")
+                        verify(!!client.cardDisplay.picture(31425736) && !!client.cardDisplay.picture(11587414))
+                        if(source==="ygopro" && captureDirectory) {
+                            wait(200)
+                            grabImage(ui.contentItem).save(captureDirectory+"/settings-enabled.png")
+                        }
+                    }
+                    compare(transfer("local").text,"启用")
+                    mouseClick(transfer("local"))
+                    verify(art("local").checked && !client.cardDisplay.picture(31425736))
                     if(captureDirectory)wait(200)
                 }
                 if(i===1){

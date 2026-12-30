@@ -47,6 +47,9 @@ AbstractButton {
     Accessible.name: title
     onHoveredChanged: {
         Window.window?.trackReading(thumb,hovered)
+        // 详情比悬停晚 50 毫秒。只预热指针下这张已公开卡片的标准尺寸。
+        if (hovered && code && art.item?.faceUrl && art.item.faceUrl !== art.item.fallback)
+            Window.window?.cardImageCache?.keep(art.item.source)
         if (hovered) Window.window.previewOnHover(thumb,()=>{
             if (previewContext && [0,1].includes(previewContext.player))
                 client.inspectEffect({code,player:previewContext.player,instance:previewContext.instance || 0})
@@ -63,6 +66,7 @@ AbstractButton {
             width: thumb.size; height: width
             anchors.verticalCenter: parent.verticalCenter
             radius: 4; color: Theme.canvas
+            opacity: thumb.code && (!art.item || art.item.preparing) ? 0 : 1
             Item {
                 anchors.fill: parent; anchors.margins: 1; clip: true
                 Loader {

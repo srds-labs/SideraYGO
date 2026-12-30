@@ -458,8 +458,8 @@ AnimatedDialog {
                     width: parent.cardWidth
                     height: width * 254 / 177
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.button
-                    border.color: Theme.border
+                    color: face.preparing ? "transparent" : Theme.button
+                    border.color: face.preparing ? "transparent" : Theme.border
                     radius: 2
                     CardImage {
                         id: face
@@ -471,7 +471,7 @@ AnimatedDialog {
                     Label {
                         anchors.fill: parent
                         anchors.margins: 2
-                        visible: !face.imageAvailable && !face.loading
+                        visible: !face.imageAvailable && !face.loading && !face.preparing
                         text: thumb.card.name
                         textFormat: Text.PlainText
                         elide: Text.ElideRight

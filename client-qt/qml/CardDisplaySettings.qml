@@ -35,25 +35,90 @@ ColumnLayout {
         }
     }
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Theme.borderSoft }
-    Label { text: "卡图来源"; font.pixelSize: 16; font.bold: true }
+    RowLayout {
+        Layout.fillWidth: true
+        Label { text: "卡图来源"; font.pixelSize: 16; font.bold: true }
+        Item { Layout.fillWidth: true }
+        Label {
+            text: pane.display.pictureDownloads ? "每套约 2 GB" : "离线模式"
+            color: Theme.secondary; font.pixelSize: 13
+        }
+    }
     RowLayout {
         Layout.fillWidth: true; spacing: 8
         Repeater {
             model: [["local","YGOPro 标清"],["ygopro","YGOPro 高清"],["sc","简中官方"],["jp","日文"],["en","英文"]]
-            UiButton {
+            ColumnLayout {
+                id: entry
                 required property var modelData
-                objectName: "cardArt-" + modelData[0]
-                Layout.fillWidth: true; Layout.preferredWidth: 1; implicitHeight: 38
-                text: modelData[1]
-                checked: pane.display.pictures === modelData[0]
-                onClicked: pane.display.pictures = modelData[0]
+                readonly property string key: modelData[0]
+                readonly property var pack: pane.display.picturePack
+                readonly property var info: pack.states[key] || {}
+                readonly property bool ready: key === "local" || !!info.ready
+                readonly property bool selected: pane.display.pictures === key && pane.display.pictureTarget === key
+                readonly property bool busy: info.phase === "checking" || info.phase === "downloading"
+                readonly property bool restoring: info.phase === "restoring"
+                readonly property bool paused: info.phase === "paused"
+                readonly property bool failed: info.phase === "failed"
+                readonly property bool canTransfer: pane.display.pictureDownloads && !restoring
+                Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
+                spacing: 2
+                UiButton {
+                    objectName: "cardArt-" + entry.key
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: 34
+                    leftPadding: 2; rightPadding: 2
+                    text: entry.modelData[1]
+                    checked: entry.selected
+                    enabled: entry.ready
+                    onClicked: pane.display.pictures = entry.key
+                }
+                UiButton {
+                    objectName: "cardTransfer-" + entry.key
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; implicitHeight: 28
+                    leftPadding: 1; rightPadding: 1
+                    font.pixelSize: 13
+                    enabled: entry.busy || entry.failed || entry.paused ? entry.canTransfer
+                        : entry.ready ? !entry.selected : entry.canTransfer
+                    text: {
+                        if (entry.restoring) return "正在核对"
+                        if (entry.busy) {
+                            const total = entry.info.totalBytes
+                            const progress = total ? Math.floor(entry.info.doneBytes * 100 / total) + "%" : ""
+                            return (entry.info.phase === "checking" ? "核对" : "下载") + progress + " · 暂停"
+                        }
+                        if (entry.failed) return "重试"
+                        if (entry.paused) return "继续下载"
+                        if (entry.ready) return entry.selected ? "已启用" : "启用"
+                        return entry.canTransfer ? "下载" : "未下载"
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        font: parent.font
+                        color: entry.failed ? Theme.danger : parent.enabled || entry.selected
+                            ? Theme.accent(Window.window) : Theme.secondary
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        elide: Text.ElideRight
+                    }
+                    onClicked: {
+                        if (entry.busy) entry.pack.pause(entry.key)
+                        else if (entry.ready && !entry.paused && !entry.failed) pane.display.pictures = entry.key
+                        else pane.display.downloadPictures(entry.key)
+                    }
+                }
             }
         }
     }
     Label {
         Layout.fillWidth: true
-        text: "百鸽提供译名和在线卡图，Yaml Yugi 提供简中、日英卡文。在线卡图按卡号请求并缓存。"
-        color: Theme.muted; font.pixelSize: 13; wrapMode: Text.Wrap
+        readonly property var packStates: pane.display.picturePack.states
+        readonly property string failure: {
+            for (const source of ["ygopro","sc","jp","en"]) {
+                if (packStates[source]?.error) return packStates[source].error
+            }
+            return ""
+        }
+        text: failure || "卡图与译名由百鸽提供，简中、日文和英文卡文由 Yaml Yugi 提供。"
+        color: failure ? Theme.danger : Theme.muted; font.pixelSize: 13; wrapMode: Text.Wrap
     }
     RowLayout {
         Layout.fillWidth: true; Layout.fillHeight: true

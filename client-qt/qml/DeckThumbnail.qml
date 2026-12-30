@@ -10,8 +10,8 @@ Rectangle {
     readonly property real markerScale: Math.min(width/80, height/(80*254/177))
     readonly property bool artworkReady: face.artworkReady
     radius: 2
-    color: "#283240"
-    border.color: edgeColor
+    color: face.image.preparing ? "transparent" : "#283240"
+    border.color: face.image.preparing ? "transparent" : edgeColor
     Accessible.role: Accessible.Graphic
     Accessible.name: cardData.name || "空卡位"
     CardFace {

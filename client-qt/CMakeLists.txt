@@ -14,6 +14,7 @@ qt_add_library(sidera_client_model STATIC
     src/resource_update.cpp src/resource_update.h
     src/replay_scripts.cpp src/replay_scripts.h
     src/app_identity.cpp src/app_identity.h
+    src/card_picture_pack.cpp src/card_picture_pack.h
     src/card_display.cpp src/card_display.h
     src/card_catalog.cpp src/card_catalog.h src/card_order.h
     ../gframe/deck_share.cpp
@@ -136,10 +137,10 @@ if(BUILD_TESTING)
     target_link_libraries(sidera_client_mycard_tests PRIVATE sidera_client_model Qt6::Test)
     sidera_test(sidera_client_mycard sidera_client_mycard_tests -o "${CMAKE_CURRENT_BINARY_DIR}/mycard-test-results.txt,txt")
     qt_add_executable(sidera_client_tests tests/model_test.cpp)
-    target_link_libraries(sidera_client_tests PRIVATE sidera_client_model Qt6::Test)
+    target_link_libraries(sidera_client_tests PRIVATE sidera_client_model Qt6::Test Qt6::Gui)
     sidera_test(sidera_client_model sidera_client_tests -o "${CMAKE_CURRENT_BINARY_DIR}/model-test-results.txt,txt")
     qt_add_executable(sidera_client_network_tests tests/network_test.cpp)
-    target_link_libraries(sidera_client_network_tests PRIVATE sidera_client_model Qt6::Test)
+    target_link_libraries(sidera_client_network_tests PRIVATE sidera_client_model Qt6::Test Qt6::Gui)
     sidera_test(sidera_client_network sidera_client_network_tests -o -,txt -o "${CMAKE_CURRENT_BINARY_DIR}/network-test-results.txt,txt")
     set_tests_properties(sidera_client_network PROPERTIES TIMEOUT 180)
     if(WIN32)

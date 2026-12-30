@@ -1,3 +1,4 @@
+#include "picture_pack_fixture.h"
 #include "duel_session.h"
 #include "replay_events.h"
 #include "chain_candidates.h"
@@ -63,6 +64,196 @@ QByteArray replayCache(const QList<QByteArray>& frames) {
 class NetworkTest:public QObject {
     Q_OBJECT
 private slots:
+    void picturePackInstallResume() {
+        PicturePackFixture f;
+        f.pack.check("ygopro");
+        f.pack.download("../ygopro");
+        QVERIFY(f.hits.isEmpty());
+        QCOMPARE(f.phase(),"idle");
+        QVERIFY(QDir(f.folder.path()).mkdir("ygopro"));
+        const auto legacy=f.folder.filePath("ygopro/11.webp");
+        f.write(legacy,f.images[11]);
+        f.write(f.folder.filePath("ygopro/22.webp"),"invalid");
+        f.hold="22.webp";
+        f.pack.download("ygopro");
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.hits.value("22.webp"),1);
+        QVERIFY(!f.pack.ready("ygopro"));
+        QTRY_COMPARE(f.state().value("done").toInt(),2);
+        QVERIFY(f.path(11).isEmpty());
+        f.pack.pause("ygopro");
+        QTRY_COMPARE(f.phase(),"paused");
+        f.init(f.pack);
+        QTRY_COMPARE(f.phase(),"paused");
+        f.hold.clear();
+        f.corrupt="22.webp";
+        f.failures=1;
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+        QCOMPARE(f.path(11),QDir::fromNativeSeparators(legacy));
+        QCOMPARE(f.hits.value("0.webp"),1);
+        QCOMPARE(f.hits.value("11.webp"),0);
+        QCOMPARE(f.hits.value("22.webp"),3);
+        QVERIFY(f.path(0).isEmpty());
+        QVERIFY(f.path(999).isEmpty());
+        QCOMPARE(f.state().value("done").toInt(),3);
+        QCOMPARE(f.state().value("doneBytes"),f.state().value("totalBytes"));
+        QCOMPARE(QFileInfo(f.folder.filePath("ygopro/22.webp")).size(),7);
+        const auto hits=f.hits;
+        f.init(f.pack,true);
+        QCOMPARE(f.phase(),"restoring");
+        QTRY_COMPARE(f.phase(),"ready");
+        f.pack.check("ygopro");
+        QCOMPARE(f.hits,hits);
+        QVERIFY(QDir(f.folder.path()).mkdir("jp"));
+        QVERIFY(QFile::copy(f.folder.filePath("ygopro/active.pack"),f.folder.filePath("jp/active.pack")));
+        f.init(f.pack,true);
+        QTRY_COMPARE(f.pack.states().value("jp").toMap().value("phase").toString(),"failed");
+        QVERIFY(!f.pack.ready("jp"));
+    }
+
+    void picturePackIncremental() {
+        PicturePackFixture f;
+        for(int n=40;n<46;++n) f.images[n]=f.image(0xff000000+n);
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+        const auto old=f.path(11);
+        const auto unchanged=f.path(22);
+        f.images[11]=f.image(0xffff0000);
+        f.images[33]=f.image(0xffff00ff);
+        f.failures=3;
+        f.corrupt="33.webp";
+        f.init(f.pack);
+        QTRY_COMPARE(f.hits.value("33.webp"),1);
+        QVERIFY(f.pack.ready("ygopro"));
+        QCOMPARE(f.path(11),old);
+        QVERIFY(f.path(33).isEmpty());
+        QTRY_COMPARE(f.phase(),"failed");
+        QCOMPARE(f.path(11),old);
+        QVERIFY(QFileInfo::exists(old));
+        QCOMPARE(f.hits.value("33.webp"),3);
+        f.init(f.pack,true);
+        QTRY_COMPARE(f.phase(),"ready");
+        QCOMPARE(f.path(11),old);
+        f.init(f.pack);
+        QTRY_COMPARE(f.phase(),"ready");
+        QVERIFY(!f.path(33).isEmpty());
+        QVERIFY(f.path(11)!=old);
+        QVERIFY(QFileInfo::exists(old));
+        QCOMPARE(f.path(22),unchanged);
+        QCOMPARE(f.hits.value("0.webp"),1);
+        QCOMPARE(f.hits.value("11.webp"),2);
+        QCOMPARE(f.hits.value("22.webp"),1);
+        QCOMPARE(f.hits.value("33.webp"),4);
+        f.pack.check("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+        QCOMPARE(f.hits.value("33.webp"),4);
+    }
+
+    void picturePackRepair() {
+        PicturePackFixture f;
+        for(int n=30;n<37;++n) f.images[n]=f.image(0xff000000+n);
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+        const auto path=f.path(11);
+        const auto other=f.path(22);
+        QTest::qWait(25);
+        f.write(path,QByteArray(f.images[11].size(),'x'));
+        f.init(f.pack,true);
+        QTRY_COMPARE(f.phase(),"failed");
+        QVERIFY(!f.pack.ready("ygopro"));
+        QVERIFY(QFile::remove(other));
+        f.init(f.pack);
+        QTRY_COMPARE(f.phase(),"ready");
+        QCOMPARE(f.hits.value("0.webp"),1);
+        QCOMPARE(f.hits.value("11.webp"),2);
+        QCOMPARE(f.hits.value("22.webp"),2);
+        QVERIFY(!QImage(f.path(11)).isNull());
+        f.hold="22.webp";
+        QVERIFY(QFile::remove(other));
+        f.pack.check("ygopro");
+        QTRY_COMPARE(f.hits.value("22.webp"),3);
+        QVERIFY(!f.pack.ready("ygopro"));
+        QVERIFY(f.path(11).isEmpty());
+        f.pack.pause("ygopro");
+        QTRY_COMPARE(f.phase(),"paused");
+        f.init(f.pack);
+        QTRY_COMPARE(f.phase(),"paused");
+        QCOMPARE(f.hits.value("22.webp"),3);
+        f.hold.clear();
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+        const QDir source(f.folder.filePath("ygopro"));
+        const auto requests=f.hits;
+        for(const auto& file:source.entryList({"*.webp"},QDir::Files))
+            QVERIFY(QFile::remove(source.filePath(file)));
+        f.init(f.pack);
+        QTRY_COMPARE(f.phase(),"failed");
+        QVERIFY(!f.pack.ready("ygopro"));
+        for(auto i=requests.cbegin();i!=requests.cend();++i)
+            if(i.key()!="metadata") QCOMPARE(f.hits.value(i.key()),i.value());
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+    }
+
+    void picturePackRejectsPartial() {
+        PicturePackFixture f;
+        const auto good=f.metadata();
+        f.badList=good.left(good.lastIndexOf("22.webp"));
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"failed");
+        for(const auto& bad:QList<QByteArray>{good+"../",good+good,QByteArray(good).replace("11.webp","../11.webp"),
+            QByteArray(good).replace("11.webp","011.webp"),QByteArray(good).replace("0.webp","9.webp")}) {
+            f.badList=bad;
+            f.pack.download("ygopro");
+            QTRY_COMPARE(f.phase(),"failed");
+        }
+        f.badList.clear();
+        f.redirect="metadata";
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"failed");
+        QVERIFY(!f.pack.ready("ygopro"));
+        QCOMPARE(f.hits.size(),1);
+        f.redirect.clear();
+        f.images[0]="valid digest but not WebP";
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.phase(),"failed");
+        QCOMPARE(f.hits.value("0.webp"),3);
+    }
+
+    void picturePackSessionLock() {
+        PicturePackFixture f;
+        for(int n=40;n<42;++n) f.images[n]=f.image(0xff000000+n);
+        f.hold="11.webp";
+        f.pack.download("ygopro");
+        QTRY_COMPARE(f.hits.value("11.webp"),1);
+        CardPicturePack second;
+        f.init(second);
+        auto phase=[&] {return second.states().value("ygopro").toMap().value("phase").toString();};
+        QTRY_COMPARE(phase(),"paused");
+        second.download("ygopro");
+        QTRY_COMPARE(phase(),"failed");
+        QCOMPARE(f.hits.value("metadata"),1);
+        f.pack.initialize({},true,"local");
+        QTest::qWait(200);
+        QCOMPARE(f.phase(),"idle");
+        QVERIFY(!f.pack.ready("ygopro"));
+        f.hold.clear();
+        second.download("ygopro");
+        QTRY_COMPARE(phase(),"ready");
+        QVERIFY(second.ready("ygopro"));
+        f.init(f.pack);
+        QTRY_COMPARE(f.phase(),"ready");
+        const auto before=f.path(11);
+        f.images[11]=f.image(0xffeeaa00);
+        second.check("ygopro");
+        QTRY_COMPARE(phase(),"ready");
+        QCOMPARE(f.path(11),before);
+        f.pack.check("ygopro");
+        QTRY_COMPARE(f.phase(),"ready");
+        QVERIFY(f.path(11)!=before);
+        QCOMPARE(f.pack.picture("ygopro",11),second.picture("ygopro",11));
+    }
     void tagSeatFollowsAcknowledgements() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));

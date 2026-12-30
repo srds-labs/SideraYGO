@@ -7218,6 +7218,44 @@ Item {
             entries.value=rows.concat([rows[0],rows[1]])
             tryVerify(()=>list.count===34 && list.atYEnd)
         }
+        function test_historyRecyclesPublicCards() {
+            const view=item("historyEntries")
+            const rows=Array.from({length:160},(_,i)=>({
+                serial:i+1,kind:"move",label:"加入手牌",side:0,
+                cards:[i<80 ? 46986414 : 53129443]
+            }))
+            const data=createTemporaryObject(temporaryBinding,ui.contentItem,{
+                target:item("duelHistory"),property:"messages",value:rows
+            })
+            tryCompare(view,"count",160)
+            verify(view.reuseItems)
+            function check(index,code) {
+                view.positionViewAtIndex(index,ListView.Center)
+                // 模拟滚动结束，保存当前位置，避免跟随新记录返回列表底部。
+                view.savePosition()
+                tryVerify(()=>!!view.itemAtIndex(index))
+                const row=view.itemAtIndex(index)
+                tryCompare(row,"modelData",index+1)
+                const thumb=findChild(row,"historyCard-"+code)
+                verify(thumb && thumb.visible)
+                tryVerify(()=>thumb.inViewport())
+                if(code) {
+                    tryCompare(thumb,"imageCode",code)
+                    compare(thumb.card.code,code)
+                } else {
+                    verify(!thumb.card)
+                    verify(!thumb.enabled)
+                }
+            }
+            for(const i of [145,12,108,37])check(i,rows[i].cards[0])
+            // 回放重算后同一序号可能不再公开，旧卡图和点击入口都应立即移除。
+            const hidden=rows.slice()
+            hidden[37]=Object.assign({},rows[37],{cards:[0]})
+            data.value=hidden
+            check(37,0)
+            data.value=rows
+            check(37,46986414)
+        }
         function test_repeatedHistoryPreservesSerial() {
             const view=item("historyEntries"),panel=item("duelHistory")
             createTemporaryObject(temporaryBinding,ui.contentItem,{target:panel,property:"messages",value:Array(500).fill("我方抽卡")})

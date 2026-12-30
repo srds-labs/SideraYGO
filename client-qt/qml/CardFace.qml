@@ -1,7 +1,7 @@
 import QtQuick
 import "Theme.js" as Theme
 
-// 组卡和对局共用相同的高清图、低清过渡和缺图占位。对局遮罩由 CardTile 叠加。
+// 组卡、对局和飞牌共用卡面。完整图源未解码前保持透明，操作区与卡文照常可用。
 Item {
     id: face
     required property var cardData
@@ -31,7 +31,7 @@ Item {
     Image {
         id: previewArt
         anchors.fill: artwork
-        source: !face.asyncPreview && !face.concealed && !face.emptySlot
+        source: !face.asyncPreview && !face.concealed && !face.emptySlot && !artwork.preparing
             && !artwork.imageAvailable && artwork.loading
             ? face.cardData.image || "" : ""
         sourceSize: Qt.size(177, 254)
@@ -41,7 +41,7 @@ Item {
     Loader {
         anchors.fill: parent
         z: 1
-        active: !face.artworkReady && !artwork.loading && (!face.emptySlot || face.visible)
+        active: !face.artworkReady && !artwork.loading && !artwork.preparing && (!face.emptySlot || face.visible)
         sourceComponent: Item {
             id: placeholder
             // 卡图本身在边框内等比显示。只有缺图文字可能越界，避免每张卡单独裁剪。
