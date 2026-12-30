@@ -108,15 +108,6 @@ FocusScope {
         forceActiveFocus()
         projectionExpand.start()
     }
-    function refreshOrigins() {
-        if (!visible || !fromProjection || reveal===1 || !origins.length) return
-        origins=projectionSource.cardOrigins(parent,editor.sections)
-    }
-    Connections {
-        target: dialog.fromProjection ? dialog.Window.window : null
-        function onWidthChanged() { Qt.callLater(dialog.refreshOrigins) }
-        function onHeightChanged() { Qt.callLater(dialog.refreshOrigins) }
-    }
     function close() {
         if (fromReplay && visible) withSavedDraft(()=>{dialog.visible=false})
         else if (fromProjection && visible) {
@@ -124,7 +115,6 @@ FocusScope {
             projectionExpand.stop()
             // 开盒进入后回到合盖位置。编辑过的牌表可能尚未发布，不能飞向旧牌的位置。
             if (reveal===1) origins=projectionSource.cardOrigins(parent,editor.sections)
-            projectionCollapse.duration=Math.round(160 * reveal)
             projectionCollapse.start()
         } else visible=false
     }
@@ -172,8 +162,6 @@ FocusScope {
         if(editor.dirty && !editor.siding) {pendingAction=action;discardDialog.open()}
         else action()
     }
-    function importDeckFile() { withSavedDraft(() => openFile.open()) }
-    readonly property bool importPending: openFile.visible || discardDialog.visible
     onVisibleChanged: {
         pendingResults=false
         if(!visible){resetProjection();saved.stop();libraryDialog.close();closed();return}
@@ -484,7 +472,7 @@ FocusScope {
                 editor: dialog.editor
                 allowImport: !dialog.fromReplay
                 hasCards: editorToolbar.hasCards
-                onImportFileRequested: dialog.importDeckFile()
+                onImportFileRequested: dialog.withSavedDraft(() => openFile.open())
                 onExportFileRequested: exportFile.open()
                 onImportLinkRequested: link => dialog.withSavedDraft(() => {
                     if (transfer.importLink(link))
