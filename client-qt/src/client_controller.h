@@ -13,6 +13,7 @@
 #include <memory>
 #include <QUrl>
 #include <QDir>
+#include <QFutureWatcher>
 
 namespace sidera {
 
@@ -74,7 +75,8 @@ public:
     Q_INVOKABLE QObject* createWindowDisplay(QObject* window);
     Q_INVOKABLE void enableHome();
     Q_INVOKABLE bool restartPractice();
-    Q_INVOKABLE QVariantList deckFiles() const;
+    Q_INVOKABLE QVariantList deckFiles();
+    Q_INVOKABLE QVariantList requestDeckFiles();
     bool autoRps() const {return autoRps_;}
     bool autoSaveReplays() const {return autoSaveReplays_;}
     void setAutoRps(bool enabled);
@@ -97,7 +99,7 @@ public:
         return catalog_.deckSearch(text,filters,editor?editor->limits():deckEditor_.limits());
     }
     Q_INVOKABLE QVariantList deckSearchRows(const QString& text,const QVariantMap& filters,DeckDocument* editor) const {
-        return catalog_.deckSearch(text,filters,editor?editor->limits():deckEditor_.limits(),CardCatalog::DeckResult::Summary);
+        return catalog_.deckSearch(text,filters,editor?editor->limits():deckEditor_.limits(),CardCatalog::SearchResult::Summary);
     }
     Q_INVOKABLE QVariantList declarationFlags(bool race) const;
     Q_INVOKABLE QString victoryReason(quint32 code) const { return catalog_.victoryReason(code); }
@@ -124,6 +126,9 @@ public:
     Q_INVOKABLE bool loadData(const QUrl& directory);
     bool loadResources(const QUrl& directory,const QString& superPre,const QString& replayScripts);
     Q_INVOKABLE QVariantList search(const QString& text) const { return catalog_.search(text); }
+    Q_INVOKABLE QVariantList searchRows(const QString& text) const {
+        return catalog_.search(text,100,CardCatalog::SearchResult::Summary);
+    }
     Q_INVOKABLE QVariantList practiceHandSearch(const QString& text) const { return catalog_.practiceHandSearch(text); }
     Q_INVOKABLE QVariantList cardsMentioning(quint32 code) const { return catalog_.cardsMentioning(code); }
     Q_INVOKABLE QVariantList declarationSearch(const QString& text) const {
@@ -156,6 +161,7 @@ public:
     QString feedback() const { return feedback_; }
 signals:
     void catalogChanged();
+    void deckFilesReady(const QVariantList& files);
     void detailChanged();
     void sceneChanged();
     void selectionChanged();
@@ -178,17 +184,20 @@ private:
     CardCatalog catalog_;
     struct BoxCacheEntry {
         qint64 modified, created, size;
-        QString kind;
-        QString counts;
+        QString name;
+        QVariant row;
     };
     struct DeckLibrary {
+        bool scanned=false;
         QHash<QString,BoxCacheEntry> boxes;
         QVariantList rows;
     };
     static DeckLibrary readDeckLibrary(const QDir& folder,const CardCatalog& catalog,const DeckLibrary& previous);
     void prepareDeckLibrary();
-    mutable DeckLibrary deckLibrary_;
-    mutable QFuture<DeckLibrary> pendingLibrary_;
+    bool deckLibraryCurrent() const;
+    DeckLibrary deckLibrary_;
+    QFutureWatcher<DeckLibrary>* pendingLibrary_=nullptr;
+    bool recheckLibrary_=false;
     void showDetail(QVariantMap card);
     ReplayIndex replayIndex_{this};
     LegacyImport legacyImport_{this};

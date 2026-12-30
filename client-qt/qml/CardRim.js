@@ -105,9 +105,16 @@ function blueEdge(ctx, w, h, offset) {
 }
 
 // 光尾按四条直边分段渐变。拐角处延续同一进度，避免斜切过卡面。
+// 两条绕边拖尾共用四层渐变。只在首次显示时生成取样颜色。
+let trailColors = null
+function ramp(r, g, strength, exponent) {
+    return Array.from({length:257}, (_,i)=>Qt.rgba(r/255,g/255,1,strength*Math.pow(i/256,exponent)))
+}
 function trail(ctx, w, h, offset, width, phase, span, accent) {
     ctx.translate(-offset, -offset)
     const W = w + offset * 2, H = h + offset * 2, length = 2 * (W + H)
+    if(!trailColors)trailColors=[ramp(34,113,0.33,1.9),ramp(35,151,0.8,1),
+        ramp(85,213,0.94,1.65),ramp(226,255,1,3.3)]
     const ends = [W, W + H, 2 * W + H, length]
     function point(distance) {
         const d = distance % length
@@ -121,20 +128,20 @@ function trail(ctx, w, h, offset, width, phase, span, accent) {
         ctx.beginPath()
         ctx.moveTo(a[0], a[1])
         ctx.lineTo(b[0], b[1])
-        function glow(r, g, blue, thickness, strength, exponent) {
+        function glow(colors, thickness) {
             const gradient = ctx.createLinearGradient(a[0], a[1], b[0], b[1])
             for (let i = 0; i <= 5; ++i) {
                 const p = from + (to - from) * i / 5
-                gradient.addColorStop(i / 5, Qt.rgba(r / 255, g / 255, blue / 255, strength * Math.pow(p, exponent)))
+                gradient.addColorStop(i / 5, colors[Math.round(p*256)])
             }
             ctx.strokeStyle = gradient
             ctx.lineWidth = thickness
             ctx.stroke()
         }
-        glow(34, 113, 255, width + 5.8, 0.33, 1.9)
-        glow(35, 151, 255, width + 2, 0.8, 1)
-        glow(85, 213, 255, width, 0.94, 1.65)
-        glow(226, 255, 255, width * 0.48, 1, 3.3)
+        glow(trailColors[0], width + 5.8)
+        glow(trailColors[1], width + 2)
+        glow(trailColors[2], width)
+        glow(trailColors[3], width * 0.48)
     }
     function dot(pos, radius, color, alpha) {
         ctx.beginPath()

@@ -136,6 +136,10 @@ Item {
             if(!testDriver.practiceDataRoot()){skip("需要本地引擎资源");return}
             verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
             client.enableHome()
+            // 书房切换测试使用的牌表不足五张。进场从引擎资源目录选一副可以开局的牌表。
+            const playable=client.deckFiles().find(d=>parseInt(d.counts,10)>=5)
+            verify(!!playable && client.deckEditor.open(playable.file))
+            verify(client.deckEditor.data.main.length>=5)
             ui.width=1440;ui.height=940
             const plane=item("duelPlane"),box=item("practiceChangeDeck"),transition=item("homeTransition")
             function transparency(){
@@ -265,6 +269,12 @@ Item {
             fuzzyCompare(point(0,720).y,corner.y,1)
             checkSource()
         }
+        SignalSpy { id: layoutSwitches; signalName: "preparingPracticeChanged" }
+        function initTestCase() {
+            // 等窗口创建完再监听，避免 SignalSpy 在初次排版时提前求值。
+            layoutSwitches.target=ui
+            verify(layoutSwitches.valid)
+        }
         function test_returnFromReplay(){
             if(testDriver.practiceDataRoot())verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
             client.enableHome()
@@ -285,6 +295,7 @@ Item {
             compare(ui.scene.ownHand.length,5)
             waitForRendering(ui.contentItem)
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/return-0.png")
+            layoutSwitches.clear()
             mouseClick(item("replayExit"))
             verify(!session.active)
             verify(!item("duelResultDialog").visible)
@@ -303,6 +314,7 @@ Item {
             }
             tryCompare(transition,"progress",1)
             verify(ui.preparingPractice)
+            compare(layoutSwitches.count,1)
             compare(ui.scene.ownDeck.length,client.deckEditor.data.main.length)
             compare(item("homeDeckProjection").opacity,1)
             compare(item("practicePreparation").opacity,1)
@@ -512,6 +524,7 @@ Item {
             verify(result.opened && !ui.preparingPractice && !transition.returning)
             compare(ui.scene.ownGrave.length,6)
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/duel-result-disconnected.png")
+            layoutSwitches.clear()
             mouseClick(findChild(result.footer,"confirmDuelResult"))
             tryCompare(result,"visible",false)
             verify(!client.session.resultPending)
@@ -525,6 +538,7 @@ Item {
             timeline.resume()
             tryCompare(transition,"progress",1)
             verify(ui.preparingPractice)
+            compare(layoutSwitches.count,1)
             compare((ui.scene.ownGrave || []).length,0)
         }
         SignalSpy { id: packets; target: client.session; signalName: "packetSent" }
@@ -2684,6 +2698,7 @@ Item {
                 }
                 const serial=session.request.serial
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/exit-"+data.tag+".png")
+                layoutSwitches.clear()
                 mouseClick(exit)
                 tryCompare(motion,"exitingPractice",true)
                 for(const delay of [0,160]){
@@ -2694,6 +2709,7 @@ Item {
                 }
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/collect-"+data.tag+".png")
                 tryVerify(()=>!session.active && ui.preparingPractice && !item("homeTransition").moving)
+                compare(layoutSwitches.count,1)
             } finally {client.engine.stopPractice()}
         }
         function test_undoRestoresPositionInChosenZone() {

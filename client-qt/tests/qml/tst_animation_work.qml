@@ -4,6 +4,7 @@ import "../../qml" as App
 
 Item {
     id: host
+    Component { id: glintComponent; App.StardustGlints {width:175; height:252; angle:0; lift:0.1} }
     Component { id: queueComponent; App.FrameWorkQueue { suspended: true } }
     Component { id: ownerComponent; Item {} }
     Component { id: historyComponent; App.HistoryList {width:240; height:360; delegate: Item {width:240; height:24}} }
@@ -19,6 +20,24 @@ Item {
     TestCase {
         name: "AnimationWork"
         when: windowShown
+        function test_sharedFlightLight() {
+            const first=createTemporaryObject(glintComponent,host)
+            const second=createTemporaryObject(glintComponent,host)
+            verify(first instanceof Image)
+            tryCompare(first,"status",Image.Ready)
+            const start=first.source.toString()
+            first.lift=0.8
+            compare(first.source.toString(),start)
+            compare(first.opacity,0.8)
+            first.angle=0.3
+            verify(first.source.toString()!==start)
+            second.angle=0.301
+            compare(second.source,first.source)
+            first.angle=0.9
+            second.angle=2.8
+            compare(second.source,first.source)
+            compare(first.status,Image.Ready)
+        }
         function test_historyPublishesOneBatch() {
             const view=createTemporaryObject(historyComponent,host)
             const rows=Array.from({length:500},(_,i)=>({serial:i+1,label:"记录"+i}))

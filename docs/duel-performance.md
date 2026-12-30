@@ -31,6 +31,16 @@
 - 录像库继续输入时缩小已有命中集，退格、换词、切换来源重新筛选。行分组前比较命中的文件序列，避免命中不变时反复创建起手卡图。另查扫描期间追加、更名、删除、同场多局与网站卡组名更新。
 - 定向回归增加 ui/AnimationWork::test_historyPublishesOneBatch、ui/QuickClientInteraction::test_zzzReplayChatIgnoresUnrelatedChanges、ui/QuickClientInteraction::test_candidateAndColumnCanvasScheduling 和 model/replayFilterKeepsUnchangedMatches。
 
+## 跨场景复测
+
+- 用临时目录、独立设置和至少一千副牌表启动，首页刚可用就连续打开卡盒、组卡和房间选牌。分开记录请求返回、后台列表就绪、再次打开和单文件更新。后台扫描期间换库、移走文件或另存后，要核对结果所属目录、排序、张数和当前选中项。保存和删除需要立即确定下一副，保留同步确认。缓存命中的目录仍会枚举文件元数据，慢盘和网络盘另测。
+- 查卡输入「青眼」「龙」、不存在的数字、英文混合大小写和效果文本。先核对摘要的卡号、名称、原卡、记述和卡文标记，再核对可见行的攻守、图片、预览的引用与异画。滚动前后不应改变选中项。墓地与除外区从最新一张开始，首尾分别在滚动条两端检查，未进入视口的普通卡可尚未创建。
+- 进入练习等到主要阶段，收牌返回，连续重复至少十次。记录退出调用和整个过渡的最慢帧，分别统计会话结束、交接、进程私有内存、句柄与画面对象数。首页与对局的尺寸配置在一次正常回程中只交接一次。另验录像退出、联机结算、未完成进场就退出和回程中启动下一局。
+- 以 1080p、1440p、2160p 交替跑改前、改后、改后、改前，同场面另做 WARP 对照。分开统计可发动的金色高亮、发动中的蓝色拖尾、30 张同帧起落、40 张错峰和四倍速。拖尾渐变按 257 档复用颜色，实时绘制使用线程画布，视频导出同步完成。飞行卡背按 0.01 弧度共享反光图，离开所有星点受光范围时只保留均匀底光，抬升只改变透明度。固定角度和进度检查星点、亮度、转角与遮挡。
+- 任一对照出现反向变化，先比对同批空桌及后台负载，再反转顺序单独重跑，不用整体均值覆盖慢场景。真实显示器、低配机器、声卡与外网延迟需要分别验证。
+
+定向用例包含 model/deckPickerSharesPendingScan、model/detailResolvesOtherCardNames、ui/AnimationWork::test_sharedFlightLight、ui/QuickClientInteraction::test_cardScrollDrag、test_searchWheel、test_consecutiveBannersKeepMarkersVisible 和 practice_ui/PracticeHome 的 test_returnFromReplay、test_returnFromDuel、test_exitPracticeClosesOverlays。
+
 ## 可定向复测
 
 使用项目开发入口的 TestFocus，按需组合下列用例。

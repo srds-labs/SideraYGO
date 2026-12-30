@@ -159,6 +159,14 @@ FocusScope {
             if(!dialog.fromReplay && !dialog.editor.siding && key!==dialog.listedFile){dialog.files=client.deckFiles();dialog.syncDeckSelection()}
         }
     }
+    Connections {
+        target: client
+        function onDeckFilesReady(rows) {
+            if(!dialog.visible || dialog.fromReplay || dialog.editor.siding)return
+            dialog.files=rows
+            dialog.syncDeckSelection()
+        }
+    }
     function withSavedDraft(action) {
         if(editor.dirty && !editor.siding) {pendingAction=action;discardDialog.open()}
         else action()
@@ -170,7 +178,7 @@ FocusScope {
         if(!visible){resetProjection();saved.stop();libraryDialog.close();closed();return}
         if(editor.siding){preview=editor.sections[0].cards[0] || ({});return}
         keepGrid=canKeepGrid
-        if(!fromReplay){files=client.deckFiles();syncDeckSelection()}
+        if(!fromReplay){files=client.requestDeckFiles();syncDeckSelection()}
         // 首次从投影进入时，先让牌落位，再查询并创建右侧首屏。已有结果、直接打开仍即时刷新。
         pendingResults=fromProjection && !!workQueue && !lastSearch && !matches.length
         if(!pendingResults)initialSearch()

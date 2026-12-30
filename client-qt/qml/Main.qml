@@ -247,7 +247,8 @@ ApplicationWindow {
         client.mycard.watch(game.id,game.sides[0].name,game.sides[1].name)
     }
     readonly property bool preparingPractice: !homeTransition.departing
-        && (homeTransition.staged || homeTransition.retracting || session.inLobby || (client.homeMode && !session.active))
+        && (homeTransition.staged || homeTransition.retracting || session.inLobby
+            || (!homeTransition.hadTable && client.homeMode && !session.active))
     readonly property real homeOpacity: (1 - practiceDeckPicker.zoom) * (homeTransition.moving ? homeTransition.header : 1)
     readonly property bool homeInput: !homeTransition.moving && !practiceDeckPicker.visible && (!session.active || session.inLobby)
     readonly property bool deckLocked: session.inLobby && (session.ready || session.readyPending)
@@ -1134,10 +1135,10 @@ ApplicationWindow {
                         arenaSpectator:window.session.arenaSpectator
                         account:client.mycard
                         onAccountClicked:mycardDialog.openProfile()
-                        anchors.left: parent.left; anchors.right: parent.right; anchors.top: parent.top
-                        anchors.leftMargin: window.preparingPractice ? homeLadder.inset : 0
-                        anchors.rightMargin: window.preparingPractice ? parent.width - homeLadder.inset - homeLadder.rail : 0
-                        anchors.topMargin: window.preparingPractice ? homeHeader.y + (homeHeader.height - height) / 2 : 0
+                        // 换父项时直接使用目标区域的宽度，避免先按整张牌桌宽度排版再缩回。
+                        width: homeProfile ? homeLadder.rail : activityPanel.width
+                        x: homeProfile ? homeLadder.inset : 0
+                        y: homeProfile ? homeHeader.y + (homeHeader.height - height) / 2 : 0
                         z: window.preparingPractice ? 9 : 5
                         readonly property bool awaitingGame: window.spectating && !window.session.info.gameNumber
                         info: awaitingGame || intermission.idle

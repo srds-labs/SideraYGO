@@ -69,8 +69,8 @@ Item {
             }
             hadTable = !session.practiceMode && (wasReplay || session.inDuel || session.arenaSpectator || hadTable)
         } else {
-            staged = client.homeMode
-            if (hadTable && staged && !returning) {
+            // 先确定回程镜头，再交还首页。否则同一帧会按首页、对局两套尺寸各排版一次。
+            if (hadTable && client.homeMode && !returning) {
                 // 练习已收牌，直接使用空桌。录像和联机保留离场前的画面直到交接。
                 if (collected) displayedScene = nextScene
                 timeline.duration = Math.round(duration * entryProgress)
@@ -78,6 +78,7 @@ Item {
                 if (returning) timeline.restart()
                 else { unshownExit = true; Qt.callLater(settleExit) }
             }
+            staged = client.homeMode
             hadTable = false
             if (entryProgress < 1) finishEntry()
         }

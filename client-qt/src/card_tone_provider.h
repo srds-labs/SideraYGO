@@ -19,6 +19,14 @@ public:
         const auto split = id.indexOf('/');
         if (split < 0) return {};
         const auto mode = id.left(split);
+        if(mode=="glints") {
+            bool ok=false;
+            const int angle=id.mid(split+1).toInt(&ok);
+            if(!ok || angle < -73 || angle > 74)return {};
+            auto image=glints(angle);
+            if(size)*size=image.size();
+            return image;
+        }
         const QUrl source(QUrl::fromPercentEncoding(id.mid(split + 1).toUtf8()));
         if (mode == "back" || mode == "cover" || mode == "back-edit") {
             auto image = readBackSource(source);
@@ -52,6 +60,39 @@ public:
     }
 
 private:
+    // 与 175 × 252 的飞牌内框对应，按原画布尺寸抗锯齿。所有卡共用同一组接光角。
+    static QImage glints(int angle) {
+        QImage image(angle==74 ? QSize(1,1) : QSize(175,252),QImage::Format_ARGB32_Premultiplied);
+        image.fill(QColor(210,222,255,9));
+        if(angle==74)return image;
+        // 前两列为 416 × 596 设计稿上的星点位置，第三列是接光角，单位为百分之一弧度。
+        static constexpr int stars[][3]={
+            {370,263,38}, {13,337,2}, {353,172,-18}, {273,483,-27},
+            {143,467,-49}, {363,311,38}, {95,423,-19}, {182,481,-25},
+            {359,122,49}, {343,226,-25}, {70,427,36}, {343,193,0},
+            {36,242,-48}, {368,253,16}, {258,71,-16}, {210,498,-46},
+            {299,72,-5}, {72,140,0}, {308,424,19}, {112,442,26},
+            {87,388,-21}, {366,208,26}, {336,248,13}, {301,79,9}
+        };
+        QPainter painter(&image);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        const double r=image.width()/200.0;
+        for(const auto& [u,v,tilt]:stars) {
+            const double delta=(angle-tilt)/12.0;
+            if(std::abs(delta)>2)continue;
+            const double light=std::exp(-delta*delta);
+            const QPointF pos(u*image.width()/416.0,v*image.height()/596.0);
+            auto outer=u<208 ? QColor(167,230,255) : QColor(228,211,255);
+            outer.setAlphaF(0.17*light);
+            painter.setBrush(outer);
+            painter.drawEllipse(pos,2.5*r,2.5*r);
+            painter.setBrush(QColor(242,250,255,qRound(255*0.84*light)));
+            painter.drawEllipse(pos,r,r);
+        }
+        return image;
+    }
+
     static void applyNegation(QImage& image) {
         // 以卡宽为单位，四边等宽。冷灰中心保留明暗，暗色卡框的窄边稍亮。
         const int w = image.width(), h = image.height();

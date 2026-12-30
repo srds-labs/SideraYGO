@@ -41,12 +41,12 @@ public:
         const auto it=cards_.constFind(code);
         return it==cards_.cend()?0:quint32(it->type);
     }
-    QVariantList search(const QString& text, int limit = 100) const;
+    enum class SearchResult { Full, Summary };
+    QVariantList search(const QString& text, int limit = 100, SearchResult format=SearchResult::Full) const;
     QVariantList practiceHandSearch(const QString& text, int limit = 100) const;
     QVariantList cardsMentioning(quint32 code) const;
-    enum class DeckResult { Full, Summary };
     QVariantList deckSearch(const QString& text,const QVariantMap& filters,const QVariantMap& limits={},
-                            DeckResult format=DeckResult::Full) const;
+                            SearchResult format=SearchResult::Full) const;
     bool declarable(quint32 code, const QVariantList& opcodes) const;
     QVariantList declarationSearch(const QString& text, const QVariantList& opcodes) const;
     QString texture(const QString& name) const;
@@ -75,8 +75,8 @@ private:
     };
     QHash<quint32,Translation> display_;
     QHash<QString,quint32> displayCodes_;
-    int nameMatch(quint32 code,const QString& needle) const;
-    bool textMatch(const CardRecord& card,const QString& needle) const;
+    int nameMatch(quint32 code,const QString& needle,Qt::CaseSensitivity sensitivity) const;
+    bool textMatch(const CardRecord& card,const QString& needle,Qt::CaseSensitivity sensitivity) const;
     bool readDatabase(const QString& path, QString* error);
     QString flags(quint64 value, int firstString) const;
     QVariantMap cardData(quint32 code, bool artOnly) const;

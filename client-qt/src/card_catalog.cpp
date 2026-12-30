@@ -251,24 +251,34 @@ void CardCatalog::setDisplay(const QString& language,const QJsonObject& names,co
     }
 }
 
-int CardCatalog::nameMatch(quint32 code,const QString& needle) const {
+// 纯汉字、假名和数字不涉及大小写映射。仅对这些范围使用直接匹配，混合检索仍按原规则。
+static Qt::CaseSensitivity searchSensitivity(QStringView word) {
+    for(const auto ch:word) {
+        const auto u=ch.unicode();
+        if((u>='0' && u<='9') || (u>=0x3040 && u<=0x30ff) || (u>=0x4e00 && u<=0x9fff))continue;
+        return Qt::CaseInsensitive;
+    }
+    return Qt::CaseSensitive;
+}
+
+int CardCatalog::nameMatch(quint32 code,const QString& needle,Qt::CaseSensitivity sensitivity) const {
     const auto& name=cards_.constFind(code)->name;
-    if(!name.compare(needle,Qt::CaseInsensitive)) return 2;
-    bool partial=name.contains(needle,Qt::CaseInsensitive);
+    if(!name.compare(needle,sensitivity)) return 2;
+    bool partial=name.contains(needle,sensitivity);
     const auto it=display_.constFind(code);
     if(it!=display_.cend()) {
         for(const auto& alias : it->aliases) {
-            if(!alias.compare(needle,Qt::CaseInsensitive)) return 2;
-            partial=partial || alias.contains(needle,Qt::CaseInsensitive);
+            if(!alias.compare(needle,sensitivity)) return 2;
+            partial=partial || alias.contains(needle,sensitivity);
         }
     }
     return partial?1:0;
 }
 
-bool CardCatalog::textMatch(const CardRecord& card,const QString& needle) const {
-    if(card.text.contains(needle,Qt::CaseInsensitive)) return true;
+bool CardCatalog::textMatch(const CardRecord& card,const QString& needle,Qt::CaseSensitivity sensitivity) const {
+    if(card.text.contains(needle,sensitivity)) return true;
     const auto translated=display_.constFind(card.code);
-    return translated!=display_.cend() && translated->text.contains(needle,Qt::CaseInsensitive);
+    return translated!=display_.cend() && translated->text.contains(needle,sensitivity);
 }
 
 QVariantMap CardCatalog::cardDetails(quint32 code) const {
@@ -418,27 +428,29 @@ bool CardCatalog::declarable(quint32 code,const QVariantList& opcodes) const {
 }
 QVariantList CardCatalog::declarationSearch(const QString& text,const QVariantList& opcodes) const {
     QVariantList result;const auto needle=text.trimmed();bool numeric=false;const auto exact=needle.toUInt(&numeric);
+    const auto sensitivity=searchSensitivity(needle);
     if(numeric && declarable(exact,opcodes)) result.append(cardDetails(exact));
     for(const auto code:order_) {
         if(result.size()>=100) break;
         if(numeric && code==exact) continue;
-        if(nameMatch(code,needle) && declarable(code,opcodes)) result.append(cardDetails(code));
+        if(nameMatch(code,needle,sensitivity) && declarable(code,opcodes)) result.append(cardDetails(code));
     }
     return result;
 }
 QVariantList CardCatalog::deckSearch(const QString& text,const QVariantMap& filters,const QVariantMap& limits,
-                                     DeckResult format) const {
-    struct Term {QString word;bool exclude;qint64 code;};
+                                     SearchResult format) const {
+    struct Term {QString word;bool exclude;qint64 code;Qt::CaseSensitivity sensitivity;};
     QList<Term> terms;
     static const QRegularExpression token(QStringLiteral(R"term((-?)"([^"]+)"|(-?)([^\s+]+))term"));
     const auto query=text.trimmed();
+    const auto sensitivity=searchSensitivity(query);
     auto matches=token.globalMatch(query);
     while(matches.hasNext()) {
         const auto match=matches.next();
         const int group=match.hasCaptured(2)?2:4;
         const auto word=match.captured(group);
         const qint64 code=word.toUInt();
-        terms.append({word,!match.captured(group-1).isEmpty(),QString::number(code)==word?code:-1});
+        terms.append({word,!match.captured(group-1).isEmpty(),QString::number(code)==word?code:-1,searchSensitivity(word)});
     }
     const bool effects=filters.value("effects").toBool();
     const int arrows=filters.value("linkMarkers").toInt();
@@ -525,14 +537,14 @@ QVariantList CardCatalog::deckSearch(const QString& text,const QVariantMap& filt
         if(defense.active && (!(c.type&TYPE_MONSTER) || (c.type&TYPE_LINK) || !defense.matches(c.defense)))continue;
         // 先判断全部条件，再截取候选。完整卡名不能被前 200 条卡文命中挤掉。
         // 带空格、加号或连字符的完整卡名也可直接粘贴搜索。
-        const bool literal=terms.size()>1 && nameMatch(id,query)==2;
+        const bool literal=terms.size()>1 && nameMatch(id,query,sensitivity)==2;
         bool accepted=true,fullName=literal;
         for(const auto& term:terms) {
             if(literal)break;
-            const int name=nameMatch(id,term.word);
+            const int name=nameMatch(id,term.word,term.sensitivity);
             // 单关键词的普通命中已满时，只有完整卡名还能挤入前 200 名。
             if(limited && other.size()>=200 && terms.size()==1 && name!=2) {accepted=false;break;}
-            const bool hit=name || id==term.code || (effects && textMatch(c,term.word));
+            const bool hit=name || id==term.code || (effects && textMatch(c,term.word,term.sensitivity));
             if(hit==term.exclude) {accepted=false;break;}
             if(name==2 && !term.exclude)fullName=true;
         }
@@ -545,7 +557,7 @@ QVariantList CardCatalog::deckSearch(const QString& text,const QVariantMap& filt
     QVariantList result;
     for(auto id:exact) {
         // 组卡器只给进入视口的候选取卡图，避免每次检索同步探测整页的图片文件。
-        if(format==DeckResult::Summary) {
+        if(format==SearchResult::Summary) {
             const auto& c=*cards_.constFind(id);
             result.append(QVariantMap{{"code",id},{"name",cardName(id)},{"type",c.type},{"alias",c.alias},
                 {"baseRace",c.race},{"baseAttribute",c.attribute},{"level",c.level},
@@ -590,7 +602,7 @@ QVariantList CardCatalog::practiceHandSearch(const QString& text, int limit) con
     return result;
 }
 
-QVariantList CardCatalog::search(const QString& text, int limit) const {
+QVariantList CardCatalog::search(const QString& text, int limit, SearchResult format) const {
     QVariantList result;
     const QString needle = text.trimmed();
     if(limit <= 0) return result;
@@ -598,19 +610,23 @@ QVariantList CardCatalog::search(const QString& text, int limit) const {
     const auto append = [&](quint32 id, const char* matchFlag = nullptr) {
         if(!id || seen.contains(id) || result.size() >= limit) return;
         seen.insert(id);
-        auto row = cardDetails(id);
+        // 查卡弹窗只需名字和原卡关系来合并异画，详情和图片等进入视口再取。
+        auto row = format==SearchResult::Summary
+            ? QVariantMap{{"code",id},{"name",cardName(id)},{"alias",cards_.constFind(id)->alias}}
+            : cardDetails(id);
         if(matchFlag) row.insert(matchFlag,true);
         result.append(row);
     };
     bool isCode = false;
     const auto code = needle.toUInt(&isCode);
-    if(isCode && cards_.contains(code)) return {cardDetails(code)};
+    if(isCode && cards_.contains(code)) { append(code); return result; }
     // 在截取上限前排好优先级，短卡名也能先看到本卡、异画和直接记述。
+    const auto sensitivity=searchSensitivity(needle);
     QVector<quint32> partialNames;
     QSet<quint32> exactMentions, partialMentions;
     for(const auto id : searchOrder_) {
         const auto& name = cards_.constFind(id)->name;
-        const int match=nameMatch(id,needle);
+        const int match=nameMatch(id,needle,sensitivity);
         if(!match) continue;
         const bool exact=match==2;
         const auto original = cardCodesByName_.value(name);
@@ -637,7 +653,7 @@ QVariantList CardCatalog::search(const QString& text, int limit) const {
     // 系列名、灵摆效果等普通卡文命中只补足剩余位置，保留卡名与记述的优先级。
     for(auto id : searchOrder_) {
         if(result.size() >= limit) break;
-        if(!seen.contains(id) && textMatch(cards_.constFind(id).value(),needle))
+        if(!seen.contains(id) && textMatch(cards_.constFind(id).value(),needle,sensitivity))
             append(id,"textMatch");
     }
     return result;

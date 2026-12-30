@@ -265,10 +265,24 @@ static QUrl newestDeck(const QDir& folder) {
 }
 
 void ClientController::prepareDeckLibrary() {
-    // 任务只持有目录和卡库快照，切换目录或卡库时丢弃旧任务的结果。
-    pendingLibrary_=QtConcurrent::run([folder=QDir(deckDirectory().toLocalFile()),catalog=catalog_] {
-        return readDeckLibrary(folder,catalog,{});
+    // 工作线程只持有快照。切换目录、资源或同步保存后，旧任务不能覆盖当前列表。
+    auto* scan=new QFutureWatcher<DeckLibrary>(this);
+    pendingLibrary_=scan;
+    recheckLibrary_=false;
+    connect(scan,&QFutureWatcher<DeckLibrary>::finished,this,[this,scan] {
+        scan->deleteLater();
+        if(scan!=pendingLibrary_)return;
+        pendingLibrary_=nullptr;
+        deckLibrary_=scan->future().takeResult();
+        if(recheckLibrary_ && !deckLibraryCurrent()) {
+            prepareDeckLibrary();
+            return;
+        }
+        emit deckFilesReady(deckLibrary_.rows);
     });
+    scan->setFuture(QtConcurrent::run([folder=QDir(deckDirectory().toLocalFile()),catalog=catalog_,previous=deckLibrary_] {
+        return readDeckLibrary(folder,catalog,previous);
+    }));
 }
 
 void ClientController::enableHome() {
@@ -362,51 +376,78 @@ static bool deckFilesUnchanged(const QString& root,const Cache& cached) {
 }
 #endif
 
-QVariantList ClientController::deckFiles() const {
-    const QDir folder(deckDirectory().toLocalFile());
-    // 不等待后台扫描。提前打开时同步取最新列表，不让迟到的结果覆盖它。
-    if(pendingLibrary_.isValid()) {
-        if(pendingLibrary_.isFinished())deckLibrary_=pendingLibrary_.takeResult();
-        pendingLibrary_={};
-    }
+bool ClientController::deckLibraryCurrent() const {
 #ifdef Q_OS_WIN
-    if(!deckLibrary_.boxes.isEmpty() && deckLibrary_.boxes.size()==deckLibrary_.rows.size()
-       && deckFilesUnchanged(folder.path(),deckLibrary_.boxes))return deckLibrary_.rows;
+    return deckLibrary_.scanned && deckLibrary_.boxes.size()==deckLibrary_.rows.size()
+        && deckFilesUnchanged(deckDirectory().toLocalFile(),deckLibrary_.boxes);
+#else
+    return false;
 #endif
-    deckLibrary_=readDeckLibrary(folder,catalog_,deckLibrary_);
+}
+
+QVariantList ClientController::requestDeckFiles() {
+    // 打开界面时复用启动扫描。若期间又有请求，完成时核对是否有外部增删。
+    if(pendingLibrary_) {
+        recheckLibrary_=true;
+        return {};
+    }
+    if(deckLibraryCurrent())return deckLibrary_.rows;
+    prepareDeckLibrary();
+    return {};
+}
+
+QVariantList ClientController::deckFiles() {
+    // 保存、改名和删除后需要立即拿到最新顺序，以便选中下一副。
+    const bool notify=pendingLibrary_!=nullptr;
+    if(pendingLibrary_ && pendingLibrary_->isFinished())deckLibrary_=pendingLibrary_->future().takeResult();
+    pendingLibrary_=nullptr;
+    if(!deckLibraryCurrent())
+        deckLibrary_=readDeckLibrary(QDir(deckDirectory().toLocalFile()),catalog_,deckLibrary_);
+    if(notify)emit deckFilesReady(deckLibrary_.rows);
     return deckLibrary_.rows;
 }
 
 ClientController::DeckLibrary ClientController::readDeckLibrary(const QDir& folder,const CardCatalog& catalog,
                                                                 const DeckLibrary& previous) {
     DeckLibrary current;
-    auto& result=current.rows;
+    current.scanned=true;
+    QList<BoxCacheEntry> sorted;
+    sorted.reserve(previous.rows.size());
     QDirIterator files(folder.path(),{"*.ydk"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
     while(files.hasNext()) {
-        const auto path=files.next();const auto info=files.fileInfo();const auto name=folder.relativeFilePath(path).chopped(4);
-        const auto modified=info.lastModified().toLocalTime().toString("yyyy-MM-dd HH:mm");
-        // 仍逐次枚举文件以识别外部增删。仅读取变化的牌表，预览和打开始终读原文件。
-        BoxCacheEntry box{info.lastModified().toMSecsSinceEpoch(),info.birthTime().toMSecsSinceEpoch(),info.size(),{}, {}};
+        const auto info=files.nextFileInfo();
+        const auto path=info.filePath();
+        BoxCacheEntry box{info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch(),
+            info.birthTime(QTimeZone::UTC).toMSecsSinceEpoch(),info.size(),{},{}};
         const auto old=previous.boxes.constFind(path);
-        if(old!=previous.boxes.cend() && old->modified==box.modified && old->created==box.created && old->size==box.size)
-            box=old.value();
-        else {
-            DeckList deck;QString error;
-            if(DeckList::read(QUrl::fromLocalFile(path),deck,error)) {
-                box.kind=deck.boxKind([&catalog](quint32 code){return catalog.cardType(code);});
-                box.counts=QStringLiteral("%1 / %2 / %3").arg(deck.zones[0].size())
-                    .arg(deck.zones[1].size()).arg(deck.zones[2].size());
-            }
+        // 单副牌表变化时，其他行连同日期、相对路径和显示内容一起复用。
+        if(old!=previous.boxes.cend() && old->modified==box.modified && old->created==box.created && old->size==box.size) {
+            current.boxes.insert(path,*old);
+            sorted.append(*old);
+            continue;
         }
-        if(!box.kind.isEmpty())current.boxes.insert(path,box);
-        const auto kind=box.kind.isEmpty()?QStringLiteral("normal"):box.kind;
-        result.append(QVariantMap{{"name",name},{"boxKind",kind},{"counts",box.counts},{"displayName",name+"  ·  "+modified},{"file",QUrl::fromLocalFile(path)},
-            {"modified",modified},{"modifiedAt",info.lastModified().toMSecsSinceEpoch()},{"created",info.birthTime().toLocalTime().toString("yyyy-MM-dd HH:mm")}});
+        box.name=folder.relativeFilePath(path).chopped(4);
+        const auto modified=info.lastModified().toLocalTime().toString("yyyy-MM-dd HH:mm");
+        const auto file=QUrl::fromLocalFile(path);
+        DeckList deck;
+        QString error,kind,counts;
+        if(DeckList::read(file,deck,error)) {
+            kind=deck.boxKind([&catalog](quint32 code){return catalog.cardType(code);});
+            counts=QStringLiteral("%1 / %2 / %3").arg(deck.zones[0].size())
+                .arg(deck.zones[1].size()).arg(deck.zones[2].size());
+        }
+        box.row=QVariantMap{{"name",box.name},{"boxKind",kind.isEmpty()?QStringLiteral("normal"):kind},
+            {"counts",counts},{"displayName",box.name+"  ·  "+modified},{"file",file},
+            {"modified",modified},{"modifiedAt",box.modified},{"created",info.birthTime().toLocalTime().toString("yyyy-MM-dd HH:mm")}};
+        // 无法读取的文件仍显示，但下次请求需要重试。
+        if(!kind.isEmpty())current.boxes.insert(path,box);
+        sorted.append(std::move(box));
     }
-    std::sort(result.begin(),result.end(),[](const QVariant& a,const QVariant& b){
-        const auto x=a.toMap(),y=b.toMap();const auto xt=x["modifiedAt"].toLongLong(),yt=y["modifiedAt"].toLongLong();
-        return deckPrecedes(xt,x["name"].toString(),yt,y["name"].toString());
+    std::sort(sorted.begin(),sorted.end(),[](const BoxCacheEntry& a,const BoxCacheEntry& b){
+        return deckPrecedes(a.modified,a.name,b.modified,b.name);
     });
+    current.rows.reserve(sorted.size());
+    for(auto& box:sorted)current.rows.append(std::move(box.row));
     return current;
 }
 QVariantList ClientController::previewDeck(const QUrl& file) const {
@@ -538,7 +579,7 @@ bool ClientController::applyResourceUpdate() {
     if(userRoot_.isEmpty())deckEditor_.setLibraryDirectory(deckDirectory().toLocalFile(),false);
     superPreRoot_=next->superPre;
     catalog_=std::move(next->catalog);
-    pendingLibrary_={};
+    pendingLibrary_=nullptr;
     deckLibrary_={};
     applyDisplay();
     prepareDeckLibrary();
@@ -585,7 +626,7 @@ bool ClientController::loadResources(const QUrl& directory,const QString& superP
             else if(key=="prefer_expansion_script")preferExpansionScript_=value==1;
         }
     }
-    pendingLibrary_={};
+    pendingLibrary_=nullptr;
     deckLibrary_={};
     const bool loaded = catalog_.load(root_, &error_, superPre);
     if(loaded) applyDisplay();

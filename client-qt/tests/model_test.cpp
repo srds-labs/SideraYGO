@@ -348,6 +348,9 @@ private slots:
         QCOMPARE(info["ruby"].toString(),QStringLiteral("ブルーアイズ・ホワイト・ドラゴン"));
         QCOMPARE(info["text"].toString(),QStringLiteral("【灵摆效果】\n①：先。\n【怪兽效果】\n条件。\n①：白龍の効果。\n②：次。"));
         QCOMPARE(catalog.search("blue-eyes").size(),1);
+        QCOMPARE(catalog.search("bLuE-eYeS",100,CardCatalog::SearchResult::Summary).size(),1);
+        QCOMPARE(catalog.deckSearch("blue-EYES",{}).size(),1);
+        QCOMPARE(catalog.declarationSearch("BLUE-eyes",{1}).size(),1);
         QCOMPARE(catalog.search("青眼白龙").size(),1);
         QCOMPARE(catalog.declarationSearch("ブルーアイズ",{1}).size(),1);
         QCOMPARE(catalog.deckSearch("白龍の",{{"effects",true}}).size(),1);
@@ -1880,6 +1883,37 @@ private slots:
         QCOMPARE(client.deckFiles().at(1).toMap()["name"].toString(),QString("sub/c"));
         QCOMPARE(editor->file(),selected);
     }
+    void deckPickerSharesPendingScan() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        for(const auto& folder:{"first","second"}) {
+            const QDir root(dir.filePath(folder));
+            QVERIFY(root.mkpath("deck"));
+            makeDatabase(root.filePath("cards.cdb"));
+            QFile f(root.filePath(QString("deck/%1.ydk").arg(folder)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("#main\n89631139\n#extra\n!side\n");
+        }
+        ClientController client;
+        const auto load=[&](const QString& folder){return client.loadData(QUrl::fromLocalFile(dir.filePath(folder)));};
+        QVERIFY(load("first"));
+        QSignalSpy ready(&client,&ClientController::deckFilesReady);
+        // 在事件循环接收完成通知前重复打开、换目录，不能返回旧目录结果。
+        QVERIFY(client.requestDeckFiles().isEmpty());
+        QVERIFY(client.requestDeckFiles().isEmpty());
+        QVERIFY(load("second"));
+        QVERIFY(client.requestDeckFiles().isEmpty());
+        QTRY_COMPARE(ready.size(),1);
+        const auto list=ready.first().first().toList();
+        QCOMPARE(list.size(),1);
+        QCOMPARE(list.first().toMap().value("name").toString(),QString("second"));
+        QCOMPARE(client.deckFiles(),list);
+        const QDir deck(dir.filePath("second/deck"));
+        QVERIFY(QFile::rename(deck.filePath("second.ydk"),deck.filePath("new.ydk")));
+        QVERIFY(client.requestDeckFiles().isEmpty());
+        QTRY_COMPARE(ready.size(),2);
+        QCOMPARE(ready.last().first().toList().first().toMap()["name"].toString(),QString("new"));
+    }
     void deckBoxesRefreshOnExternalChanges() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
         const auto dbPath=dir.filePath("cards.cdb");
@@ -2030,7 +2064,7 @@ private slots:
         QCOMPARE(firstPage.last().toMap()["code"].toUInt(),295u);
         for(const auto& query:QStringList{"","星龙","星龙支援","星-龙 抽卡 -陷阱","-陷阱","89631139"}) {
             const auto full=c.deckSearch(query,effects);
-            const auto rows=c.deckSearch(query,effects,{},CardCatalog::DeckResult::Summary);
+            const auto rows=c.deckSearch(query,effects,{},CardCatalog::SearchResult::Summary);
             QCOMPARE(rows.size(),full.size());
             for(int i=0;i<rows.size();++i) {
                 const auto row=rows[i].toMap();
@@ -2251,6 +2285,17 @@ private slots:
         QCOMPARE(codes(c.search("魔法卡")),QList<quint32>({4}));
         QCOMPARE(codes(c.search("未收录")),QList<quint32>({89631139}));
         QCOMPARE(codes(c.search("原卡")),QList<quint32>({89631139,2}));
+        for(const auto& term:{"原卡","融合","魔法卡","89631139","不存在"}) {
+            const auto full=c.search(term);
+            const auto rows=c.searchRows(term);
+            QCOMPARE(rows.size(),full.size());
+            for(int i=0;i<rows.size();++i) {
+                const auto row=rows[i].toMap(),detail=full[i].toMap();
+                for(const auto* key:{"code","name","alias","mentioned","textMatch"})
+                    QCOMPARE(row.value(key),detail.value(key));
+                QVERIFY(!row.contains("text") && !row.contains("image") && !row.contains("textCards"));
+            }
+        }
         QCOMPARE(codes(c.cardsMentioning(1)),QList<quint32>({89631139,3}));
         QCOMPARE(codes(c.cardsMentioning(2)),codes(c.cardsMentioning(1)));
         QCOMPARE(codes(c.deckSearch("",{{"referenceCode",2}})),QList<quint32>({2,1,89631139,3}));

@@ -178,10 +178,14 @@ Item {
         enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 100 } }
         property var files: []
         readonly property string query: search.text.trim().toLowerCase()
+        Connections {
+            target: client
+            function onDeckFilesReady(rows) { if (picker.visible) picker.files=rows }
+        }
         function showDecks() {
             if (!room.canChoose || visible) return
             search.clear()
-            files = client.deckFiles()
+            files = client.requestDeckFiles()
             open()
             list.positionViewAtBeginning()
             search.forceActiveFocus()

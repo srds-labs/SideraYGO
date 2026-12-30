@@ -95,6 +95,8 @@ Item {
             property alias ready: glow
             property alias candidate: outline
             property alias column: affected
+            property alias activeCard: activeCard
+            App.CardActivity {id:activeCard; width:80; height:115; effectActive:true}
             App.SelectionOutline {id:outline}
             App.ImpermanenceColumn {id:affected}
             App.AttackGlow {id:glow}
@@ -1815,8 +1817,10 @@ Item {
                     verify(tile.mapToItem(bar,tile.width,0).x<=0.01)
                 }
             } else {
-                const edge=findChild(view,"card-9000")
-                verify(edge.mapToItem(bar,0,edge.height).y<=0)
+                // 墓地、除外区从最新一张起排，长列表只实例化视口附近的卡片。
+                const newest=findChild(view,"card-9041")
+                verify(!!newest)
+                verify(newest.mapToItem(bar,0,newest.height).y<=0)
             }
             // 从可见滑块两侧的透明留白分别按下，拖到另一端再拖回来。
             for(const forward of [true,false]) {
@@ -1830,6 +1834,11 @@ Item {
                 mouseRelease(bar,vertical ? cross : end,vertical ? end : cross)
                 tryVerify(()=>forward ? (vertical ? view.atYEnd : view.atXEnd)
                                       : (vertical ? view.atYBeginning : view.atXBeginning))
+                if(!vertical && !dialog) {
+                    const edge=findChild(view,forward ? "card-9000" : "card-9041")
+                    verify(!!edge)
+                    verify(edge.mapToItem(bar,0,edge.height).y<=0)
+                }
                 compare(testSession.answerCount,0)
                 if(dialog)compare(dialog.counterTotal,0)
                 else verify(tray.opened)
@@ -2640,6 +2649,7 @@ Item {
                 const window=createTemporaryObject(renderWindow,null,{videoRendering:exporting})
                 const strategy=exporting ? Canvas.Immediate : Canvas.Threaded
                 compare(window.candidate.renderStrategy,strategy)
+                compare(findChild(window.activeCard,"effectTrail").renderStrategy,strategy)
                 for(const side of [0,1])
                     compare(findChild(window.column,"impermanenceArc-"+side).renderStrategy,strategy)
             }
@@ -10901,6 +10911,7 @@ Item {
                 verify(!!tag,"搜索详情应保留卡片所属系列")
                 mouseClick(tag)
                 tryCompare(series,"opened",true)
+                compare(series.presentationCenter,lookup.presentationCenter)
                 compare(findChild(series.contentItem,"seriesPreview").card.code,53129443)
                 series.close();tryCompare(series,"visible",false)
                 verify(lookup.opened)

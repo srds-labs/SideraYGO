@@ -34,7 +34,7 @@ AnimatedDialog {
         printIndex = row < 0 ? 0 : rows[row].prints.findIndex(c => c.code === code)
     }
     function lookup(name, code) {
-        matches = client.deckSearch("", {series:name})
+        matches = client.deckSearchRows("", {series:name}, null)
         title = "「" + name + "」"
         selectCode(code)
         if (!visible) open()
@@ -69,7 +69,7 @@ AnimatedDialog {
                 font.pixelSize: 15
                 onTextChanged: {
                     const term = text.trim()
-                    dialog.matches = term ? client.search(term) : []
+                    dialog.matches = term ? client.searchRows(term) : []
                     results.currentIndex = dialog.matches.length ? 0 : -1
                     results.positionViewAtBeginning()
                 }
@@ -124,7 +124,9 @@ AnimatedDialog {
                 }
                 delegate: CardSearchResult {
                     required property int index
-                    modelData: dialog.rows[index] || ({name:""})
+                    readonly property var entry: dialog.rows[index]
+                    modelData: !entry ? ({name:""}) : entry.image !== undefined ? entry
+                        : Object.assign({},client.cardInfo(entry.code),entry)
                     groupTitle: {
                         const previous = dialog.rows[index-1]
                         if (modelData.mentioned && !previous?.mentioned) return "记述卡名"
@@ -141,7 +143,9 @@ AnimatedDialog {
                 sourceComponent: CardInformationPanel {
                     objectName: dialog.searchable ? "homeSearchPreview" : "seriesPreview"
                     inSidebar: true
-                    card: dialog.chosen?.prints?.[dialog.printIndex] || dialog.chosen || ({})
+                    readonly property var selectedPrint: dialog.chosen?.prints?.[dialog.printIndex] || dialog.chosen
+                    card: !selectedPrint ? ({}) : selectedPrint.text !== undefined ? selectedPrint
+                        : Object.assign({},client.cardDetails(selectedPrint.code),selectedPrint)
                     printCount: dialog.chosen?.prints?.length || 1
                     printNumber: dialog.printIndex + 1
                     onChangePrint: delta => dialog.printIndex = (dialog.printIndex + delta + printCount) % printCount

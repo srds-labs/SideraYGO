@@ -151,7 +151,8 @@ Item {
             text: notice.result ? "" : notice.text
             textFormat: Text.PlainText
             horizontalAlignment: Text.AlignHCenter
-            readonly property bool multiline: notice.selection && smallest.advanceWidth > width
+            // 选择光带在未受限时总能放下最小字号。只比较上限，避免切换提示时从自身字宽反推字号。
+            readonly property bool multiline: notice.selection && smallest.advanceWidth > notice.maximumWidth-160
             font.pixelSize: notice.docked ? (notice.light ? 34 : notice.subtitle ? 44 : 32)
                 : notice.opening ? 26 : multiline ? smallest.font.pixelSize : normal.font.pixelSize
             fontSizeMode: notice.docked && !notice.subtitle ? Text.Fit

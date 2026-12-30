@@ -57,6 +57,8 @@ Item {
             anchors.fill: parent
             active: activity.effectActive
             sourceComponent: RimCanvas {
+                objectName: "effectTrail"
+                renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
                 // 飞出的手牌跟随原有展示进度，常驻卡片使用独立的绕边周期。
                 readonly property bool presenting: activity.displayProgress >= 0
                 readonly property real phase: presenting ? activity.displayProgress * 0.58 : activity.progress
