@@ -14,41 +14,172 @@
 using namespace sidera;
 class MyCardTest : public QObject {
     Q_OBJECT
+    static QJsonObject rankingData() {
+        QJsonArray players,order;
+        const auto link=QStringLiteral("https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127");
+        for(int rank=1;rank<=100;++rank) {
+            const auto name=rank==77?QStringLiteral("Player77 "):QString("Player%1").arg(rank);
+            QJsonObject deck{{"name","Blue"},{"links",QJsonArray{"bad",link}}};
+            if(rank==1) {
+                deck["name"]=QStringLiteral("60鹰身亚马逊混搭");
+                deck["links"]=QJsonArray{"http://deck.ourygo.top/?ygotype=deck&v=1&d=AhGqvU0bQn4gEtxHpI3iOvA"};
+                deck["categories"]=QJsonArray{
+                    QJsonObject{{"label",QStringLiteral("鹰身")},{"image","/mc/api/art/101307008"}},
+                    QJsonObject{{"label",QStringLiteral("亚马逊")},{"image","/mc/api/art/101307007"}},
+                    QJsonObject{{"label",QStringLiteral("混搭")},{"image","/mc/api/art/89631139"},{"hide_home_art",true}}};
+            }
+            if(rank==2) {
+                deck["name"]=QStringLiteral("鹰身女郎");
+                deck["links"]=QJsonArray{"https://deck.ourygo.top/?ygotype=deck&v=0&main=76812113_17101624&extra=&side="};
+                deck["categories"]=QJsonArray{
+                    QJsonObject{{"label",QStringLiteral("鹰身")},{"image","/mc/api/art/17101624"}}};
+            }
+            if(rank==4)deck={};
+            if(rank==5)deck["links"]=QJsonArray{"https://example.org/","bad"};
+            if(rank==6)deck["categories"]=QJsonArray{
+                QJsonObject{{"label","Blue"},{"image","https://example.org/89631139"}}};
+            if(rank==7)deck["categories"]=QJsonArray{
+                QJsonObject{{"label","Blue"},{"image","/mc/api/art/89631139"},{"hide_home_art",true}}};
+            if(rank==8)deck["categories"]=QJsonArray{
+                QJsonObject{{"label","Unknown"},{"image","/mc/api/art/89631139"}}};
+            if(rank==9)deck["categories"]=QJsonArray{
+                QJsonObject{{"label","Blue"},{"image","/mc/api/art/14558127"}}};
+            if(rank==100)deck["categories"]=QJsonArray{
+                QJsonObject{{"label","Blue"},{"image","/mc/api/art/89631139"}}};
+            order.append(name);
+            players.prepend(QJsonObject{{"rank",rank},{"score",1700-rank},{"player",name},{"deck",deck}});
+        }
+        return {{"total",100},{"updated_at",1234.5},{"players",players},{"ranking_order",order}};
+    }
 private slots:
+    void rankingSnapshot() {
+        Ladder ladder;
+        QVERIFY(ladder.setRanking(rankingData()));
+        const auto players=ladder.players();
+        QCOMPARE(players.size(),100);
+        QVERIFY(ladder.rankStatus().isEmpty());
+        for(int i=0;i<100;++i) {
+            const auto row=players.at(i).toMap();
+            QCOMPARE(row["rank"].toInt(),i+1);
+            QCOMPARE(row["score"].toInt(),1699-i);
+            QCOMPARE(row["player"].toString(),i==76?QStringLiteral("Player77 "):QString("Player%1").arg(i+1));
+            if(i==3 || i==4) {
+                QVERIFY(row["link"].toString().isEmpty());
+                for(const auto* key:{"main","extra","side","art"}) {
+                    QVERIFY(row.contains(key));
+                    QVERIFY(row[key].toList().isEmpty());
+                }
+                continue;
+            }
+            const auto deck=DeckDocument::sharedList(row["link"].toString());
+            QVERIFY(deck);
+            for(const auto* key:{"main","extra","side"})QCOMPARE(row[key],deck->data().value(key));
+            QVERIFY(!row["filename"].toString().isEmpty());
+        }
+        const auto first=players.first().toMap();
+        QCOMPARE(first["deck"].toString(),QStringLiteral("60鹰身亚马逊混搭"));
+        QCOMPARE(first["main"].toList(),(QVariantList{89631139u,89631139u,84539520u}));
+        QCOMPARE(first["extra"].toList(),QVariantList{QVariant(23995346u)});
+        QCOMPARE(first["side"].toList(),QVariantList{QVariant(14558127u)});
+        QCOMPARE(first["art"].toList(),QVariantList{QVariant(84539520u)});
+        QCOMPARE(players.at(1).toMap()["art"].toList(),(QVariantList{17101624u,76812113u}));
+        for(int i=2;i<9;++i)QVERIFY(players.at(i).toMap()["art"].toList().isEmpty());
+        QCOMPARE(players.at(3).toMap()["deck"].toString(),QStringLiteral("暂无卡组"));
+        QCOMPARE(players.last().toMap()["art"].toList(),QVariantList{QVariant(89631139u)});
+        QCOMPARE(players.at(10).toMap()["main"].toList(),(QVariantList{89631139u,89631139u}));
+        QCOMPARE(players.at(10).toMap()["side"].toList(),QVariantList{QVariant(14558127u)});
+    }
+    void rankingRecovery() {
+        Ladder ladder;
+        ladder.setRankingVisible(true);
+        ladder.setActive(true);
+        ladder.retry();
+        QCOMPARE(ladder.rankStatus(),QStringLiteral("离线模式"));
+        QVERIFY(ladder.players().isEmpty());
+        ladder.setRankingVisible(false);
+        QVERIFY(!ladder.setRanking({}));
+        const QJsonArray arena{QJsonObject{{"username","B"},{"pt",1012}},QJsonObject{{"username","A"},{"pt",1011}}};
+        QVERIFY(ladder.setArenaRanking(arena));
+        QCOMPARE(ladder.players().size(),2);
+        QCOMPARE(ladder.players().first().toMap()["player"].toString(),QStringLiteral("B"));
+        QVERIFY(ladder.players().first().toMap()["link"].toString().isEmpty());
+        QVERIFY(!ladder.rankStatus().isEmpty());
+        auto partial=rankingData();
+        auto records=partial["players"].toArray();
+        records.removeFirst();
+        partial["players"]=records;
+        QVERIFY(!ladder.setRanking(partial));
+        QCOMPARE(ladder.players().size(),99);
+        QVERIFY(!ladder.rankStatus().isEmpty());
+        QVERIFY(ladder.setRanking(rankingData()));
+        QVERIFY(ladder.rankStatus().isEmpty());
+        const auto full=ladder.players();
+        QCOMPARE(full.size(),100);
+        QVERIFY(!ladder.setRanking(partial));
+        QVERIFY(!ladder.setRanking({}));
+        QVERIFY(ladder.setArenaRanking(arena));
+        QCOMPARE(ladder.players(),full);
+        QVERIFY(!ladder.rankStatus().isEmpty());
+        auto stale=rankingData();
+        stale["updated_at"]=1234.4;
+        QVERIFY(!ladder.setRanking(stale));
+        auto duplicate=rankingData();
+        auto order=duplicate["ranking_order"].toArray();
+        order[1]=order.at(0);
+        duplicate["ranking_order"]=order;
+        QVERIFY(!ladder.setRanking(duplicate));
+        QCOMPARE(ladder.players(),full);
+        auto reordered=rankingData();
+        order[0]=QStringLiteral("Player2");
+        reordered["ranking_order"]=order;
+        reordered["updated_at"]=1235;
+        QVERIFY(ladder.setRanking(reordered));
+        QVERIFY(ladder.rankStatus().isEmpty());
+        QCOMPARE(ladder.players().first(),full.at(1));
+        QCOMPARE(ladder.players().at(1),full.at(0));
+    }
+    void rankingDistinctNames() {
+        Ladder ladder;
+        auto data=rankingData();
+        auto records=data["players"].toArray();
+        auto order=data["ranking_order"].toArray();
+        // 第二名与第一名只有尾空格不同，官网按原名给两人各自的名次和牌表。
+        auto second=records.at(98).toObject();
+        second["player"]=QStringLiteral("Player1 ");
+        records[98]=second;
+        order[1]=second["player"];
+        data["players"]=records;
+        data["ranking_order"]=order;
+        QVERIFY(ladder.setRanking(data));
+        QCOMPARE(ladder.players().size(),100);
+        QCOMPARE(ladder.players().at(0).toMap()["player"].toString(),QStringLiteral("Player1"));
+        QCOMPARE(ladder.players().at(0).toMap()["art"].toList(),QVariantList{QVariant(84539520u)});
+        QCOMPARE(ladder.players().at(1).toMap()["player"].toString(),QStringLiteral("Player1 "));
+        QCOMPARE(ladder.players().at(1).toMap()["score"].toInt(),1698);
+        QCOMPARE(ladder.players().at(1).toMap()["art"].toList().first().toUInt(),17101624u);
+        const QJsonObject room{{"id","a"},{"arena","athletic"},{"options",QJsonObject{{"no_watch",false}}},
+            {"users",QJsonArray{QJsonObject{{"username","Player1 "},{"position",0}},
+                                 QJsonObject{{"username","Player3"},{"position",1}}}}};
+        ladder.setArenaRating("Player1",{{"arena_rank",10},{"pt",1800}});
+        QVERIFY(ladder.updateRooms({{"event","init"},{"data",QJsonArray{room}}}));
+        const auto side=[&](int i){return ladder.games().first().toMap()["sides"].toList().at(i).toMap();};
+        QVERIFY(!side(0).contains("score"));
+        QCOMPARE(side(1)["rank"].toInt(),3);
+        QCOMPARE(ladder.missingRatings(),QStringList{QStringLiteral("Player3")});
+        const QJsonArray arena{QJsonObject{{"username","Player1"},{"pt",1700}},
+                               QJsonObject{{"username","Player1 "},{"pt",1650}}};
+        QVERIFY(ladder.setArenaRanking(arena));
+        QVERIFY(!side(0).contains("rank"));
+        QVERIFY(!side(0).contains("score"));
+        QVERIFY(ladder.setRanking(rankingData()));
+        QVERIFY(!side(0).contains("rank"));
+        QVERIFY(ladder.setArenaRanking({arena.at(0)}));
+        QCOMPARE(side(0)["rank"].toInt(),1);
+        QCOMPARE(side(0)["score"].toInt(),1700);
+    }
     void rankingAndRoomChanges() {
         Ladder ladder;
-        const auto page=[](int n){
-            QJsonArray players;
-            for(int i=0;i<10;++i) {
-                const int rank=(n-1)*10+i+1;
-                const auto link=QStringLiteral("https://deck.ourygo.top/?ygotype=deck&v=0&main=89631139*2&extra=23995346&side=14558127");
-                QJsonObject deck{{"name","Blue"},{"links",QJsonArray{"bad",link}}};
-                if(rank==1) {
-                    deck["name"]=QStringLiteral("鹰身女郎");
-                    deck["categories"]=QJsonArray{
-                        QJsonObject{{"label",QStringLiteral("鹰身")},{"image","/mc/api/art/101307008"}},
-                        QJsonObject{{"label",QStringLiteral("亚马逊")},{"image","/mc/api/art/101307007"}}};
-                }
-                if(rank==2)deck["name"]=QStringLiteral("亚马逊");
-                players.append(QJsonObject{{"rank",rank},{"score",1700-rank},{"player",QString("Player%1").arg(rank)},
-                                           {"deck",rank==4?QJsonObject{}:deck}});
-            }
-            return QJsonObject{{"page",n},{"players",players}};
-        };
-        QVERIFY(ladder.setRanking(page(1),page(2)));
-        const auto players=ladder.players();
-        QCOMPARE(players.size(),20);
-        QVERIFY(!ladder.setRanking(page(1),page(1)));
-        QCOMPARE(ladder.players(),players);
-        QCOMPARE(players.at(0).toMap()["art"].toList(),QVariantList({101307007u,101307008u,17101624u,76812113u,84539520u}));
-        QCOMPARE(players.at(1).toMap()["art"].toList(),QVariantList{QVariant(84539520u)});
-        QVERIFY(players.at(2).toMap()["art"].toList().isEmpty());
-        QVERIFY(players.at(3).toMap()["link"].toString().isEmpty());
-        auto link=players.at(10).toMap()["link"].toString();
-        auto deck=DeckDocument::sharedList(link);
-        QVERIFY(deck);
-        QCOMPARE(deck->zones[0].size(),2);
-        QCOMPARE(deck->zones[2].first(),quint32(14558127));
+        QVERIFY(ladder.setRanking(rankingData()));
         auto room=[](QString id,QString a,QString b,bool hidden=false){
             return QJsonObject{{"id",id},{"arena","athletic"},{"options",QJsonObject{{"no_watch",hidden}}},
                 {"users",QJsonArray{QJsonObject{{"username",a},{"position",0}},QJsonObject{{"username",b},{"position",1}}}}};

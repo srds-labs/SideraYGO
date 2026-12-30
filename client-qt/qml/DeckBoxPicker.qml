@@ -56,7 +56,11 @@ Item {
         motion.duration=Math.round((targetOpen ? boxDuration : closeDuration)*Math.abs(motion.to-travel))
         motion.start()
     }
-    function open(){files=client.deckFiles();previewSections=currentSections;previewFile="";loadedPreviewFile=Qt.url(client.deckEditor.file).toString();targetOpen=true}
+    Connections {
+        target: client
+        function onDeckFilesReady(rows) { if (picker.targetOpen) picker.files=rows }
+    }
+    function open(){files=client.requestDeckFiles();previewSections=currentSections;previewFile="";loadedPreviewFile=Qt.url(client.deckEditor.file).toString();targetOpen=true}
     function close(){targetOpen=false;previewDelay.stop()}
     function preview(file){
         if(!opened || Qt.url(file).toString()===previewFile)return

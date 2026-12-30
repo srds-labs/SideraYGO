@@ -40,10 +40,10 @@ Item {
     property bool showKnownArt: true
     property bool showImpermanenceColumns: true
     readonly property var styles: [
-        {name:"星海", title:"ASTRAL", accent:"#9deafa", panel:"#16223e", tint:"#070e22"},
-        {name:"静夜", title:"NOCTURNE", accent:"#a4e6cb", panel:"#142f34", tint:"#052124"},
-        {name:"脉冲", title:"PULSAR", accent:"#63ffdf", panel:"#0d2a3a", tint:"#012332"},
-        {name:"鎏金", title:"AUREUS", accent:"#ffd59a", panel:"#322635", tint:"#211323"}
+        {name:"星海", title:"ASTRAL", accent:"#9deafa", panel:"#16223e", tint:"#070e22", studyTint:"#00103b5e"},
+        {name:"静夜", title:"NOCTURNE", accent:"#a4e6cb", panel:"#142f34", tint:"#052124", studyTint:"#501a5a4a"},
+        {name:"脉冲", title:"PULSAR", accent:"#63ffdf", panel:"#0d2a3a", tint:"#012332", studyTint:"#43087079"},
+        {name:"鎏金", title:"AUREUS", accent:"#ffd59a", panel:"#322635", tint:"#211323", studyTint:"#47803429"}
     ]
     readonly property var current: styles[variant] || styles[0]
     readonly property color surface: Qt.alpha(current.panel,glass ? 0.88 : 1)
@@ -487,15 +487,20 @@ Item {
                                         anchors.centerIn: parent
                                         width: sky.customBackground ? Math.min(parent.width - 10, (parent.height - 10) * sky.backgroundAspect) : parent.width - 10
                                         height: sky.customBackground ? width / sky.backgroundAspect : parent.height - 10
-                                        source: sky.customBackground ? wallpaper.source : field.source
+                                        source: sky.customBackground ? wallpaper.source : "art/observatory/reading.webp"
                                         view: sky.customBackground ? sky.backgroundView : null
-                                        opacity:!sky.stars?0:choice.index===0?0.94:0.6
+                                        opacity: sky.stars ? 0.94 : 0
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: choice.modelData.studyTint
+                                        }
                                     }
                                     Rectangle {
                                         anchors.fill:parent;anchors.margins:5
                                         gradient: Gradient {
                                             GradientStop {position:0;color:"transparent"}
-                                            GradientStop {position:0.9;color:choice.modelData.panel}
+                                            GradientStop {position:0.32;color:"transparent"}
+                                            GradientStop {position:0.82;color:choice.modelData.panel}
                                         }
                                     }
                                     Row {

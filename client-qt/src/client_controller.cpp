@@ -453,6 +453,9 @@ ClientController::DeckLibrary ClientController::readDeckLibrary(const QDir& fold
 QVariantList ClientController::previewDeck(const QUrl& file) const {
     // 悬停只读取临时文档，不更换当前构筑，也不触碰未保存的编辑。
     DeckDocument preview;preview.cardInfo=[this](quint32 code){return catalog_.card(code);};
+    // 切换预览时和当前牌表使用同一张禁限表，避免同一张卡的限制数发生变化。
+    preview.setBanlists(deckEditor_.banlists());
+    preview.setBanlistIndex(deckEditor_.banlistIndex());
     return preview.open(file)?preview.sections():QVariantList{};
 }
 QVariantList ClientController::banlists() const {
