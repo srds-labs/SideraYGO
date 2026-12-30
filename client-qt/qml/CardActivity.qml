@@ -21,38 +21,75 @@ Item {
         objectName: "waveTimeline"
         from: 0; to: 1; duration: 1800; loops: Animation.Infinite; running: activity.visible && !activity.effectActive
     }
-    Canvas {
-        id: trail
-        parent: !activity.effectActive && activity.waveSurface ? activity.waveSurface : activity
-        anchors.fill: parent; antialiasing: true
-        // 给卡边外的光波留出绘制空间，不扩大卡片本身的点击范围。
+    component RimCanvas: Canvas {
+        anchors.fill: parent
         anchors.margins: -activity.wavePadding
-        Connections {
-            target: activity
-            function onProgressChanged() { trail.requestPaint() }
-            function onDisplayProgressChanged() { trail.requestPaint() }
-            function onAccentChanged() { trail.requestPaint() }
-            function onWaveProgressChanged() { trail.requestPaint() }
-            function onEffectActiveChanged() { trail.requestPaint() }
-            function onUnitScaleChanged() { trail.requestPaint() }
-        }
-        onPaint: {
+        antialiasing: true
+        readonly property real unit: activity.unitScale
+        onUnitChanged: requestPaint()
+        function beginRim() {
             const ctx = getContext("2d")
             ctx.reset()
-            const unit = activity.unitScale
-            if (unit <= 0 || activity.width <= 0 || activity.height <= 0) return
+            if (unit <= 0 || activity.width <= 0 || activity.height <= 0) return null
             ctx.translate(activity.wavePadding, activity.wavePadding)
             ctx.scale(unit, unit)
             ctx.lineJoin = "round"
-            const w = activity.width / unit, h = activity.height / unit
-            if (activity.effectActive) {
+            return ctx
+        }
+    }
+
+    // 手牌和浏览区的波纹单独置顶，点击区域仍由原卡片决定。
+    Item {
+        parent: !activity.effectActive && activity.waveSurface ? activity.waveSurface : activity
+        anchors.fill: parent
+        RimCanvas {
+            readonly property bool blue: activity.effectActive
+            onBlueChanged: requestPaint()
+            onPaint: {
+                const ctx = beginRim()
+                if (!ctx) return
+                const w = activity.width / unit, h = activity.height / unit
+                if (blue) Rim.blueEdge(ctx, w, h, activity.trackOffset / unit)
+                else Rim.goldEdge(ctx, w, h)
+            }
+        }
+        Loader {
+            anchors.fill: parent
+            active: activity.effectActive
+            sourceComponent: RimCanvas {
                 // 飞出的手牌跟随原有展示进度，常驻卡片使用独立的绕边周期。
-                const presenting = activity.displayProgress >= 0
-                const phase = presenting ? activity.displayProgress * 0.58 : activity.progress
-                Rim.trail(ctx, w, h, activity.trackOffset / unit, activity.strokeWidth / unit,
-                          phase + 0.075, presenting ? 0.15 : 0.247, activity.accent)
-            } else {
-                Rim.waves(ctx, w, h, activity.waveProgress, activity.accent)
+                readonly property bool presenting: activity.displayProgress >= 0
+                readonly property real phase: presenting ? activity.displayProgress * 0.58 : activity.progress
+                onPhaseChanged: requestPaint()
+                onPresentingChanged: requestPaint()
+                onPaint: {
+                    const ctx = beginRim()
+                    if (!ctx) return
+                    Rim.trail(ctx, activity.width / unit, activity.height / unit,
+                              activity.trackOffset / unit, activity.strokeWidth / unit,
+                              phase + 0.075, presenting ? 0.15 : 0.247, activity.accent)
+                }
+            }
+        }
+        Repeater {
+            model: activity.effectActive ? 0 : 2
+            delegate: RimCanvas {
+                id: wave
+                required property int index
+                readonly property real phase: (activity.waveProgress + index * 0.5) % 1
+                readonly property real inset: Rim.spread(0.5) * unit
+                readonly property real travel: Rim.spread(phase) * unit - inset
+                opacity: Math.min(1, Math.sin(phase * Math.PI) * Math.pow(1 - phase, 0.68) * 1.78)
+                // 按描边中心线的宽高分别缩放，四边向外移动相同距离。
+                transform: Scale {
+                    origin.x: wave.width / 2; origin.y: wave.height / 2
+                    xScale: 1 + 2 * wave.travel / Math.max(1, activity.width + 2 * wave.inset)
+                    yScale: 1 + 2 * wave.travel / Math.max(1, activity.height + 2 * wave.inset)
+                }
+                onPaint: {
+                    const ctx = beginRim()
+                    if (ctx) Rim.wave(ctx, activity.width / unit, activity.height / unit, inset / unit, activity.accent)
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ Item {
     id: host
     Component { id: queueComponent; App.FrameWorkQueue { suspended: true } }
     Component { id: ownerComponent; Item {} }
+    Component { id: matComponent; App.MatBinding {} }
     Component {
         id: animationComponent
         App.DuelAnimations {
@@ -17,6 +18,22 @@ Item {
     TestCase {
         name: "AnimationWork"
         when: windowShown
+        function test_trimmedMatSkipsTransparentCenter() {
+            const mat=createTemporaryObject(matComponent,host)
+            function layersAt(x,y) {
+                return mat.children.filter(item=>item instanceof Image && item.visible
+                    && x>=item.x && x<item.x+item.width && y>=item.y && y<item.y+item.height).length
+            }
+            const x=mat.width/2,y=mat.height/2
+            for(const trim of [0,12]) {
+                mat.trim=trim
+                compare(layersAt(x,y),0,"包边不绘制卡垫中心的透明区域")
+                for(const [px,py] of [[trim+2,y],[mat.width-trim-2,y],[x,12],[x,mat.height-12]])
+                    compare(layersAt(px,py),1)
+            }
+            mat.solid=true
+            compare(layersAt(x,y),1,"首页的实心卡垫仍铺满")
+        }
         function test_queueLifetime() {
             const queue=createTemporaryObject(queueComponent,host)
             const owner=ownerComponent.createObject(host)

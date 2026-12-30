@@ -86,6 +86,21 @@ Item {
         }
     }
     Component { id: chainComponent; App.ChainStrip { width: 608; height: 164 } }
+    Component {
+        id: renderWindow
+        Window {
+            property bool videoRendering: false
+            visible: false
+            property alias motion: layer
+            property alias ready: glow
+            App.AttackGlow {id:glow}
+            App.DuelAnimations {
+                id:layer
+                width:800; height:600
+                locate: spot=>({x:200+300*spot.player,y:180,width:80,rotation:0})
+            }
+        }
+    }
     Component { id: activityComponent; App.CardActivity { width: 80; height: 80*254/177; visible: false } }
     Component { id: pileComponent; App.CardPile { width: 80; height: 80*254/177; back: true } }
     Component { id: handComponent; App.FieldRow { width: 460; height: 130 } }
@@ -1500,6 +1515,28 @@ Item {
             tabs.currentIndex=0
             dialog.close();tryCompare(dialog,"visible",false)
         }
+        function test_waveAnimationReusesPaintedEdges() {
+            const activity=createTemporaryObject(activityComponent,ui.contentItem,{visible:true,x:80,y:80})
+            findChild(activity,"waveTimeline").stop()
+            let paints=0
+            function countPaint() { ++paints }
+            function observe(item) {
+                if(item instanceof Canvas) item.paint.connect(countPaint)
+                for(const child of item.children)observe(child)
+            }
+            observe(activity)
+            tryVerify(()=>paints>0)
+            waitForRendering(activity)
+            paints=0
+            for(const phase of [0.18,0.4,0.72,0.95]) {
+                activity.waveProgress=phase
+                waitForRendering(activity)
+            }
+            compare(paints,0,"波纹扩散只变换已绘制的边缘")
+            activity.width*=1.5
+            activity.height*=1.5
+            tryVerify(()=>paints>0,1000,"尺寸改变需要重画")
+        }
         function test_activityGeometryScalesWithCard() {
             const activity=createTemporaryObject(activityComponent,ui.contentItem)
             activity.waveProgress=0.5
@@ -2592,6 +2629,22 @@ Item {
                 compare(path[path.length-1].lift,0)
                 fuzzyCompare(path[Math.floor(path.length/2)].lift,1,0.001)
                 verify(path.every((p,k)=>Math.abs(p.y)<0.001 && (!k || p.x>path[k-1].x)))
+            }
+        }
+        function test_attackCanvasScheduling() {
+            // 导出进程在创建场景时就已指定 videoRendering，必须在取帧前完成绘制。
+            for(const exporting of [false,true]) {
+                const window=createTemporaryObject(renderWindow, null, {videoRendering:exporting})
+                const beam=findChild(window.contentItem,"attackDirection")
+                const canvas=beam.children.find(c=>c instanceof Canvas)
+                const strategy=exporting ? Canvas.Immediate : Canvas.Threaded
+                compare(canvas.renderStrategy,strategy)
+                compare(window.ready.children.find(c=>c instanceof Canvas).renderStrategy,strategy)
+                const layer=window.motion
+                layer.play({kind:"attack",duration:360,collision:true,attacker:1,defender:2,
+                    from:{player:0,location:4,sequence:0},to:{player:1,location:4,sequence:0}})
+                layer.attackMotion.flow=0.6
+                compare(layer.residue.renderStrategy,strategy)
             }
         }
         function test_attackGlowSurvivesTargetSelection() {

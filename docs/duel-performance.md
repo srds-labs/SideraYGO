@@ -15,10 +15,19 @@
 - 每个主窗口按最近使用顺序保留至多 90 张高清图。解码像素按屏幕缩放、每像素 4 字节估算，以 144 MiB 为限。100%、150%、200% 缩放时分别可保留 90、90、52 张。与当前使用的图片共享缓存，不计入额外的界面、驱动和 Qt 自身开销。图源、数据目录或屏幕缩放改变时清空这批引用。
 - 实时音频由串行工作线程初始化、播放、释放。待播音效和混音声道分别以 32 为上限。设备不可用时仍可正常对局。离线测试只验证工作线程切换、回退、音量和按帧混音，外设首次启动和听感需另验。
 
+## 持续高亮和高分辨率
+
+- 先保持同一场面，分别让 0、1、5 张卡可发动，再让 19 张可见卡同时高亮做压力对照。最后切到单张发动、攻击和 40 张错峰入墓。每次切换先预热 20 帧，连续计时 120 帧。19 张只用来放大重复绘制的成本。单独记录首帧，持续耗时不包含首次创建画布。
+- 以 60 Hz 驱动隐藏的 D3D11 目标，主机硬件记录事件处理到提交结束的时间，另计相邻提交间隔。额外用 Microsoft Basic Render Driver（WARP）测 0、5、19 张，每组 60 帧，逐帧等渲染完成。两种口径只各自做前后对照。软件光栅化不能代表某款核显，真实显示还需核对玩家端 DuelFrame。
+- 可发动卡的常亮边和两道光波在创建、尺寸或状态变化时绘制。每拍只改变光波的缩放与透明度。保留两波半周期的间隔及原有扩散距离，手牌与浏览区继续借用置顶层。蓝色发动边框与移动光尾分开，只有光尾随进度重绘。取舍是每张高亮卡多保留一到两张局部画布，移动波纹的描边和亮度会随缩放与合成略有变化。
+- 可攻击卡的流光、攻击指向和撞击余光使用 Canvas.Threaded 提交光栅化，保留原有动画时钟和触发点。导出进程在创建窗口时设置 videoRendering，三处均走 Canvas.Immediate，避免取到上一帧。用 ui/QuickClientInteraction::test_attackCanvasScheduling 检查两种模式。
+- 对局的 binding.webp 只取四周。原图是 2056 × 1496，左右各 42 像素，中央 1972 像素宽区域只取上下各 96 像素。更换素材时确认省略区域 Alpha 全为零。首页实心卡垫不裁切。
+
 ## 可定向复测
 
 使用项目开发入口的 TestFocus，按需组合下列用例。
 
+- ui/QuickClientInteraction::test_waveAnimationReusesPaintedEdges、test_handWaveOverNeighbor、test_extraDeckWavesAndGroupHitArea 验证绘制次数、置顶与点击。ui/AnimationWork::test_trimmedMatSkipsTransparentCenter 验证包边覆盖。
 - ui/AnimationWork 的批量投影、交还、预热、窗口连续缩放和卡背复用用例。
 - ui/CardLoading 的 test_stableUpgrade、test_sameCardAndReuse、test_failedUpgrade、test_diskCacheHandoff 用像素比对与隔离 WebP 检查切图。ui/QuickClientInteraction::test_hdAfterSlotRecycling 用唯一卡位连续加载 96 张不同颜色的图，再逐一检查限额内的回看是否立即就绪。
 - ui/QuickClientInteraction::test_zzzReplayQueuedStep、test_zzzFastReplayWaitsForVisibleAnimation、test_diceRoll、test_readPileDuringQuestions、test_videoFrameRetiresLandedCards。

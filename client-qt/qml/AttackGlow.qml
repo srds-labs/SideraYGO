@@ -15,6 +15,7 @@ Item {
     onFlowChanged: trails.requestPaint()
     Canvas {
         id: trails
+        renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
         anchors.centerIn: parent
         width: 206; height: 206
         onPaint: {

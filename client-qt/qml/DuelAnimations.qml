@@ -1225,6 +1225,8 @@ Item {
         onArcChanged: if(arc)stream.requestPaint()
         Canvas {
             id: stream
+            // 实时光束和命中余光后台光栅化，逐帧导出时必须同步完成。
+            renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
             readonly property real margin: 94*direction.unit
             x: -margin
             width: visible ? Math.ceil(parent.width+2*margin) : 0
@@ -1308,6 +1310,7 @@ Item {
         id: meteorBurst
         Canvas {
             id: blastCanvas
+            renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
             required property real cx
             required property real cy
             required property real unit

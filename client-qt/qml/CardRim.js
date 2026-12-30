@@ -82,28 +82,30 @@ function question(ctx, w, h) {
 
 function spread(phase) { return 1.9 + 9.6 * phase }
 
-function waves(ctx, w, h, progress, accent) {
+function goldEdge(ctx, w, h) {
     // 常亮金边独立于波纹。30% 柔光，两波相隔半周期，保留全行程。
     frame(ctx, w, h, 1.2, "#081225", 3.3, 0.581)
     halo(ctx, w, h, 2, "#ffb513", 6.9, 0.252)
     frame(ctx, w, h, 1.32, "#ffdc76", 1.865, 0.979)
+}
+
+// 在行程中点画一次。两道波纹共用同样的描边，扩散和淡出交给场景图。
+function wave(ctx, w, h, d, accent) {
     const weight = 0.85
-    for (let i = 0; i < 2; ++i) {
-        const t = (progress + i * 0.5) % 1
-        const d = spread(t)
-        const a = Math.min(1, Math.sin(t * Math.PI) * Math.pow(1 - t, 0.68) * 1.78)
-        frame(ctx, w, h, d, "#081225", 3.5 * weight, 0.434 * a)
-        halo(ctx, w, h, d, "#ffbd24", 5.72, 0.219 * a, weight)
-        frame(ctx, w, h, d, "#ffdf59", 2.575 * weight, 0.838 * a)
-        frame(ctx, w, h, d, accent, 0.969 * weight, 0.988 * a)
-    }
+    frame(ctx, w, h, d, "#081225", 3.5 * weight, 0.434)
+    halo(ctx, w, h, d, "#ffbd24", 5.72, 0.219, weight)
+    frame(ctx, w, h, d, "#ffdf59", 2.575 * weight, 0.838)
+    frame(ctx, w, h, d, accent, 0.969 * weight, 0.988)
+}
+
+function blueEdge(ctx, w, h, offset) {
+    halo(ctx, w, h, offset, "#1c74ff", 10, 0.64)
+    frame(ctx, w, h, offset, "#09285d", 3.4, 0.88)
+    frame(ctx, w, h, offset, "#438fff", 1.75, 0.94)
 }
 
 // 光尾按四条直边分段渐变。拐角处延续同一进度，避免斜切过卡面。
 function trail(ctx, w, h, offset, width, phase, span, accent) {
-    halo(ctx, w, h, offset, "#1c74ff", 10, 0.64)
-    frame(ctx, w, h, offset, "#09285d", 3.4, 0.88)
-    frame(ctx, w, h, offset, "#438fff", 1.75, 0.94)
     ctx.translate(-offset, -offset)
     const W = w + offset * 2, H = h + offset * 2, length = 2 * (W + H)
     const ends = [W, W + H, 2 * W + H, length]
