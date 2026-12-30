@@ -7,9 +7,11 @@
     [string]$Focus,
     [switch]$Ninja,
     [string]$CompilerLauncher,
-    [string]$ProbeCache
+    [string]$ProbeCache,
+    [Collections.IDictionary]$ValidationWorkers
 )
 $ErrorActionPreference = 'Stop'
+if ($ValidationWorkers -and !$Deploy) { throw '并行验证需要独立运行包' }
 $repoRoot = Split-Path -Parent $PSScriptRoot
 if (-not $QtPath) { $QtPath = Join-Path $repoRoot 'build/qt-sdk/6.8.3/msvc2022_64' }
 $QtPath = (Resolve-Path -LiteralPath $QtPath).Path
@@ -62,14 +64,17 @@ try {
     $env:QT_QPA_PLATFORM = 'offscreen'
     $env:QT_QUICK_BACKEND = 'software'
     if (Test-Path -LiteralPath (Join-Path $DataRoot 'cards.cdb')) { $env:YGO_ENGINE_TEST_DATA = $DataRoot }
-    if ($Focus) {
-        $plan = @(Get-SideraTestPlan $buildPath $Configuration $Focus)
-        Invoke-SideraTestPlan $plan $buildPath $Configuration
-    } else {
-        & ctest --test-dir $buildPath -C $Configuration --parallel 2 --output-on-failure --no-tests=error
-        if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端测试失败；详情见 build/sidera-main/Testing/Temporary/LastTest.log 和 ui-test-results.txt' }
+    $regression = {
+        if ($Focus) {
+            $plan = @(Get-SideraTestPlan $buildPath $Configuration $Focus)
+            Invoke-SideraTestPlan $plan $buildPath $Configuration
+        } else {
+            & ctest --test-dir $buildPath -C $Configuration --parallel 2 --output-on-failure --no-tests=error
+            if ($LASTEXITCODE -ne 0) { throw 'Qt 客户端测试失败；详情见 build/sidera-main/Testing/Temporary/LastTest.log 和 ui-test-results.txt' }
+        }
+        if (!$Focus) { & (Join-Path $repoRoot 'tests/runtime_publish_test.ps1') }
     }
-    if (!$Focus) { & (Join-Path $repoRoot 'tests/runtime_publish_test.ps1') }
+    if (!$ValidationWorkers) { & $regression }
     if ($Deploy) {
         if (-not $DeployPath) { $DeployPath = Join-Path $repoRoot 'build/sideraygo-portable' }
         $installPath = [System.IO.Path]::GetFullPath($DeployPath)
@@ -140,6 +145,14 @@ try {
             Copy-Item -LiteralPath $builtLauncher -Destination $launcher
         }
         Write-Output "可运行入口：$launcher；程序版本：$installPath/versions/$packageVersion/SideraYGO.exe"
+    }
+    if ($ValidationWorkers) {
+        . (Join-Path $repoRoot 'tools/windows/focused-tests.ps1')
+        # 仅候选构建在隔离托管机使用。完整保留同一进程内的用例顺序和 CTest 调度。
+        Invoke-SideraParallel $ValidationWorkers {
+            & $regression
+            if ($Focus) { & (Join-Path $repoRoot 'tests/runtime_publish_test.ps1') }
+        }
     }
 } finally {
     $env:QT_PLUGIN_PATH = $originalPluginPath

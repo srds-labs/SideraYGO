@@ -3,9 +3,12 @@
 param(
     [Parameter(Mandatory)][ValidateRange(14,2147483647)][int]$BuildNumber,
     [string]$HotfixTests = '',
-    [switch]$Rehearsal
+    [switch]$Rehearsal,
+    [switch]$DownloadOnly,
+    [switch]$UseDownloadedPrevious
 )
 $ErrorActionPreference = 'Stop'
+if ($DownloadOnly -and $UseDownloadedPrevious) { throw '不可同时下载和复用前版归档' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 Set-Location $root
 # Build 20 和 26 未正式发行，仅它们的后一版跳过对应的构建号。
@@ -15,10 +18,13 @@ $target = "$root/build/candidate"
 $feed = 'sidera-win-x64.json'
 $repo = 'srds-labs/SideraYGO'
 $base = "$previous/assets"
-New-Item -ItemType Directory -Path $base | Out-Null
-& gh release download "build-$prior" -R $repo -D $previous -p inputs.json -p "source-$prior.zip" -p $feed
-if ($LASTEXITCODE) { throw '下载上版归档失败' }
-Move-Item -LiteralPath "$previous/$feed" -Destination $base
+if (!$UseDownloadedPrevious) {
+    New-Item -ItemType Directory -Path $base | Out-Null
+    & gh release download "build-$prior" -R $repo -D $previous -p inputs.json -p "source-$prior.zip" -p $feed
+    if ($LASTEXITCODE) { throw '下载上版归档失败' }
+    Move-Item -LiteralPath "$previous/$feed" -Destination $base
+    if ($DownloadOnly) { return }
+}
 $priorInputs = Get-Content -Raw -LiteralPath "$previous/inputs.json" | ConvertFrom-Json
 $priorCommit = git rev-parse "refs/tags/build-$prior^{commit}"
 if ($LASTEXITCODE -or $priorCommit -cne $priorInputs.sourceCommit) { throw '上版标签不匹配' }
@@ -54,4 +60,21 @@ $payload.installer = @{ size=(Get-Item "$target/SideraYGO-Setup.exe").Length; sh
 [IO.File]::WriteAllText("$target/manifest.bin",($payload | ConvertTo-Json -Compress -Depth 8))
 $meta.manifestPayloadSha256 = (Get-FileHash "$target/manifest.bin").Hash
 [IO.File]::WriteAllText("$target/inputs.json",($meta | ConvertTo-Json -Depth 8))
-[IO.Compression.ZipFile]::CreateFromDirectory($target,"$root/build/candidate.zip")
+# 只跳过对 ZIP 和 NSIS 安装包的二次压缩。portable 内的程序与 DLL 保持原压缩率。
+$bundle = [IO.Compression.ZipFile]::Open("$root/build/candidate.zip",'Create')
+try {
+    # 与 CreateFromDirectory 一致，保留 windeployqt 生成的空插件目录。
+    foreach ($directory in [IO.Directory]::EnumerateDirectories($target, '*', [IO.SearchOption]::AllDirectories)) {
+        if (![IO.Directory]::GetFileSystemEntries($directory).Length) {
+            $entry = $bundle.CreateEntry([IO.Path]::GetRelativePath($target,$directory).Replace('\','/') + '/')
+            $entry.LastWriteTime = [IO.Directory]::GetLastWriteTime($directory)
+        }
+    }
+    foreach ($file in [IO.Directory]::EnumerateFiles($target, '*', [IO.SearchOption]::AllDirectories)) {
+        $path = [IO.Path]::GetRelativePath($target,$file).Replace('\','/')
+        $level = if ($path -like '*.zip' -or $path -eq 'SideraYGO-Setup.exe') {
+            [IO.Compression.CompressionLevel]::NoCompression
+        } else { [IO.Compression.CompressionLevel]::Optimal }
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($bundle,$file,$path,$level)
+    }
+} finally { $bundle.Dispose() }

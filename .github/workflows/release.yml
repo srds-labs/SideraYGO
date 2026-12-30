@@ -35,14 +35,17 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.12'
-      - name: Prepare pinned native sources and Qt
+      - name: Download previous release for verification
         shell: pwsh
-        run: |
-          ./tools/windows/prepare-dependencies.ps1
-          python -m pip install aqtinstall==3.3.0
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Set-Location build
-          python -m aqt install-qt windows desktop 6.8.3 win64_msvc2022_64 -O qt-sdk
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: ${{ inputs.build }}
+        run: ./tools/windows/build-candidate.ps1 -BuildNumber $env:BUILD_NUMBER -DownloadOnly
+      - name: Prepare pinned native sources and Qt concurrently
+        shell: pwsh
+        run: ./tools/windows/ci-package.ps1 -PrepareRelease
+      - name: Python regressions
+        run: python -B -m unittest discover -s tests -p '*_test.py'
       - name: Reuse MSVC compilation cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         continue-on-error: true
@@ -50,38 +53,12 @@ jobs:
           path: build/objects
           key: sidera-msvc-release-v1-${{ github.sha }}
           restore-keys: sidera-msvc-release-v1-
-      - name: Build, test and validate package
+      - name: Build and smoke test, then run regressions, signed updates and NSIS concurrently
         shell: pwsh
-        run: |
-          ./tools/windows/ci-package.ps1 -Focus $env:HOTFIX_TESTS
-          # 完整构建已验证运行包切换。紧急发布在选中的测试进程退出后单独检查。
-          if ($env:HOTFIX_TESTS) { ./tests/runtime_publish_test.ps1 }
-      - name: Python regressions
-        run: python -B -m unittest discover -s tests -p '*_test.py'
-      - name: Test signed updates and build NSIS installer in parallel
         env:
-          GH_TOKEN: ${{ github.token }}
           BUILD_NUMBER: ${{ inputs.build }}
           REHEARSAL: ${{ inputs.rehearsal }}
-        shell: pwsh
-        run: |
-          # 只读同一个已验收运行包。更新测试写入独立夹具，发行目录仅供打包使用。
-          $start = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
-          $start.UseShellExecute = $false
-          $start.WorkingDirectory = $PWD.Path
-          [void]$start.Environment.Remove('GH_TOKEN')
-          foreach ($arg in '-NoProfile','-NonInteractive','-File','./tests/client_release_test.ps1') {
-            $start.ArgumentList.Add($arg)
-          }
-          $updates = [Diagnostics.Process]::Start($start)
-          try {
-            ./tools/windows/build-candidate.ps1 -BuildNumber $env:BUILD_NUMBER -HotfixTests $env:HOTFIX_TESTS -Rehearsal:($env:REHEARSAL -eq 'true')
-          } finally {
-            $updates.WaitForExit()
-            $result = $updates.ExitCode
-            $updates.Dispose()
-          }
-          if ($result -ne 0) { throw "签名更新验证失败，退出码 $result" }
+        run: ./tools/windows/ci-package.ps1 -BuildNumber $env:BUILD_NUMBER -Focus $env:HOTFIX_TESTS -Rehearsal:($env:REHEARSAL -eq 'true')
       - name: Attest installer, update payload and candidate archive
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
         with:
