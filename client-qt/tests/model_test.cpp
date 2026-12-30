@@ -1714,6 +1714,31 @@ private slots:
         deck.zones[1]={0x800001,0x800001,0x4000001};QCOMPARE(deck.boxKind(type),QString("xyz"));
         deck.zones[1]={0x4000001};QCOMPARE(deck.boxKind(type),QString("link"));
     }
+    void homeDeckMatchesLibraryDuringRefresh() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("HomeDeckOrder");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
+        makeDatabase(dir.filePath("cards.cdb"));
+        QVERIFY(QDir().mkpath(dir.filePath("deck/sub")));
+        for(const auto& name:{"z","sub/b","sub/a"}) {
+            QFile file(dir.filePath(QString("deck/%1.ydk").arg(name)));
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            file.write("#main\n89631139\n#extra\n!side\n");
+            QVERIFY(file.setFileTime(QDateTime(QDate(2026,1,QString(name)=="z"?1:2),QTime(12,0)),QFileDevice::FileModificationTime));
+        }
+        ClientController client;
+        QVERIFY(client.loadData(QUrl::fromLocalFile(dir.path())));
+        client.enableHome();
+        auto* editor=qobject_cast<DeckDocument*>(client.deckEditor());
+        const auto selected=editor->file();
+        QCOMPARE(selected,QUrl::fromLocalFile(dir.filePath("deck/sub/a.ydk")));
+        QCOMPARE(client.deckFiles().first().toMap()["file"].toUrl(),selected);
+        QVERIFY(QFile::rename(dir.filePath("deck/sub/b.ydk"),dir.filePath("deck/sub/c.ydk")));
+        QCOMPARE(client.deckFiles().at(1).toMap()["name"].toString(),QString("sub/c"));
+        QCOMPARE(editor->file(),selected);
+    }
     void deckBoxesRefreshOnExternalChanges() {
         QTemporaryDir dir;QVERIFY(dir.isValid());
         const auto dbPath=dir.filePath("cards.cdb");

@@ -156,6 +156,8 @@ bool CardCatalog::readDatabase(const QString& path, QString* error) {
             if(error) *error = QStringLiteral("无法读取卡库 %1：%2").arg(path, db.lastError().text());
         } else {
             QSqlQuery query(db);
+            // 三次整表读取均只向前遍历，不在 SQL 驱动中再缓存一份卡库。
+            query.setForwardOnly(true);
             if(query.exec("SELECT d.id,t.name,t.desc,d.type,d.atk,d.def,d.level,d.race,d.attribute "
                           "FROM datas d INNER JOIN texts t ON d.id=t.id")) {
                 while(query.next()) {
@@ -179,6 +181,8 @@ bool CardCatalog::readDatabase(const QString& path, QString* error) {
                 *error = QStringLiteral("卡库格式或查询错误 %1：%2").arg(path, query.lastError().text());
             QSqlQuery effects(db);
             QSqlQuery metadata(db);
+            metadata.setForwardOnly(true);
+            effects.setForwardOnly(true);
             if(success && metadata.exec("SELECT id,alias,setcode FROM datas")) {
                 while(metadata.next()) {
                     auto it=cards_.find(metadata.value(0).toUInt());

@@ -542,7 +542,7 @@ FocusScope {
             CardInformationPanel {
                 id: previewPane
                 visible: !dialog.editor.siding
-                card: client.detail
+                card: visible ? client.detail : ({})
                 onSeriesRequested: name => filters.reset(name)
                 referenceSearch: code => filters.reset("", code)
                 height: parent.height

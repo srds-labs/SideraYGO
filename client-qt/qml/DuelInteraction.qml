@@ -9,6 +9,8 @@ Item {
     property point presentationCenter: Qt.point(width / 2, height / 2)
     property var session: client.session
     property var ownExtraCards: []
+    // 询问按最新场面判断，不能取退场动画中保留的旧牌桌。
+    property var requestScene: playField?.scene || ({})
     property Item trayHost: interaction
     property real trayBaseHeight: 178
     property Item responseHost
@@ -71,7 +73,7 @@ Item {
     property real handCenterY: stage.height - 56
     property var sizes: Theme.duelSizes
     readonly property bool actionRequest: commandRequest || chainRequest
-    function hiddenChoice(o) { return !onBoard(o) && o.location!==1 && o.location!==64 }
+    function hiddenChoice(o) { return o.location!==1 && o.location!==64 && !onBoard(o) }
     readonly property bool hiddenChoices: !pendingEffects.length && chainOptions.some(hiddenChoice)
     readonly property var chainOptions: chainRequest ? options.filter(o => !o.decline) : []
     readonly property bool cardRequest: [15, 20, 23, 25, 26].indexOf(request.message) >= 0
@@ -190,7 +192,7 @@ Item {
                 if(otherHand.length && otherHand.every(o => o.code > 0)) return true
             }
             for(const player of [0,1]) {
-                const hand = client.scene[player === 0 ? "ownHand" : "opponentHand"] || []
+                const hand = requestScene[player === 0 ? "ownHand" : "opponentHand"] || []
                 if(hand.length >= 10 && options.filter(o => o.location === 2 && o.relativePlayer === player).length > 1) return true
             }
             return false
@@ -204,7 +206,7 @@ Item {
     function onBoard(option) {
         return !!option.instance && (option.location === 2 || option.location === 4
             || (option.location === 8 && option.sequence <= 5) || option.location === 16 || option.location === 32
-            || (option.location === 64 && (client.scene[option.relativePlayer === 1 ? "opponentExtra" : "ownExtra"] || [])
+            || (option.location === 64 && (requestScene[option.relativePlayer === 1 ? "opponentExtra" : "ownExtra"] || [])
                 .some(c => c.instance === option.instance && (canBrowseFullExtra(option.relativePlayer) || (c.faceDown === false && c.known && c.code > 0)))))
     }
     function optionsFor(instance) { return options.filter(o => o.instance === instance && instance > 0) }

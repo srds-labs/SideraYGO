@@ -763,8 +763,7 @@ ApplicationWindow {
                     effectPercent: window.sizes.effect
                     effectLink: chainStrip.previewLink
                     onSeriesRequested: name => seriesDialog.lookup(name, card.code)
-                    card: window.pinnedDetail ? window.pinnedDetail : window.preparingPractice && !client.detail.name
-                        ? (client.deckEditor.sections[0].cards[0] || ({})) : client.detail
+                    card: visible ? (window.pinnedDetail || client.detail) : ({})
                     locked: !!window.pinnedDetail
                     onLockRequested: window.toggleDetailPin()
                 }
@@ -2182,6 +2181,7 @@ ApplicationWindow {
         deckChoices: deckWave.choosing
         sizes: window.sizes
         playField:duelField
+        requestScene: homeTransition.nextScene
         stage:promptStage
         cueCenter:duelField.presentationCenterFor(duelStage)
         cellWidth:128*duelField.fitScale*duelField.depthScale(360)

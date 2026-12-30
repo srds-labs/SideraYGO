@@ -96,7 +96,15 @@ AnimatedDialog {
                 objectName: dialog.searchable ? "homeSearchResults" : "seriesResults"
                 Layout.preferredWidth: 342; Layout.fillHeight: true
                 clip: true
-                model: dialog.rows
+                // 结果数量变化只增减末尾行。每行按 index 读取新卡片，保留可见控件。
+                ListModel { id: slots }
+                readonly property int wanted: dialog.rows.length
+                onWantedChanged: {
+                    if (wanted < slots.count) slots.remove(wanted, slots.count - wanted)
+                    else if (wanted > slots.count)
+                        slots.append(Array.from({length: wanted - slots.count}, () => ({slot: true})))
+                }
+                model: slots
                 onCurrentIndexChanged: dialog.printIndex = 0
                 spacing: 4
                 boundsBehavior: Flickable.StopAtBounds
@@ -116,6 +124,7 @@ AnimatedDialog {
                 }
                 delegate: CardSearchResult {
                     required property int index
+                    modelData: dialog.rows[index] || ({name:""})
                     groupTitle: {
                         const previous = dialog.rows[index-1]
                         if (modelData.mentioned && !previous?.mentioned) return "记述卡名"

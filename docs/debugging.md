@@ -333,6 +333,12 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 离屏检查时可配合 `YGO_TEST_CAPTURE_DIR` 运行 `test_preparationAndCustomOpening`，核对合盖、开盒与 60 张主卡组投影。用 `test_tableCueLeavesCardInteractive`、`test_shuffleKeepsWholePileThickness` 和 `test_chainNumbersScaleAndSeparate` 检查原地动作、切牌分层和长连锁回看。界面用例以外，`fieldCuesAndTargetsScaleWithReplay` 覆盖录像中的局部光纹、多目标和连锁处理时长。
 
+## 首次打开、查卡和对局响应
+
+- 分开记录卡库加载、首页选中牌表、首次打开卡组列表和再次打开。用隔离的测试库，分别测试有上次选择和没有上次选择。后台准备卡盒时，列表仍核对目录中的变化。首次打开早于准备完成时会同步读取。用 `model/homeDeckMatchesLibraryDuringRefresh`、`model/deckBoxesRefreshOnExternalChanges` 核对排序、同时间的文件、子目录和改名。
+- `ui/InteractionWork` 在客户端界面中检查查卡结果增减时首行复用、隐藏的组卡卡文不重排、同一实例详情去重和额外卡组候选判断。计时可轮换输入「龙、光、卡、魔、青眼、龙族、融合、效果、攻击、暗」，每次输入间处理事件。区分界面线程同步耗时、下一次交帧和高清图到达。
+- 效果次数与独立实例跟随实际状态变化，另测 `practice_ui/DuelEffectUsage::test_lockTracksUseAndReset` 和 `test_multipleUsesOnBoard`。遇到联机等待先核对询问是否已提交、下一条消息何时到达，再对照 DuelFrame。回放跳转在松开时重建到目标步，需按录像长度和跳转位置分开复测。
+
 ## 发动流光实验室
 
 在仓库根目录运行 `pwsh -NoProfile -File tools/effect-lab/preview.ps1` 打开独立 Qt Quick 预览窗口。使用开发 SDK 的 qml.exe，支持与 dev.ps1 相同的 QtPath 配置。工具不加载客户端、账号或玩家目录。

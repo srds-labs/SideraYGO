@@ -181,8 +181,15 @@ private:
         QString kind;
         QString counts;
     };
-    mutable QHash<QString,BoxCacheEntry> deckBoxes_;
-    mutable QVariantList sortedDeckFiles_;
+    struct DeckLibrary {
+        QHash<QString,BoxCacheEntry> boxes;
+        QVariantList rows;
+    };
+    static DeckLibrary readDeckLibrary(const QDir& folder,const CardCatalog& catalog,const DeckLibrary& previous);
+    void prepareDeckLibrary();
+    mutable DeckLibrary deckLibrary_;
+    mutable QFuture<DeckLibrary> pendingLibrary_;
+    void showDetail(QVariantMap card);
     ReplayIndex replayIndex_{this};
     LegacyImport legacyImport_{this};
     QVariantMap resourceVersions_;

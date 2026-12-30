@@ -13,6 +13,8 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QDateTime>
+#include <QtConcurrentRun>
+#include <QTimeZone>
 #ifdef Q_OS_WIN
 #include <QScopeGuard>
 #include <qt_windows.h>
@@ -115,7 +117,7 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
     deckEditor_.cardInfo=[this](quint32 code){return catalog_.card(code);};
     connect(&session_,&DuelSession::sideStarted,this,[this]{deckEditor_.beginSide(session_.deck(),session_.matchDeck());});
     connect(&session_,&DuelSession::changed,this,[this]{if(!session_.siding())deckEditor_.endSide();});
-    session_.cardName=[this](quint32 id){return catalog_.card(id).value("name").toString();};
+    session_.cardName=[this](quint32 id){return cardName(id);};
     session_.description=[this](quint32 id){return catalog_.description(id);};
     session_.materialInfo=[this](quint32 code) {
         auto card=catalog_.card(code);
@@ -139,9 +141,8 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
         const int instance=detail_.value("instance").toInt();
         if(instance) {
             const auto card=session_.state().card(instance);
-            detail_=card.isEmpty() || card.value("viewLocked").toBool()?QVariantMap{}:enrich(card);
-            emit detailChanged();
-        } else if(detail_.contains("effectPlayer")) emit detailChanged();
+            showDetail(card.isEmpty() || card.value("viewLocked").toBool()?QVariantMap{}:enrich(card));
+        } else if(detail_.contains("effectPlayer")) showDetail(detail_);
         emit sceneChanged(); emit selectionChanged();
         emit hoveredChanged();
     });
@@ -188,6 +189,8 @@ QVariantMap ClientController::saveLocalReplay(quint64 replayId,const QString& na
 }
 
 void ClientController::setManagedUserRoot(const QString& root) {
+    pendingLibrary_={};
+    deckLibrary_={};
     userRoot_=root;
     const auto roaming=QDir::fromNativeSeparators(qEnvironmentVariable("APPDATA"));
     legacyImport_.configure(root,roaming.isEmpty()?QString():roaming+"/MyCardLibrary");
@@ -239,6 +242,36 @@ QStringList ClientController::soundPaths(const QString& name) const {
     return paths;
 }
 
+// 与列表排序一致。首次启动只找出要打开的那一副，不在首帧前读完所有牌表。
+static bool deckPrecedes(qint64 time,const QString& name,qint64 otherTime,const QString& otherName) {
+    return time!=otherTime ? time>otherTime : name.localeAwareCompare(otherName)<0;
+}
+
+static QUrl newestDeck(const QDir& folder) {
+    QDirIterator files(folder.path(),{"*.ydk"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
+    QString path,bestName;
+    qint64 bestTime=0;
+    while(files.hasNext()) {
+        const auto info=files.nextFileInfo();
+        const auto time=info.lastModified(QTimeZone::UTC).toMSecsSinceEpoch();
+        if(!path.isEmpty() && time<bestTime)continue;
+        const auto name=folder.relativeFilePath(info.filePath()).chopped(4);
+        if(path.isEmpty() || deckPrecedes(time,name,bestTime,bestName)) {
+            path=info.filePath();
+            bestName=name;
+            bestTime=time;
+        }
+    }
+    return QUrl::fromLocalFile(path);
+}
+
+void ClientController::prepareDeckLibrary() {
+    // 任务只持有目录和卡库快照，切换目录或卡库时丢弃旧任务的结果。
+    pendingLibrary_=QtConcurrent::run([folder=QDir(deckDirectory().toLocalFile()),catalog=catalog_] {
+        return readDeckLibrary(folder,catalog,{});
+    });
+}
+
 void ClientController::enableHome() {
     if(session_.active() || homeEnabled_)return;
     homeEnabled_=true;zones_.clear();detail_.clear();
@@ -262,10 +295,9 @@ void ClientController::enableHome() {
         }
         selected=QUrl::fromLocalFile(QDir(deckDirectory().toLocalFile()).filePath((category.isEmpty()?QString():category+"/")+deck+".ydk"));
     }
-    if(selected.isEmpty() || !QFileInfo::exists(selected.toLocalFile())) {
-        const auto files=deckFiles();
-        selected=files.isEmpty()?QUrl():files.first().toMap()["file"].toUrl();
-    }
+    if(selected.isEmpty() || !QFileInfo::exists(selected.toLocalFile()))
+        selected=newestDeck(QDir(deckDirectory().toLocalFile()));
+    prepareDeckLibrary();
     if(!selected.isEmpty())deckEditor_.open(selected);
     emit detailChanged();emit sceneChanged();
 }
@@ -332,41 +364,51 @@ static bool deckFilesUnchanged(const QString& root,const Cache& cached) {
 #endif
 
 QVariantList ClientController::deckFiles() const {
-    QVariantList result;const QDir folder(deckDirectory().toLocalFile());
+    const QDir folder(deckDirectory().toLocalFile());
+    // 不等待后台扫描。提前打开时同步取最新列表，不让迟到的结果覆盖它。
+    if(pendingLibrary_.isValid()) {
+        if(pendingLibrary_.isFinished())deckLibrary_=pendingLibrary_.takeResult();
+        pendingLibrary_={};
+    }
 #ifdef Q_OS_WIN
-    if(!deckBoxes_.isEmpty() && deckBoxes_.size()==sortedDeckFiles_.size()
-       && deckFilesUnchanged(folder.path(),deckBoxes_))return sortedDeckFiles_;
+    if(!deckLibrary_.boxes.isEmpty() && deckLibrary_.boxes.size()==deckLibrary_.rows.size()
+       && deckFilesUnchanged(folder.path(),deckLibrary_.boxes))return deckLibrary_.rows;
 #endif
-    QHash<QString,BoxCacheEntry> current;
+    deckLibrary_=readDeckLibrary(folder,catalog_,deckLibrary_);
+    return deckLibrary_.rows;
+}
+
+ClientController::DeckLibrary ClientController::readDeckLibrary(const QDir& folder,const CardCatalog& catalog,
+                                                                const DeckLibrary& previous) {
+    DeckLibrary current;
+    auto& result=current.rows;
     QDirIterator files(folder.path(),{"*.ydk"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
     while(files.hasNext()) {
         const auto path=files.next();const auto info=files.fileInfo();const auto name=folder.relativeFilePath(path).chopped(4);
         const auto modified=info.lastModified().toLocalTime().toString("yyyy-MM-dd HH:mm");
         // 仍逐次枚举文件以识别外部增删。仅读取变化的牌表，预览和打开始终读原文件。
         BoxCacheEntry box{info.lastModified().toMSecsSinceEpoch(),info.birthTime().toMSecsSinceEpoch(),info.size(),{}, {}};
-        const auto old=deckBoxes_.constFind(path);
-        if(old!=deckBoxes_.cend() && old->modified==box.modified && old->created==box.created && old->size==box.size)
+        const auto old=previous.boxes.constFind(path);
+        if(old!=previous.boxes.cend() && old->modified==box.modified && old->created==box.created && old->size==box.size)
             box=old.value();
         else {
             DeckList deck;QString error;
             if(DeckList::read(QUrl::fromLocalFile(path),deck,error)) {
-                box.kind=deck.boxKind([this](quint32 code){return catalog_.cardType(code);});
+                box.kind=deck.boxKind([&catalog](quint32 code){return catalog.cardType(code);});
                 box.counts=QStringLiteral("%1 / %2 / %3").arg(deck.zones[0].size())
                     .arg(deck.zones[1].size()).arg(deck.zones[2].size());
             }
         }
-        if(!box.kind.isEmpty())current.insert(path,box);
+        if(!box.kind.isEmpty())current.boxes.insert(path,box);
         const auto kind=box.kind.isEmpty()?QStringLiteral("normal"):box.kind;
         result.append(QVariantMap{{"name",name},{"boxKind",kind},{"counts",box.counts},{"displayName",name+"  ·  "+modified},{"file",QUrl::fromLocalFile(path)},
             {"modified",modified},{"modifiedAt",info.lastModified().toMSecsSinceEpoch()},{"created",info.birthTime().toLocalTime().toString("yyyy-MM-dd HH:mm")}});
     }
-    deckBoxes_.swap(current);
     std::sort(result.begin(),result.end(),[](const QVariant& a,const QVariant& b){
         const auto x=a.toMap(),y=b.toMap();const auto xt=x["modifiedAt"].toLongLong(),yt=y["modifiedAt"].toLongLong();
-        return xt!=yt?xt>yt:x["name"].toString().localeAwareCompare(y["name"].toString())<0;
+        return deckPrecedes(xt,x["name"].toString(),yt,y["name"].toString());
     });
-    sortedDeckFiles_=result;
-    return result;
+    return current;
 }
 QVariantList ClientController::previewDeck(const QUrl& file) const {
     // 悬停只读取临时文档，不更换当前构筑，也不触碰未保存的编辑。
@@ -497,9 +539,10 @@ bool ClientController::applyResourceUpdate() {
     if(userRoot_.isEmpty())deckEditor_.setLibraryDirectory(deckDirectory().toLocalFile(),false);
     superPreRoot_=next->superPre;
     catalog_=std::move(next->catalog);
-    deckBoxes_.clear();
-    sortedDeckFiles_.clear();
+    pendingLibrary_={};
+    deckLibrary_={};
     applyDisplay();
+    prepareDeckLibrary();
     resourceVersions_ = loadedVersions(root_,superPreRoot_);
     engine_.setDataRoot(root_,superPreRoot_,next->replayScripts);
     session_.setProbeDataRoot(root_,superPreRoot_);
@@ -543,8 +586,8 @@ bool ClientController::loadResources(const QUrl& directory,const QString& superP
             else if(key=="prefer_expansion_script")preferExpansionScript_=value==1;
         }
     }
-    deckBoxes_.clear();
-    sortedDeckFiles_.clear();
+    pendingLibrary_={};
+    deckLibrary_={};
     const bool loaded = catalog_.load(root_, &error_, superPre);
     if(loaded) applyDisplay();
     deckEditor_.setBanlists(banlists());
@@ -706,7 +749,7 @@ QVariantMap ClientController::detail() const {
     auto data=detail_;
     // 只给详情解析系列和卡名链接，避免给场上每个实例重复处理卡文。
     catalog_.addDetailLinks(data);
-    return refreshEffectUses(std::move(data));
+    return data;
 }
 
 QVariantMap ClientController::refreshEffectUses(QVariantMap data, const QVariantMap& preview) const {
@@ -730,31 +773,37 @@ QVariantMap ClientController::refreshEffectUses(QVariantMap data, const QVariant
     return data;
 }
 
-void ClientController::inspectEffect(const QVariantMap& link) {
-    // 发动卡可能已经离场，保留公开的发动信息，避免随原格的下一张卡改变。
-    detail_=catalog_.card(link.value("code").toUInt());
-    detail_["effectInstance"]=link.value("instance");
-    detail_["effectPlayer"]=link.value("player").toInt() ^ session_.state().perspectivePlayer;
+void ClientController::showDetail(QVariantMap card) {
+    // 比较完整状态，包括实例、公开范围、实时数值和本回合效果记录。
+    card=refreshEffectUses(std::move(card));
+    if(detail_==card)return;
+    detail_=std::move(card);
     emit detailChanged();
 }
 
+void ClientController::inspectEffect(const QVariantMap& link) {
+    // 发动卡可能已经离场，保留公开的发动信息，避免随原格的下一张卡改变。
+    auto card=catalog_.card(link.value("code").toUInt());
+    card["effectInstance"]=link.value("instance");
+    card["effectPlayer"]=link.value("player").toInt() ^ session_.state().perspectivePlayer;
+    showDetail(std::move(card));
+}
+
 void ClientController::inspectCode(quint32 code) {
-    detail_ = catalog_.card(code);
-    emit detailChanged();
+    showDetail(catalog_.card(code));
 }
 
 void ClientController::activateCard(int instance) {
     if(liveMode_) {
         const auto card=session_.state().card(instance);
-        if(!card.isEmpty() && !card.value("viewLocked").toBool()) {detail_=enrich(card);emit detailChanged();}
+        if(!card.isEmpty() && !card.value("viewLocked").toBool()) showDetail(enrich(card));
         return;
     }
     for(const auto& zone : zones_) {
         for(const auto& card : zone) {
             if(card.id != instance) continue;
             if(card.known && !card.code) return;
-            detail_ = present(card);
-            emit detailChanged();
+            showDetail(present(card));
             if(selecting()) {
                 if(selection_.toggle(instance)) {
                     emit selectionChanged();
@@ -771,12 +820,12 @@ void ClientController::activateCard(int instance) {
 void ClientController::hoverCard(int instance) {
     if(liveMode_) {
         const auto card=session_.state().card(instance);
-        if(!card.isEmpty() && !card.value("viewLocked").toBool()) {detail_=enrich(card);emit detailChanged();}
+        if(!card.isEmpty() && !card.value("viewLocked").toBool()) showDetail(enrich(card));
         return;
     }
     for(const auto& zone:zones_) for(const auto& card:zone) if(card.id==instance) {
         if(card.known&&!card.code) return;
-        detail_=present(card);emit detailChanged();return;
+        showDetail(present(card));return;
     }
 }
 void ClientController::setHoveredInstance(int instance) {
