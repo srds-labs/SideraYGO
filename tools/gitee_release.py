@@ -1,10 +1,12 @@
 """核对已同步的 Gitee 标签，发布完整包。独立入口仅用于 Build 14 补传。"""
 import argparse
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import subprocess
+import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
@@ -24,6 +26,10 @@ class NoRedirect(HTTPRedirectHandler):
         return None
 
 
+class InterruptedWrite(RuntimeError):
+    """未收到确定写入结果，不能直接重发。"""
+
+
 def write(path, *, fields=None, file=None, method="POST"):
     token = os.environ.get("GITEE_TOKEN", "").strip()
     if not token:
@@ -41,12 +47,14 @@ def write(path, *, fields=None, file=None, method="POST"):
         data += content + f"\r\n--{boundary}--\r\n".encode()
     request = Request(API + path, data=data, method=method, headers={"Content-Type": mime})
     try:
-        with build_opener(NoRedirect()).open(request, timeout=240):
+        with build_opener(NoRedirect()).open(request, timeout=90):
             pass
     except HTTPError as error:
+        if error.code in (408, 500, 502, 503, 504):
+            raise InterruptedWrite(f"Gitee 写入返回 HTTP {error.code}") from None
         raise RuntimeError(f"Gitee 写入返回 HTTP {error.code}，请核对发行记录后重试") from None
-    except OSError:
-        raise RuntimeError("Gitee 写入中断，请核对发行记录后重试") from None
+    except (OSError, HTTPException):
+        raise InterruptedWrite("Gitee 写入中断，请核对发行记录后重试") from None
 
 
 def verify_tag(build, commit):
@@ -86,6 +94,63 @@ def verify_download(build, name, sha):
             raise ValueError("Gitee 附件与归档不符，保留原文件")
 
 
+def ensure_record(build, commit, fields):
+    for attempt in range(2):
+        try:
+            write("", fields=fields)
+        except InterruptedWrite:
+            time.sleep(2)
+            verify_tag(build, commit)
+            current = release(build, commit)
+            if current is None:
+                if attempt:
+                    raise
+                continue
+            return current
+        current = release(build, commit)
+        if current is None:
+            raise ValueError("Gitee 发行记录尚不可见")
+        return current
+
+
+def has_attachment(info, name):
+    count = sum(a["name"] == name for a in info["assets"])
+    if count > 1:
+        raise ValueError("Gitee 有多个同名附件，暂停同步")
+    return count == 1
+
+
+def confirm_missing(build, name, sha):
+    # 列表可能滞后，只有匿名直链也明确返回 404 才允许补传。
+    try:
+        verify_download(build, name, sha)
+    except HTTPError as error:
+        if error.code == 404:
+            return
+        raise
+    raise ValueError("Gitee 附件可下载但尚未列出，暂停同步")
+
+
+def upload_missing(build, commit, info, name, content, sha):
+    for attempt in range(2):
+        try:
+            write(f"/{info['id']}/attach_files", file=(name, content))
+            return
+        except InterruptedWrite:
+            if build == 14:
+                raise
+            time.sleep(2)
+            verify_tag(build, commit)
+            current = release(build, commit)
+            if not current or current["id"] != info["id"] or current["body"] != info["body"]:
+                raise ValueError("Gitee 发行记录在上传期间变化") from None
+            if has_attachment(current, name):
+                return  # 响应丢失。仍须由调用方完整下载并复核记录。
+            if attempt:
+                raise
+            confirm_missing(build, name, sha)
+
+
 def publish(build, commit, notes, installer, sha, *, dry_run=False):
     name = f"SideraYGO-Setup-Build-{build}.exe"
     content = installer.read_bytes()
@@ -93,6 +158,7 @@ def publish(build, commit, notes, installer, sha, *, dry_run=False):
         raise ValueError("带版本号的安装包与归档不符")
     verify_tag(build, commit)
     info = release(build, commit)
+    resuming = info is not None and build >= 15
     line = f"Windows x64 · 下载 {name}。" + ("两个安装包内容相同，任选一个即可。" if build == 14 else "") + INSTALL
     fields = dict(tag_name=f"build-{build}", name=f"Sidera YGO · Build {build}")
     if build == 14:
@@ -106,20 +172,19 @@ def publish(build, commit, notes, installer, sha, *, dry_run=False):
     else:
         body = f"{line}\n\n{notes.replace('• ', '- ')}\n\n安装包 SHA-256 为 {sha.upper()}。"
         if info is None and not dry_run:
-            write("", fields=dict(fields, target_commitish=commit, body=body))
-            info = release(build, commit)
-            if info is None:
-                raise ValueError("Gitee 发行记录尚不可见")
+            info = ensure_record(build, commit, dict(fields, target_commitish=commit, body=body))
         if info and info["body"].replace("\r\n", "\n") != body:
             raise ValueError("Gitee 已有说明不同，保留原文")
-    if not info or name not in {a["name"] for a in info["assets"]}:
+    if not info or not has_attachment(info, name):
         if dry_run:
             print("只读核验通过，待上传", name)
             return
-        write(f"/{info['id']}/attach_files", file=(name, content))
+        if resuming:
+            confirm_missing(build, name, sha)
+        upload_missing(build, commit, info, name, content, sha)
     verify_download(build, name, sha)
     current = release(build, commit)
-    if not current or current["id"] != info["id"] or name not in {a["name"] for a in current["assets"]}:
+    if not current or current["id"] != info["id"] or not has_attachment(current, name):
         raise ValueError("Gitee 附件列表核对失败")
     if current["body"] != info["body"]:
         raise ValueError("Gitee 说明在核验期间变化，暂停同步")

@@ -3,6 +3,7 @@ import base64
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -56,6 +57,7 @@ class SyncTests(unittest.TestCase):
             build=self.build, size=self.exe.stat().st_size, manifestSha256=site.digest(self.feed),
             sha256=site.digest(self.exe))))
         self.events = []
+        self.uploads = []
         self.public = False
 
     def remote(self, args, **kwargs):
@@ -64,11 +66,13 @@ class SyncTests(unittest.TestCase):
             self.events.append(action)
             if action == "switch":
                 self.assertTrue(self.public)
-            site.apply(self.host, action, int(build), *values)
+            result = site.apply(self.host, action, int(build), *values)
+            return subprocess.CompletedProcess(args, 0, stdout=(result or "").encode())
         else:
             self.assertEqual(args[0], "scp")
             dest = self.host / args[-1].split("server:/srv/sidera-updates/")[1]
             for path in args[4:-1]:
+                self.uploads.append(path.name)
                 shutil.copyfile(path, dest / path.name)
 
     def api(self, path, *args):
@@ -107,7 +111,10 @@ class SyncTests(unittest.TestCase):
             self.run_sync(fail=True)
         self.assertEqual(self.events[-1], "rollback")
         self.assertEqual(self.current.read_bytes(), b"previous")
+        self.assertEqual(len(self.uploads), 7)
+        self.uploads.clear()
         self.run_sync()
+        self.assertEqual(self.uploads, [site.FEED])
 
     def test_no_overwrite(self):
         other = self.host / "win-14"
@@ -117,7 +124,36 @@ class SyncTests(unittest.TestCase):
             self.run_sync()
         self.assertFalse(self.public)
         self.assertEqual((other / "client.zip").read_bytes(), b"wrong!")
+        self.assertEqual(self.uploads, [site.FEED])
         self.assertEqual(site.digest(self.current), self.previous)
+
+    def test_incomplete_upload_stops_before_publication(self):
+        original = self.remote
+
+        def fail(args, **kwargs):
+            if args[0] == "scp" and self.exe.name in [p.name for p in args[4:-1]]:
+                raise OSError("upload failed")
+            return original(args, **kwargs)
+
+        with patch.object(self, "remote", fail), self.assertRaisesRegex(OSError, "upload failed"):
+            self.run_sync()
+        self.assertEqual(self.events, ["init"])
+        self.assertEqual(site.digest(self.current), self.previous)
+
+    def test_parallel_download_checks_fail_closed(self):
+        for fail, events in [("engine.zip", ["init", "stage"]),
+                             ("SideraYGO-Setup-Build-15.exe", ["init", "stage", "publish"]),
+                             (site.SETUP, ["init", "stage", "publish"])]:
+            self.prepare(15)
+            original = self.fetch
+            with (self.subTest(fail=fail), patch.object(sync.gitee, "verify_tag"),
+                  patch.object(sync.gitee, "publish") as mirror,
+                  patch.object(self, "fetch", lambda url: b"bad" if url.endswith(fail) else original(url)),
+                  self.assertRaises(ValueError)):
+                self.run_sync()
+            mirror.assert_not_called()
+            self.assertEqual(self.events, events)
+            self.assertEqual(site.digest(self.current), self.previous)
 
     def test_wrong_installer_or_rehearsal(self):
         self.inputs.write_text(json.dumps({**self.info, "rehearsal": True}))

@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 from tools import gitee_release as mirror
 
@@ -23,6 +24,7 @@ class MirrorTests(unittest.TestCase):
         self.read = self.enterContext(patch.object(mirror, "release", side_effect=lambda *_: self.record.copy()))
         self.get = self.enterContext(patch.object(mirror, "verify_download"))
         self.post = self.enterContext(patch.object(mirror, "write", side_effect=self.write))
+        self.enterContext(patch.object(mirror.time, "sleep"))
         self.enterContext(patch("builtins.print"))
 
     def prepare(self, build):
@@ -89,8 +91,109 @@ class MirrorTests(unittest.TestCase):
             self.publish()
         self.assertEqual(self.post.call_count, 2)
 
+    def new_release(self):
+        self.prepare(15)
+        self.record = None
+        self.read.side_effect = lambda *_: self.record.copy() if self.record else None
+
+    def test_lost_success_responses_do_not_duplicate_post(self):
+        self.new_release()
+
+        def lost_response(*args, **kwargs):
+            self.write(*args, **kwargs)
+            raise mirror.InterruptedWrite()
+
+        self.post.side_effect = lost_response
+        self.publish()
+        self.assertEqual(self.post.call_count, 2)
+        self.get.assert_called_once_with(15, self.exe.name, self.sha)
+        self.assertEqual(self.tag.call_count, 4)
+
+    def test_only_retry_confirmed_missing(self):
+        self.new_release()
+        self.get.side_effect = [HTTPError("test", 404, "", {}, None), None]
+
+        def interrupted(path, **kwargs):
+            if self.post.call_count in (1, 3):
+                raise mirror.InterruptedWrite()
+            self.write(path, **kwargs)
+
+        self.post.side_effect = interrupted
+        self.publish()
+        self.assertEqual(self.post.call_count, 4)
+        self.assertEqual(self.post.call_args_list[0], self.post.call_args_list[1])
+        self.assertEqual(self.post.call_args_list[2], self.post.call_args_list[3])
+        self.assertEqual(len(self.record["assets"]), 1)
+        self.assertEqual(self.get.call_count, 2)
+
+    def test_ambiguous_attachment_stops(self):
+        self.new_release()
+        self.publish()
+        self.record["assets"] = []
+        self.post.side_effect = mirror.InterruptedWrite()
+        self.post.reset_mock()
+        with self.assertRaisesRegex(ValueError, "尚未列出"):
+            self.publish()
+        self.post.assert_not_called()
+        for result in (None, ValueError("wrong"), HTTPError("test", 403, "", {}, None)):
+            self.post.reset_mock()
+            self.get.side_effect = [HTTPError("test", 404, "", {}, None), result]
+            with self.assertRaises((ValueError, HTTPError)):
+                self.publish()
+            self.assertEqual(self.post.call_count, 1)
+        self.post.reset_mock()
+        self.get.side_effect = HTTPError("test", 404, "", {}, None)
+        with self.assertRaises(mirror.InterruptedWrite):
+            self.publish()
+        self.assertEqual(self.post.call_count, 2)
+
+    def test_changed_release_or_tag_stops_retry(self):
+        self.new_release()
+        self.publish()
+        self.record["assets"] = []
+        self.post.reset_mock()
+        self.post.side_effect = mirror.InterruptedWrite()
+        self.get.side_effect = HTTPError("test", 404, "", {}, None)
+        self.tag.side_effect = [None, ValueError("wrong tag")]
+        with self.assertRaisesRegex(ValueError, "wrong tag"):
+            self.publish()
+        self.assertEqual(self.post.call_count, 1)
+        self.post.reset_mock()
+        self.tag.side_effect = None
+        self.read.side_effect = [self.record, {**self.record, "body": "changed"}]
+        with self.assertRaises(ValueError):
+            self.publish()
+        self.assertEqual(self.post.call_count, 1)
+
+    def test_existing_same_name_never_overwrites_on_digest_mismatch(self):
+        self.new_release()
+        self.publish()
+        self.post.reset_mock()
+        self.get.side_effect = ValueError("wrong")
+        with self.assertRaisesRegex(ValueError, "wrong"):
+            self.publish()
+        self.record["assets"].append(dict(name=self.exe.name))
+        with self.assertRaisesRegex(ValueError, "多个同名"):
+            self.publish()
+        self.post.assert_not_called()
+
+    def test_repeated_create_failure_is_bounded(self):
+        self.new_release()
+        self.post.side_effect = mirror.InterruptedWrite()
+        with self.assertRaises(mirror.InterruptedWrite):
+            self.publish()
+        self.assertEqual(self.post.call_count, 2)
+
 
 class TransportTests(unittest.TestCase):
+    def test_only_retry_transient_errors(self):
+        with patch.dict(os.environ, {"GITEE_TOKEN": "test-only"}), patch.object(mirror, "build_opener") as opener:
+            for status, retry in [(401, False), (422, False), (429, False), (503, True)]:
+                opener.return_value.open.side_effect = HTTPError("test", status, "", {}, None)
+                with self.assertRaises(RuntimeError) as caught:
+                    mirror.write("", fields={})
+                self.assertEqual(isinstance(caught.exception, mirror.InterruptedWrite), retry)
+                self.assertNotIn("test-only", str(caught.exception))
     def test_tag_without_release_returns_json_null(self):
         with patch.object(mirror, "urlopen", return_value=io.BytesIO(b"null")):
             self.assertIsNone(mirror.release(15, "a" * 40))
