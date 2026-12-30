@@ -675,6 +675,25 @@ private slots:
         QCOMPARE(muted.soundVolume(),0);
         QCOMPARE(DuelAudio().soundVolume(),100);
     }
+    void audioQueueSwitchesWithoutOpeningDevice() {
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QCoreApplication::setOrganizationName("SRDS.Tests");
+        QCoreApplication::setApplicationName("SoundQueue");
+        QSettings::setDefaultFormat(QSettings::IniFormat);
+        QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,dir.path());
+        DuelAudio audio;
+        audio.setRoot(dir.path());
+        audio.setSoundVolume(85);
+        for(int i=0;i<100;++i) {
+            audio.play({dir.filePath("absent.wav")});
+            if(i==30)audio.setScene("duel");
+            if(i==50)audio.setRoot(dir.path());
+            if(i==70)audio.setScene("advantage");
+        }
+        // 清空已排队的查询后切到视频混音。无音效文件，不能访问实际播放设备。
+        QVERIFY(audio.startOffline());
+        QCOMPARE(audio.mixFrames(512),QByteArray(2048,0));
+    }
     void liveSoundVolumeMix() {
         // 离线播放固定振幅的单声道 PCM，留出混音器平滑过渡的时间。
         QTemporaryDir dir;QVERIFY(dir.isValid());

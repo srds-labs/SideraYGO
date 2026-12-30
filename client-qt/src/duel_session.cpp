@@ -121,7 +121,11 @@ DuelSession::DuelSession(QObject* parent):QObject(parent) {
     presentationTimer_.setSingleShot(true);
     presentationTimer_.setTimerType(Qt::PreciseTimer);
     connect(&presentationTimer_,&QTimer::timeout,this,&DuelSession::drainPresentation);
-    connect(this,&DuelSession::replayReset,this,[this]{revealedDeckCards_.clear();});
+    connect(this,&DuelSession::replayReset,this,[this]{
+        revealedDeckCards_.clear();
+        if(pendingReplayStep_)replayTimer_.stop();
+        pendingReplayStep_=false;
+    });
     replyTimer_.setTimerType(Qt::PreciseTimer);
     replyTimer_.setInterval(500);
     connect(&replyTimer_,&QTimer::timeout,this,[this]{

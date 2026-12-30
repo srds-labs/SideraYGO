@@ -9,7 +9,8 @@ AbstractButton {
     property var cardData: ({})
     property bool compact: false
     // 静态编辑器仍可即时显示本地小图。牌桌和回放不在动画帧里同步解码。
-    property bool asyncPreview: !!Window.window?.session?.inDuel && !Window.window?.videoRendering
+    property bool asyncPreview: !Window.window?.videoRendering
+        && (!!Window.window?.session?.inDuel || !!Window.window?.session?.replayMode)
     property bool showName: true
     property bool chosen: false
     property bool selectable: false

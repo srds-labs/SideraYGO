@@ -206,6 +206,8 @@ void DuelSession::setReplaySpeed(double speed) {
 void DuelSession::playReplay(bool playing) {
     if(!replayMode_)return;
     if(playing && replayPosition_>=replayLength())seekReplay(1);
+    // 再次切换播放状态时，旧的单步请求不跨操作延续。
+    pendingReplayStep_=false;
     replayPlaying_=playing && replayPosition_<replayLength();
     if(replayPlaying_)replayTimer_.start(1);else replayTimer_.stop();
     emit changed();
@@ -218,7 +220,8 @@ void DuelSession::setAnimationBusy(bool busy) {
     }
     // 步间计时已到时由动画结束通知续播，避免高速播放每步额外轮询一帧。
     if(!busy && watch_.playing && watch_.waitingForFrame)watch_.tick.start(0);
-    if(!busy && replayPlaying_ && videoDelay_<0 && !replayTimer_.isActive())replayTimer_.start(0);
+    if(!busy && (replayPlaying_ || pendingReplayStep_) && videoDelay_<0 && !replayTimer_.isActive())
+        replayTimer_.start(0);
 }
 void DuelSession::scheduleReplayStep(int ms) {
     if(videoDelay_>=0)videoDelay_=ms;
@@ -261,7 +264,12 @@ void DuelSession::stepReplay() {
     if(!replayMode_)return;
     replayTimer_.stop();
     // QML 动画以渲染帧推进；计时器到期不代表最后一帧已经呈现。
-    if(presentationEnabled_ && animationBusy_)return;
+    if(presentationEnabled_ && animationBusy_) {
+        // 手动单步先暂停自动播放。当前动作完成后补这一步，不推进整批，也不进入自动播放。
+        pendingReplayStep_=!replayPlaying_ && videoDelay_<0 && replayPosition_<replayLength();
+        return;
+    }
+    pendingReplayStep_=false;
     if(replayPosition_>=replayLength()){playReplay(false);return;}
     const auto scaled=[speed=replaySpeed_](int ms){return qRound(ms/speed);};
     try {

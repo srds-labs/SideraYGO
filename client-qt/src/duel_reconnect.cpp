@@ -164,6 +164,8 @@ void DuelSession::acceptReconnect() {
         emit animationRequested({{"kind","overlayClear"},{"duration",0}});
     }
     clearRequest();lastPrompt_.clear();eventText_.clear();selectionHint_=chainCode_=0;summoning_=false;
+    // 与观战切换快照共用复位入口。清掉旧实例的飞牌、LP 和公开卡，再处理同包新询问。
+    emit replayReset();
     joined_=true;waiting_=timePlayer_>=0 && timePlayer_!=state_.perspectivePlayer;
     pendingTips_.clear();
     status_=QStringLiteral("对战进行中");error_.clear();

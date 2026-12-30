@@ -8,6 +8,7 @@ Canvas {
     required property real resolving
     width: 160; height: width
     antialiasing: true
+    renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
     onPhaseChanged: requestPaint()
     onOpponentChanged: requestPaint()
     onEntranceChanged: requestPaint()
@@ -40,6 +41,12 @@ Canvas {
         halo(0,0,65,[[0,deep,0.96],[0.5,deep,0.9],[0.7,deep,0.7],[0.77,deep,0.65],[1,deep,0]])
         halo(0,0,61,[[0,deep,0.22],[0.52,deep,0.3],[0.66,low,0.6],[0.735,ink,0.92],[0.82,ink,0.38],[1,ink,0]])
 
+        // 径向起伏在一帧内只由相位决定。六条光带共享采样角，用和差公式得到相移。
+        const points=[]
+        for(let k=0;k<64;++k) {
+            const a=turn*k/64, p=2*a+angle*0.9, q=3*a-angle*0.42
+            points.push([Math.cos(a),Math.sin(a),4.4*Math.sin(p)+2.6*Math.sin(q),4.4*Math.cos(p)-2.6*Math.cos(q)])
+        }
         // 六条光带沿圆周交错起伏，入场时加速转入。
         c.rotate(angle-2.2*Math.pow(1-entrance,3))
         for (let j=0;j<6;++j) {
@@ -50,11 +57,11 @@ Canvas {
             g.addColorStop(0.84,Qt.alpha(j%2 ? light : ink,0.95))
             g.addColorStop(1,"#d9ffffff")
             c.beginPath()
+            const cs=Math.cos(shift),sn=Math.sin(shift)
             for (let k=0;k<64;++k) {
-                const a = turn*k/64
-                const r = 43+4.4*Math.sin(2*a+shift+angle*0.9)+2.6*Math.sin(3*a-shift-angle*0.42)
+                const p=points[k],r=43+p[2]*cs+p[3]*sn
                 if (!k) c.moveTo(r,0)
-                else c.lineTo(r*Math.cos(a),r*Math.sin(a))
+                else c.lineTo(r*p[0],r*p[1])
             }
             c.closePath()
             c.lineWidth = j%2 ? 1.2 : 2.4
