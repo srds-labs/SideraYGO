@@ -19,7 +19,7 @@ private:
 	static size_t last_sent;
 
 public:
-	static bool StartServer(unsigned short port);
+	static bool StartServer(unsigned short port, bool loopbackOnly = false);
 	static bool StartBroadcast();
 	static void StopServer();
 	static void StopBroadcast();

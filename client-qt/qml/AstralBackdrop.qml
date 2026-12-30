@@ -795,6 +795,33 @@ Item {
                         ToolTip.delay: 320
                         ToolTip.text: "开局和卡片效果猜拳时随机出拳"
                     }
+                    SettingsSwitch {
+                        objectName: "localMcpSwitch"
+                        visible: typeof localMcp !== "undefined" && localMcp.available
+                        text: "允许本地 AI 助手连接"
+                        checked: visible && !!localMcp.enabled
+                        onToggled: localMcp.requested = checked
+                        ToolTip.visible: hovered
+                        ToolTip.text: "允许本机助手读取卡组、控制单人练习。关闭后立即断开，保留当前练习。"
+                        Label {
+                            anchors.verticalCenter: parent.verticalCenter
+                            anchors.right: parent.indicator.left
+                            anchors.rightMargin: 16
+                            text: !parent.visible ? "" : localMcp.failed ? "连接服务启动失败"
+                                : localMcp.connected ? "已连接" : localMcp.enabled ? "等待连接" : ""
+                            color: Theme.secondary
+                            font.pixelSize: 13
+                        }
+                    }
+                    SettingsSwitch {
+                        objectName: "networkMcpSwitch"
+                        visible: typeof localMcp !== "undefined" && localMcp.available && !!localMcp.enabled
+                        text: "允许 AI 操作自定义联机房间（仅本次运行）"
+                        checked: visible && !!localMcp.network
+                        onToggled: localMcp.network = checked
+                        ToolTip.visible: hovered
+                        ToolTip.text: "可连接服务器、提交卡组并代为出牌。关闭后保留房间并交还控制权。"
+                    }
                     Item { Layout.fillHeight: true }
                 }
                 WindowSettings {

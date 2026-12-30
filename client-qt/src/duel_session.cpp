@@ -345,6 +345,8 @@ void DuelSession::clearReplyWait() {
 void DuelSession::send(quint8 op,const QByteArray& body) {
     if(practiceMode_) {if(op==1)emit practiceResponse(body,!request_.isEmpty() && !request_.value("autoMaterial").toBool());return;}
     if(socket_->state()!=QAbstractSocket::ConnectedState) return;
+    if(((op==1 || op==3 || op==4) && !request_.isEmpty()) || op==2 || op==0x22 || op==0x23 || op==0x25)
+        emit networkInput();
     const auto bytes=wire::packet(op,body);
     if(socket_->write(bytes)!=bytes.size()) {if(resumable())interruptDuel();else fail(QStringLiteral("发送失败")); return;}
     if(op==1)timePlayer_=-1;
@@ -1998,6 +2000,8 @@ bool DuelSession::prompt(const QByteArray& body,PromptMode mode) {
                 if(msg==11 && group==1 && l==2 && p==selectingPlayer)
                     item.insert("handSummon",true);
                 item.insert("action",labels[group]);
+                static const QStringList agentActions{"summon","special","position","set_monster","set_spell","activate"};
+                item.insert("op",msg==11?agentActions[group]:QString(group?"attack":"activate"));
                 if(msg==11 && activate && !(rawCode&0x80000000))item.insert("activationCommand",true);
                 item.insert("operationEffect",activate && (rawCode&0x80000000)!=0);
                 if(l==2 && p==selectingPlayer && p==state_.perspectivePlayer) {
