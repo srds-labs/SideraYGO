@@ -104,13 +104,17 @@ CI 在编译缓存中单独保存第三方库的 CMake 能力检查和类型大�
 
 #### 下次推送内容
 
-- 修复攻击、选卡、效果发动、连锁环号和「无限泡影」电弧出现时偶尔闪出黑块的问题。
 - 首页牌表为空时可直接从文件、OURYGO 或 YDKe 链接、其他客户端导入。
 - 天梯排行同步官网前 100 名，可搜索玩家、卡组或 #名次。每行和右侧题图渐隐展示主系列代表卡，右侧牌表可点开卡片详情。进入组卡副本后返回排行，保留原来的筛选、选中玩家和滚动位置。
 - 首页与对局共用深青包边卡垫，首页格线按对局格位重新绘制。打开设置、更换或关闭背景时保留书房和入口，自选图片显示在窗外。
 - 首页改为天文台书房，牌表投影、观战、排行弹窗和四个书签入口随之调整（`51727a4a`，Build 21 锁版后合入）。
 
 #### 已发布版本
+
+- 2026-12-31 · v0.2.0 · Build 28 · [玩家更新日志](release-notes/28.txt) · [发布源码](https://github.com/srds-labs/SideraYGO/tree/8af7727137fe9e972e144c9d59d5f8abeaff066a) · [正式构建](https://github.com/srds-labs/SideraYGO/actions/runs/52857379116) · [GitHub 发行版](https://github.com/srds-labs/SideraYGO/releases/tag/build-28) · [Gitee 发行版](https://gitee.com/xyk_one/SideraYGO/releases/tag/build-28)
+- 紧急修复直接攻击命中、可攻击提示、攻击指向、发动拖尾、选卡虚线、连锁环号和「无限泡影」电弧的首帧黑块，保留原有受击渐变。沿用 Build 27 首页，锁版后由 `8f99d1ce` 恢复开发首页。与上版源码相比有 13 项变化，无移除项。正式构建通过 17 项定向界面用例、60 项 Python 测试、运行包切换、独立启动、签名升级和来源证明。
+- Gitee 首次上传中断，核对旧清单备份和附件后补传原安装包，沿用原构建续发。GitHub、Gitee 和官网匿名下载的 `SideraYGO-Setup-Build-28.exe` 均为 47,100,754 字节，SHA-256 为 `122de23423c1c589b3168a14781bd4a2d0b6e007f38f06ed37a0a6043c412079`。线上清单已验签。日本和香港线路均核对安装包和四个组件的分段下载、ETag、跨域响应及四个组件的完整摘要。
+- 隔离的 Build 27 更新助手验签并显示本版日志与 Gitee 入口，确认后下载 17,768,163 字节完成升级。另用官网完整包解包模拟原目录覆盖，未执行 NSIS 注册表或快捷方式写入。两条路径均核对新旧版本各 1,402 个文件、回退指针、启动器、引擎、首页和 14,949、15,250 张卡的两套测试卡库，卡组、录像与设置样本保持不变。
 
 - 2026-12-31 · v0.2.0 · Build 27 · [玩家更新日志](release-notes/27.txt) · [发布源码](https://github.com/srds-labs/SideraYGO/tree/c6e4ec1d34aad15778d6a77002e8c6699f2609d3) · [正式构建](https://github.com/srds-labs/SideraYGO/actions/runs/52830214726) · [GitHub 发行版](https://github.com/srds-labs/SideraYGO/releases/tag/build-27) · [Gitee 发行版](https://gitee.com/xyk_one/SideraYGO/releases/tag/build-27)
 - 发布整套卡图下载与直接显示、MyCard 三端资源复用和卡组录像导入、首装缺图和增量更新重试、组卡查卡、对局演出与长局性能、重连和回放改进。沿用 Build 25 首页。锁版后由 `d19b9792` 恢复开发首页，保留组卡详情修复、测试、前版核验和发行说明。
