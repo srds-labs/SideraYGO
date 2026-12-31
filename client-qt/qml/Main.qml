@@ -1206,6 +1206,7 @@ ApplicationWindow {
                             y: (duelField.projectedHeight * 10 / 720 * duelField.depthScale(10) - 10) * duelStage.sceneScale
                             cards: window.scene.opponentHand || []
                             opponentHand: true
+                            handCues:duelAnimations.handCues
                             activation:duelAnimations.handActivation
                             leftInset: window.videoRendering ? 0 : tabletopRig.seatInset(true)
                             rightInset: leftInset
@@ -1753,6 +1754,30 @@ ApplicationWindow {
         }
         // 动画结束时落地帧尚未交给窗口。等这一帧显示后再让消息队列刷新场面。
         // 录像和离屏导出由各自的播放时钟推进。
+        // 发动、额外展示各自等最后一帧，不能被计时包或无关的飞牌、骰子提前放行。
+        readonly property var handDisplay: window.session.inDuel && !window.session.replayMode && !window.session.observer
+            ? flights.find(f=>f.activationReveal || (f.style==="activate" && (f.motion==="showCard" || f.motion==="localCue")))
+            : null
+        property bool pendingHandFrame: false
+        onHandDisplayChanged: {
+            pendingHandFrame = !handDisplay && window.session.inDuel && window.visible
+                && window.visibility!==Window.Minimized
+            if (!pendingHandFrame)window.session.setHandDisplayBusy(!!handDisplay,!!handDisplay?.activationReveal)
+        }
+        function finishHandFrame() {
+            if(!pendingHandFrame)return
+            pendingHandFrame=false
+            window.session.setHandDisplayBusy(false,false)
+        }
+        Connections {
+            target: duelAnimations.pendingHandFrame ? window : null
+            function onFrameSwapped() { duelAnimations.finishHandFrame() }
+            function onVisibilityChanged() {
+                if(!window.visible || window.visibility===Window.Minimized)duelAnimations.finishHandFrame()
+            }
+        }
+        // 窗口被遮挡时可能不交帧。只在动画已经结束、实体牌已经归位后兜底。
+        Timer { running: duelAnimations.pendingHandFrame; interval: 150; onTriggered: duelAnimations.finishHandFrame() }
         property bool pendingLandingFrame: false
         onTransitionBusyChanged: {
             pendingLandingFrame = !transitionBusy && window.session.inDuel && !window.session.replayMode
@@ -1810,8 +1835,11 @@ ApplicationWindow {
         }
         Connections {
             target: window.session
+            function onRequestChanged() { fieldStatus.endLifeSeries() }
             function onAnimationRequested(event) {
                 if (window.closingPractice) return
+                if(event.kind!=="life")fieldStatus.endLifeSeries()
+                if(event.style==="result")fieldStatus.resetLife()
                 if(event.kind==="openingRps") {
                     openingDuel.reveal(event)
                     return

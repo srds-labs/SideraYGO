@@ -66,6 +66,88 @@ Item {
                 session.leave()
             }
         }
+        function test_revealBeforeChain_data() {
+            return [{tag:"我方展示时扣时",side:"00",clock:"hand"},{tag:"对方发动时扣时",side:"01",clock:"source"},
+                    {tag:"我方正常展示",side:"00"},{tag:"对方正常展示",side:"01"}]
+        }
+        function test_revealBeforeChain(data) {
+            client.enableHome()
+            const s=client.session, oldMode=s.chainMode
+            const send=hex=>testDriver.roomPacket(1,hex), item=name=>findChild(ui.contentItem,name)
+            const le=code=>[0,8,16,24].map(n=>("0"+((code>>>n)&255).toString(16)).slice(-2)).join("")
+            const layer=item("duelAnimations"), side=data.side
+            testDriver.startSideLobby()
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.roomPacket(0x12,"00".repeat(18)+"b400")
+                tryVerify(()=>s.info.timeLimit===180)
+                verify(s.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2801");send("290400")
+                send("5a0003"+le(23434538)+le(10045474)+le(14558127))
+                send("5a0103"+le(0).repeat(3))
+                for(let i=0;i<3;++i)
+                    send("32"+le(89631139)+"0001"+(36-i).toString(16)+"0800040"+(i+1)+"01"+"00000000")
+                tryVerify(()=>client.scene.opponentHand.length===3 && !item("homeTransition").moving,5000)
+                s.chainMode=3
+                testDriver.enablePracticeAnimations()
+                send("46"+le(23434538)+side+"020000"+side+"0200"+le(23434538*16)+"01")
+                tryVerify(()=>!!layer.handActivation)
+                const decline=item("chainDecline"), source=item("chainQuestionSource")
+                const timeline=findChild(layer.handActivation,"showCardTimeline")
+                compare(layer.handActivation.duration,side==="00"?720:880)
+                timeline.pause()
+                send("1f000101"+le(10045474)+side+"0201")
+                if(data.clock==="source")testDriver.roomPacket(0x18,"00000500")
+                wait(240)
+                verify(layer.handActivation && !layer.handActivation.raised)
+                verify(!layer.flights.some(f=>f.activationReveal))
+                verify(!decline.visible && s.request.serial===undefined)
+                timeline.resume()
+                tryVerify(()=>layer.flights.some(f=>f.activationReveal))
+                verify(!layer.handActivation)
+                const reveal=layer.flights.find(f=>f.activationReveal)
+                const travel=findChild(reveal,"cardFlightTravel")
+                compare(reveal.duration,side==="00"?1020:1220)
+                tryVerify(()=>reveal.displayLift===1)
+                travel.pause()
+                send("5303000401000004020000040300")
+                send("4701")
+                if(data.clock==="hand")testDriver.roomPacket(0x18,"00000500")
+                send("10000101"+"00".repeat(10)+le(14558127)+"00020200"+le(0))
+                if(data.clock)tryVerify(()=>s.info.timePlayer===0)
+                // 暂停到标称时长之后，确认由真正的回手帧放行。
+                wait(reveal.duration+80)
+                verify(reveal.showingFinal && !decline.visible && s.request.serial===undefined)
+                compare(layer.targetHints.length,0)
+                travel.resume()
+                tryVerify(()=>decline.visible && decline.enabled,2000)
+                verify(!layer.flights.some(f=>f.activationReveal))
+                verify(!layer.handActivation)
+                compare(layer.targetHints.length,3)
+                for(const hint of layer.targetHints) {
+                    const tile=item("card-"+hint.instance)
+                    verify(tile.showingTarget && tile.faceOpacity>=0.55)
+                }
+                compare(s.request.responseLink.shownCode,10045474)
+                compare(s.request.responseLink.player,Number(side))
+                const hand=item(side==="00"?"ownHandRow":"opponentHandRow")
+                const shown=findChild(hand,"card-"+s.request.responseLink.shownInstance)
+                verify(shown.shown && shown.opacity===1 && shown.knownBackAmount===0)
+                verify(source.visible && source.text.includes(client.cardInfo(23434538).name))
+                verify(source.text.includes("展示") && source.text.includes(client.cardInfo(10045474).name))
+                verify(source.mapToItem(item("chainQuestionText"),source.width,0).x<=0)
+                tryCompare(layer,"presentationBusy",false)
+                verify(shown.shown && source.visible)
+                mouseClick(decline)
+                tryVerify(()=>s.request.serial===undefined)
+                verify(!shown.shown)
+            } finally {
+                s.leave()
+                s.chainMode=oldMode
+            }
+        }
         function test_answerDuringPresentation() {
             client.enableHome()
             const session=client.session

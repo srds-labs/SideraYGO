@@ -108,7 +108,7 @@ Item {
     NumberAnimation {
         id: launch
         target: panel; property: "flight"; from: 0; to: 1
-        duration: 183; easing.type: Easing.OutCubic
+        duration: 140; easing.type: Easing.OutCubic
     }
     SequentialAnimation {
         id: clash

@@ -897,8 +897,8 @@ Item {
         x: Math.max(8, Math.min(interaction.width-width-8, interaction.menuOrigin.x-width/2))
         y: Math.max(8, Math.min(interaction.height-implicitHeight-8, interaction.menuOrigin.y-implicitHeight-10))
         closePolicy: interaction.Window.window?.windowDisplay?.dismissOnPress === false ? Popup.NoAutoClose : Popup.CloseOnPressOutside
-        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 120 } }
-        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 80 } }
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 80 } }
+        exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: 55 } }
         contentItem: Column {
             spacing: 2
             Repeater {

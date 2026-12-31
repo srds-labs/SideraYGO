@@ -220,6 +220,7 @@ public:
     const DuelState& state() const { return watch_.view ? watch_.view->state_ : state_; }
     void setPresentationEnabled(bool enabled) {presentationEnabled_=enabled;}
     Q_INVOKABLE void setAnimationBusy(bool busy);
+    Q_INVOKABLE void setHandDisplayBusy(bool busy,bool revealing);
     bool quickAnimation=true,drawSingleChain=false;
     std::function<QString(quint32)> cardName;
     std::function<QString(quint32)> description;
@@ -420,6 +421,8 @@ private:
     QTimer timeout_;
     QTimer presentationTimer_;
     bool waitingForLanding_=false;
+    bool showingSource_=false,showingHand_=false;
+    bool waitsForHand(int message) const;
     bool livePlayer() const { return !practiceMode_ && !replayMode_ && !observer(); }
     bool ownClockRunning() const { return timePlayer_>=0 && livePlayer() && (tagDuel()
         ? seat_==tagClockSeat_ && timePlayer_==(roomTeam()^(chatSeatSwap_>>1))

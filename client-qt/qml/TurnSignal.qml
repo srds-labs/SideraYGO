@@ -27,6 +27,8 @@ Item {
     readonly property bool trigger: responding && request.triggerChoice === true
     readonly property var sourceLink: chain && !trigger ? request.responseLink || null : null
     readonly property var sourceCard: sourceLink?.code ? client.cardInfo(sourceLink.code) : null
+    readonly property var shownCard: sourceLink?.shownCode ? client.cardInfo(sourceLink.shownCode) : null
+    readonly property string shownName: shownCard?.name && shownCard.kind!=="unknown" ? "「"+shownCard.name+"」" : ""
     readonly property string sourceName: sourceCard?.name && sourceCard.kind!=="unknown" ? "「"+sourceCard.name+"」" : ""
     readonly property string effectNumber: {
         if(!sourceName)return ""
@@ -214,7 +216,7 @@ Item {
         visible: controller.chainAsking && (!controller.trayOpen || belowPile)
         readonly property real limit: Math.max(1, parent.width - 24)
         readonly property bool hasSource: source.text.length > 0
-        readonly property real sourceWidth: hasSource ? Math.min(364, sourceMeasure.advanceWidth + 4) : 0
+        readonly property real sourceWidth: hasSource ? Math.min(364, Math.max(sourceMeasure.advanceWidth, shownMeasure.advanceWidth) + 4) : 0
         readonly property real controlsWidth: questionMeasure.advanceWidth + 18 + chainButtons.width
         readonly property bool stacked: hasSource && limit < controlsWidth + 210
         width: Math.min(limit, 40 + (stacked ? Math.max(sourceWidth, controlsWidth)
@@ -225,6 +227,7 @@ Item {
         y: belowPile ? controller.trayHost.y + controller.trayHost.height + 6 : controller.cueCenter.y - height/2
         MouseArea { anchors.fill: parent }
         TextMetrics { id: sourceMeasure; font: source.font; text: source.plain }
+        TextMetrics { id: shownMeasure; font: source.font; text: signalBar.shownName ? "展示"+signalBar.shownName : "" }
         TextMetrics { id: questionMeasure; font: question.font; text: question.plain }
         Text {
             id: source
@@ -236,9 +239,10 @@ Item {
             readonly property string plain: signalBar.sourceName ? signalBar.sourceName+"的效果发动"
                 : signalBar.chain && !signalBar.trigger && !signalBar.emptyResponse ? signalBar.question : ""
             textFormat: Text.StyledText
-            text: signalBar.sourceName
-                ? signalBar.sourceName.replace(/&/g,"&amp;").replace(/</g,"&lt;")+'<font color="#e0ebf5">的效果发动</font>'
-                : plain.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+            function escaped(name) { return name.replace(/&/g,"&amp;").replace(/</g,"&lt;") }
+            text: (signalBar.sourceName ? escaped(signalBar.sourceName)+'<font color="#e0ebf5">的效果发动</font>' : escaped(plain))
+                + (signalBar.shownName ? '<br><font color="#a9c3df">展示</font><font color="#ffde99">'
+                    +escaped(signalBar.shownName)+'</font>' : "")
             color: signalBar.sourceLink?.player ? Theme.opponent : Theme.own
             wrapMode: Text.Wrap
             font.pixelSize: 19; font.weight: Font.DemiBold
@@ -359,7 +363,7 @@ Item {
             && (controller.menu.visible || !!controller.playField?.hoveredCenterCard?.visible)
         // 看卡时保留待响应的提示，但立即把鼠标交给卡片。
         readonly property bool dimmed:yielding && response
-        readonly property int fadeTime:yielding ? 65 : 100
+        readonly property int fadeTime:yielding ? 60 : 90
         opacity:dimmed ? 0.48 : yielding ? 0 : 1
         enabled:!yielding
         Behavior on opacity {NumberAnimation {duration:cue.fadeTime;easing.type:Easing.OutQuad}}
@@ -414,7 +418,7 @@ Item {
             transform:Scale {id:stretch;origin.x:backdrop.width/2}
             NumberAnimation {
                 id:spread;target:stretch;property:"xScale"
-                from:Math.max(0.76,cue.width/backdrop.width);to:1;duration:145;easing.type:Easing.OutCubic
+                from:Math.max(0.76,cue.width/backdrop.width);to:1;duration:90;easing.type:Easing.OutCubic
             }
         }
         DockAccent {

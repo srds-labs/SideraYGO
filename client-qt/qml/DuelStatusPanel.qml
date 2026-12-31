@@ -88,8 +88,15 @@ Item {
     FontLoader { id: numberFont; source: "art/Oxanium.ttf" }
     readonly property bool lifeBusy: own.counting || other.counting
     function playLife(event) {
-        if (live && !homeProfile)
-            (event.player === 0 ? own : other).playLife(event)
+        if (!live || homeProfile)return
+        const target=event.player===0 ? own : other
+        const otherSide=event.player===0 ? other : own
+        otherSide.endSeries()
+        target.playLife(event)
+    }
+    function endLifeSeries() {
+        own.endSeries()
+        other.endSeries()
     }
     function resetLife() {
         own.resetLife()
@@ -172,21 +179,29 @@ Item {
             ? !opponent && status.accountLoggedIn : status.live || status.arenaSpectator)
         // 只由决斗事件触发。快进定位、切换视角和首次载入直接使用当前 LP。
         property real rollingLife: 0
-        property int delta: 0
+        property real delta: 0
+        property int lifeMessage: 0
         readonly property bool counting: lifeAnimation.running
         readonly property real displayedLife: counting ? rollingLife : life
         // 变化量比血条多留 1.3 秒。独立计时，不延长 lifeBusy 或录像步骤。
         Timer { id: deltaTimer }
-        function resetLife() { lifeAnimation.stop();deltaTimer.stop() }
+        Timer { id: series; interval: 350 }
+        function endSeries() { series.stop() }
+        function resetLife() { lifeAnimation.stop();deltaTimer.stop();series.stop() }
         function playLife(event) {
+            // 同一侧连续结算时从屏幕上的读数接续。伤害、支付与回复各自计数。
+            const start=event.lifeMessage && counting ? rollingLife : event.previousLP
+            const sum=series.running && event.lifeMessage===lifeMessage && roll.to===event.previousLP
+                ? delta+event.delta : event.delta
             resetLife()
-            delta = event.delta
-            rollingLife = event.previousLP
+            delta = sum
+            lifeMessage=event.lifeMessage || 0
+            rollingLife = start
             roll.to = event.nextLP
-            hold.duration = delta ? Math.round(event.duration * 0.36) : 0
+            hold.duration = delta && !lifeMessage ? Math.round(event.duration * 0.36) : 0
             roll.duration = event.duration - hold.duration
             if(delta) {
-                // 默认快速动画只滚动 383 ms，阅读时间独立按录像倍速缩放。
+                if(lifeMessage)series.start()
                 deltaTimer.interval=event.duration+Math.round(1300/(event.playbackRate || 1))
                 deltaTimer.start()
             }

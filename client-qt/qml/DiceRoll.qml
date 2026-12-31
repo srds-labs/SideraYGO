@@ -12,7 +12,7 @@ Item {
     signal finished()
     width: spacing * event.values.length
     height: edge * 2.8
-    opacity: Math.min(1, progress * 14, (1 - progress) * 9)
+    opacity: Math.min(1, progress * 14, (1 - progress) * (event.settle ? event.duration/80 : 9))
 
     NumberAnimation on progress {
         objectName: "diceTimeline"
@@ -28,7 +28,10 @@ Item {
             objectName: "die-" + index
             width: roll.edge; height: width
             // 各骰略微错开落地。三段抛物线的滞空时间随回弹高度递减。
-            readonly property real t: Math.min(1, Math.max(0, (roll.progress - index * 0.019) / 0.46))
+            readonly property real offset: index * 0.019
+            readonly property real travel: roll.event.settle
+                ? roll.event.settle / roll.event.duration - (roll.event.values.length-1)*0.019 : 0.46
+            readonly property real t: Math.min(1, Math.max(0, (roll.progress - offset) / travel))
             function arc(u) { return 4 * u * (1 - u) }
             readonly property real lift: t < 0.6 ? arc(t / 0.6)
                 : t < 0.87 ? 0.20 * arc((t - 0.6) / 0.27) : 0.047 * arc((t - 0.87) / 0.13)

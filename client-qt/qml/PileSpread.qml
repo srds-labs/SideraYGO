@@ -18,7 +18,7 @@ Item {
     property var previous: []
     property var departures: []
     property real amount: 1
-    NumberAnimation { id: settle; target: spread; property: "amount"; from: 0; to: 1; duration: Math.round(115 / spread.fieldItem.playbackRate); easing.type: Easing.OutQuad }
+    NumberAnimation { id: settle; target: spread; property: "amount"; from: 0; to: 1; duration: Math.round(100 / spread.fieldItem.playbackRate); easing.type: Easing.OutQuad }
     onOrderChanged: {
         if (!fieldItem || !order || order.join("/")===lastOrder.join("/"))return
         const open=fieldItem.spreadProgress===1 && lastOrder.length>0

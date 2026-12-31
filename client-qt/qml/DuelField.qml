@@ -48,7 +48,7 @@ Item {
     onShowPilesChanged: {
         spreadMotion.stop()
         spreadMotion.to = showPiles ? 1 : 0
-        spreadMotion.duration = Math.round(168 * Math.abs(spreadMotion.to-spreadProgress))
+        spreadMotion.duration = Math.round(140 * Math.abs(spreadMotion.to-spreadProgress))
         spreadMotion.start()
     }
     NumberAnimation {

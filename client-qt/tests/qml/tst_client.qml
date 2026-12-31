@@ -1971,6 +1971,36 @@ Item {
             compare(findChild(hud,"playerTime-0").value,"—","无计时房间不能显示虚构的秒数")
             verify(!findChild(hud,"playerTimeBar-0").parent.visible)
         }
+        function test_continuousLifeRoll() {
+            const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{width:232,live:true,info:{ownLP:8000}})
+            const value=findChild(hud,"playerLife-0"),delta=findChild(hud,"playerLifeDelta-0")
+            function hit(before,amount,msg) {
+                hud.playLife({player:0,previousLP:before,nextLP:before+amount,delta:amount,duration:240,lifeMessage:msg})
+                hud.info={ownLP:before+amount}
+            }
+            hit(8000,-500,91)
+            tryVerify(()=>Number(value.text)<8000 && Number(value.text)>7500)
+            const midway=value.text
+            hit(7500,-500,91)
+            compare(value.text,midway)
+            hit(7000,-500,91)
+            compare(delta.text,"−1500")
+            tryCompare(hud,"lifeBusy",false)
+            compare(value.text,"6500")
+            hit(6500,-100,100)
+            compare(delta.text,"−100")
+            hit(6400,500,92)
+            compare(delta.text,"+500")
+            wait(420)
+            hit(6900,200,92)
+            compare(delta.text,"+200")
+            hud.endLifeSeries()
+            hit(7100,100,92)
+            compare(delta.text,"+100")
+            hud.resetLife()
+            hit(7200,100,92)
+            compare(delta.text,"+100")
+        }
         function test_playerLifeRollAndReset() {
             const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{width:232,live:true,info:{ownLP:8000}})
             const value=findChild(hud,"playerLife-0"),delta=findChild(hud,"playerLifeDelta-0")

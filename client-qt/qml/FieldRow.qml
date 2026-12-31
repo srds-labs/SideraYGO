@@ -16,6 +16,7 @@ Item {
     property var targetHints: []
     property var handCues: []
     property var activation:null
+    readonly property var responseLink: interaction?.request?.responseLink
     // 多张手牌通过重叠排列容纳，不再因张数增加而缩小卡面。
     function heightFor(count) { return Math.min(maximumCardHeight,height,width*254/177) }
     function stepFor(count) {
@@ -88,6 +89,9 @@ Item {
                 y: (row.height-height)/2
                 rotation: 0
                 readonly property var reveal:row.handCues.find(c=>c.instance===modelData.instance)
+                readonly property bool shown: !!row.responseLink?.shownInstance && !modelData.inferred
+                    && row.responseLink.player===(row.opponentHand ? 1 : 0)
+                    && row.responseLink.shownInstance===modelData.instance && row.responseLink.shownCode===modelData.code
                 readonly property bool announcing:!!row.activation && !modelData.inferred
                     && row.activation.card.instance===modelData.instance && row.activation.card.code===modelData.code
                 readonly property real lift:announcing ? row.activation.entrance*(1-row.activation.departure) : 0
@@ -98,9 +102,9 @@ Item {
                 Rectangle {
                     anchors.fill:parent;anchors.margins:-2;radius:5
                     color:"transparent";border.color:"#ffe2a0";border.width:2
-                    opacity:handCard.gleam
+                    opacity:handCard.shown ? 1 : handCard.gleam
                 }
-                knownBackAmount: Theme.showsKnownBack(cardData, row.opponentHand, (client.session.replayMode || client.session.practiceMode)) ? 1-lift : 0
+                knownBackAmount: !shown && Theme.showsKnownBack(cardData, row.opponentHand, (client.session.replayMode || client.session.practiceMode)) ? 1-lift : 0
                 backIndex: Theme.backIndex(row.opponentHand ? 1 : 0, 2, cardData)
                 compact: true; cardData: modelData
                 targetHint: row.targetHints.find(hint=>hint.instance===modelData.instance) || null
@@ -114,7 +118,7 @@ Item {
                 transform: Translate {
                     id: hoverLift
                     y: handCard.detailHovered ? -handCard.hoverDistance : 0
-                    Behavior on y { NumberAnimation { duration: 90; easing.type: Easing.OutQuad } }
+                    Behavior on y { NumberAnimation { duration: 80; easing.type: Easing.OutQuad } }
                 }
                 // 连同原位下沿一起响应，鼠标从底边移入时不会反复抬起、落下。
                 containmentMask: QtObject {
@@ -134,7 +138,7 @@ Item {
                     transformOrigin: Item.Bottom
                     scale: handCard.scale; opacity: handCard.opacity
                 }
-                z: detailHovered ? row.cards.length+1 : announcing || showingTarget || gleam>0 || (effectActive && (!row.opponentHand || modelData.publicHand)) ? row.cards.length : index
+                z: detailHovered ? row.cards.length+1 : shown || announcing || showingTarget || gleam>0 || (effectActive && (!row.opponentHand || modelData.publicHand)) ? row.cards.length : index
                 onClicked: row.cardActivated(modelData.instance,this)
             }
         }

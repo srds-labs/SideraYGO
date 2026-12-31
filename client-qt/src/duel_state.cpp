@@ -389,6 +389,8 @@ QVariantMap DuelState::locationOf(int id) const {
 }
 int DuelState::packedInstance(quint32 address) const {return instanceAt(address&255,(address>>8)&255,(address>>16)&255,(address>>24)&255);}
 void DuelState::clearRelations(int id) {
+    for(auto& link:chainLinks_)
+        if(link.value("shownInstance").toInt()==id)link.remove("shownInstance");
     // 离区使作为对象的关系失效，不抹掉这张卡自己已经发动的效果。
     for(auto it=chainTargets_.begin();it!=chainTargets_.end();++it) {
         if(it.value().remove(id) && chainLinks_.contains(it.key()))
@@ -904,6 +906,9 @@ void DuelState::parse(Reader& r) {
     case 33: case 39: {
         int p=r.u8(), count=r.u8(); auto& z=zone(p,msg==33?2:64);
         if(count > z.size() || (msg==33 && count!=z.size())) throw Error("洗牌数量与区域不一致");
+        // 洗牌后仍可复述本环展示过的卡名，但不能再指认它的位置。
+        if(msg==33)for(auto& link:chainLinks_)
+            if(link.value("player").toInt()==p)link.remove("shownInstance");
         const auto previous=z;
         QMap<quint32,int> oldCounts,newCounts;
         QVector<quint32> codes;
@@ -955,6 +960,15 @@ void DuelState::parse(Reader& r) {
             auto code=r.u32(); int p=r.u8(),l=r.u8(),s=r.u8();
             auto* card=l?&at(p,l,s):nullptr;
             if(card) reveal(p,*card,code);
+            // 只记录发动声明到确认之间实际亮出的另一张手牌。同名卡按实例区分。
+            if(count==1 && l==2 && (code&0x7fffffff)) {
+                const int source=declaringSource(p);
+                if(source && source!=card->id) {
+                    auto& link=chainLinks_[chainCount];
+                    link["shownCode"]=code&0x7fffffff;
+                    link["shownInstance"]=card->id;
+                }
+            }
             // 查卡和换备收录实际收到的确认。录像记录的接收方限制由 DuelJournal 处理。
             recordPublic(p,code,card);
         }

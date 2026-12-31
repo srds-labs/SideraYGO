@@ -6,6 +6,15 @@ import QtQuick.Layouts
 AnimatedDialog {
     id: dialog
     duelPanel:true
+    // 答题时命中区从第一帧起就固定，避免缩放带动按钮移动。
+    enter: Transition {
+        enabled: !dialog.docked
+        NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 90 }
+    }
+    exit: Transition {
+        enabled: !dialog.docked
+        NumberAnimation { property: "opacity"; to: 0; duration: 60 }
+    }
     background: DuelPromptGlass {
         visible: !dialog.docked
         openSides: dialog.counterChoice
@@ -40,8 +49,6 @@ AnimatedDialog {
     rightPadding: leftPadding
     topPadding: docked || inlineQuestion ? 0 : 2
     bottomPadding: counterChoice ? 12 : inlineQuestion ? 10 : 18
-    enter.enabled: !docked
-    exit.enabled: !docked
     property var incomingRequest: session.request
     // 本地效果选择复用选项弹窗，展示顺序与服务器响应序号可能不同。
     property var submitOption: (serial, index) => session.answer(serial, [index])
