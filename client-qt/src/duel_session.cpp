@@ -290,6 +290,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     for(int i=0;i<4;++i) {names_[i].clear(); readiness_[i]=false;}
     port_=quint16(port);roomInfo_.clear();initialDeck_.clear();
     address_=address.trimmed(); nickname_=nickname; password_=password; version_=version;
+    seatAssigned_=false;
     active_=true; joined_=inDuel_=host_=ready_=readyPending_=deckSent_=false; seat_=7; roomMode_=0; tagClockSeat_=-1; votedSurrender_=false; watchers_=0; wantObserver_=spectate;
     error_.clear(); status_=QStringLiteral("正在连接");
     timeout_.start(); socket_->connectToHost(address_,quint16(port)); emit stateChanged(); emit changed(); return true;
@@ -911,6 +912,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             error_.clear();
         }
         host_=(type&0xf0)!=0;
+        seatAssigned_=true;
+        emit lobbyEligibilityChanged();
         if(tagSeatTarget()>=0) {
             seatChangeTimer_.stop();
             if(seat_!=targetSeat_) {
@@ -936,6 +939,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             if(change==8)++watchers_;
             names_[seat].clear(); readiness_[seat]=false;
         } else if(change<4) {names_[change]=names_[seat]; names_[seat].clear(); readiness_[change]=readiness_[seat]=false;}
+        emit lobbyEligibilityChanged();
         break;
     }
     case 0x23: {

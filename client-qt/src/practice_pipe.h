@@ -23,11 +23,23 @@ class PracticePipe final : public QObject {
     QByteArray buffer;
     std::unique_ptr<NativeMcp> mcp;
     LocalPractice local;
+    McpDeckIndex legacyDecks;
     QString library;
     QQmlPropertyMap* settings=nullptr;
     bool owned=false, submitting=false;
     QUuid roomId;
     bool startPending=false;
+    QDeadlineTimer startDeadline;
+    bool restrictedSeat() const {
+        return duel.tagDuel() || (duel.seatAssigned() && duel.observer());
+    }
+    void refreshStart() {
+        if(!startPending)return;
+        if(!duel.inLobby() || !duel.host() || restrictedSeat() || duel.readyPending()
+           || !duel.error().isEmpty() || startDeadline.hasExpired())startPending=false;
+        for(const auto& player:duel.players())
+            if(!player.toMap().value("ready").toBool())startPending=false;
+    }
     int generation=0;
     HANDLE input=GetStdHandle(STD_INPUT_HANDLE), output=GetStdHandle(STD_OUTPUT_HANDLE);
     using Map=QVariantMap;
@@ -64,18 +76,18 @@ class PracticePipe final : public QObject {
         if(roomId!=duel.roomId()){
             roomId=duel.roomId();owned=false;startPending=false;++generation;
         }
-        if(!duel.active())owned=false;
-        if(!duel.inLobby())startPending=false;
+        if(!duel.active() || restrictedSeat())owned=false;
+        refreshStart();
         const auto info=duel.info();
         QString phase=!duel.active()||duel.duelEnded()?"ended":duel.reconnecting()?"reconnecting":
             duel.siding()?"siding":duel.inLobby()?"lobby":duel.joined()?"waiting":"connecting";
         Map room{{"phase",phase},{"joined",duel.joined()},{"host",duel.host()},
-                 {"observer",duel.observer()},{"players",duel.players()},{"ready",duel.ready()},
+                 {"observer",duel.observer()},{"tag",duel.tagDuel()},{"players",duel.players()},{"ready",duel.ready()},
                  {"readyPending",duel.readyPending()},{"startPending",startPending},
                  {"sideSubmitted",duel.sideSubmitted()},{"status",duel.status()}};
         for(auto key:{"match","gameNumber","ownWins","opponentWins","draws","finished","winner","winReason"})
             if(info.contains(key))room[key]=info.value(key);
-        if(duel.siding()&&!duel.observer())room["deck"]=duel.submittedDeck();
+        if(duel.siding()&&!restrictedSeat())room["deck"]=duel.submittedDeck();
         Map clock;
         for(auto key:{"timeLimit","timePlayer","ownTime","opponentTime"})clock[key]=info.value(key);
         m["clock"]=clock;
@@ -130,6 +142,12 @@ class PracticePipe final : public QObject {
             battle[side?"opponent":"self"]=player;
         }
         if(duel.practiceMode() || (duel.inDuel() && state.started))m["battle"]=battle;
+        if(duel.practiceMode() && state.winner>=0) {
+            m["finished"]=true;
+            m["winner"]=duel.info().value("winner");
+            m["canSaveReplay"]=owned && engine.canSavePractice();
+            return m;
+        }
         auto q=duel.request();
         m["canSaveReplay"]=owned && engine.canSavePractice() && !pending(q);
         if(pending(q))m["pending"]=true;
@@ -192,6 +210,8 @@ class PracticePipe final : public QObject {
             return fail("SESSION_REPLACED");
         if(online && (!duel.active() || roomId!=duel.roomId() || duel.reconnecting() || duel.reconnectFailed()))
             return fail("ROOM_UNAVAILABLE");
+        // Seat changes can arrive between the latest snapshot and a write.
+        if(online && (restrictedSeat() || !duel.joined() || !duel.seatAssigned()))return fail("NOT_A_PLAYER");
         if(cmd=="resume" && !owned){owned=true;++generation;return snapshot();}
         if(!owned)return fail("MANUAL");
         if(cmd=="release"){owned=false;++generation;return snapshot();}
@@ -203,7 +223,7 @@ class PracticePipe final : public QObject {
                 if(duel.joined() && !duel.inLobby() && !duel.duelEnded())return fail("DUEL_IN_PROGRESS");
                 duel.leave();owned=false;++generation;return snapshot();
             }
-            if(!duel.joined() || duel.observer() || duel.tagDuel())return fail("NOT_A_PLAYER");
+            refreshStart();
             if(cmd=="ready"){
                 bool ready=args.value("ready").toBool();
                 if(!duel.inLobby() || duel.readyPending() || startPending || duel.ready()==ready)return fail("NOT_READYABLE");
@@ -216,7 +236,7 @@ class PracticePipe final : public QObject {
             if(cmd=="start_duel"){
                 if(!duel.host() || !duel.inLobby() || duel.readyPending() || startPending)return fail("NOT_STARTABLE");
                 for(auto p:duel.players())if(!p.toMap().value("ready").toBool())return fail("PLAYERS_NOT_READY");
-                startPending=true;duel.startDuel();return snapshot();
+                startPending=true;startDeadline=QDeadlineTimer(5000);duel.startDuel();return snapshot();
             }
             if(cmd=="side_submit"){
                 if(!duel.siding() || duel.sideSubmitted())return fail("NOT_SIDING");
@@ -303,7 +323,20 @@ class PracticePipe final : public QObject {
             auto line=buffer.left(pos);
             buffer.remove(0,pos+1);
             if(mcp)mcp->receive(line);
-            else sendJson(QJsonObject::fromVariantMap(run(QJsonDocument::fromJson(line).object().toVariantMap())));
+            else {
+                const auto request=QJsonDocument::fromJson(line).object();
+                auto cmd=request["cmd"].toString();
+                if(cmd=="deck" || cmd=="decks"){
+                    auto id=request["deckId"].toString();
+                    if(cmd=="deck" && id.isEmpty()){sendJson({{"error","UNKNOWN_DECK"}});continue;}
+                    bool ok=legacyDecks.load(client.deckDirectory().toLocalFile(),request["category"].toString(),id,
+                        [this](QJsonObject data){
+                            if(data.isEmpty())data["error"]="UNKNOWN_DECK";
+                            sendJson(data);
+                        });
+                    if(!ok)sendJson({{"error","BUSY"}});
+                } else sendJson(QJsonObject::fromVariantMap(run(request.toVariantMap())));
+            }
         }
     }
 public:
@@ -311,6 +344,11 @@ public:
         :client(c),duel(c.duelSession()),engine(*static_cast<EngineService*>(c.engine())),library(deckDir),settings(ui) {
         connect(&duel,&DuelSession::practiceResponse,this,[this](const QByteArray&,bool user){
             if(user&&!submitting){owned=false;++generation;}
+        });
+        connect(&duel,&DuelSession::lobbyEligibilityChanged,this,[this]{
+            // Observe even a ready -> unready -> ready cycle between MCP polls.
+            if(startPending)refreshStart();
+            if(owned && network() && restrictedSeat()){owned=false;++generation;}
         });
         connect(&duel,&DuelSession::networkInput,this,[this]{
             if(!submitting && owned && network()){owned=false;++generation;}

@@ -1,9 +1,9 @@
-"""Exercise one already-running, explicitly enabled, idle test window."""
+"""Exercise an isolated window."""
 import asyncio,os,subprocess
 from contextlib import asynccontextmanager
 from smoke import ROOT,ClientSession,StdioServerParameters,stdio_client,test
 
-exe=os.getenv('SIDERA_MCP_EXE',str(ROOT/'SideraYGO.exe'))
+from sandbox import sandbox,window
 args=['--mcp','--attach']
 @asynccontextmanager
 async def connect():
@@ -59,4 +59,6 @@ async def main():
     await asyncio.sleep(.4)
     async with stdio_client(StdioServerParameters(command=exe,args=args)) as (r,w):
         async with ClientSession(r,w) as c:await test(c)
-if __name__=='__main__':asyncio.run(asyncio.wait_for(main(),80))
+if __name__=='__main__':
+    with sandbox() as profile,window(profile) as exe:
+        asyncio.run(asyncio.wait_for(main(),80))

@@ -48,17 +48,17 @@ async def run(c):
     await call('practice',sessionId=sid,expectedSeq=s['seq'],commandId='stop',op='stop')
     return result
 
-async def main():
-    if '--legacy' in sys.argv:
-        params=StdioServerParameters(command=sys.executable,args=['-B','-X','utf8',str(ROOT/'tools/agent/server.py')])
-    else:
-        args=['--mcp']
-        if '--fixture' in sys.argv:args+=['--data-root',str(ROOT/'build/dev-data')]
-        params=StdioServerParameters(command=os.getenv('SIDERA_MCP_EXE',str(ROOT/'SideraYGO.exe')),args=args)
+async def main(profile):
+    from sandbox import params as make_params
+    params=make_params(profile)
     async with stdio_client(params) as (r,w):
         async with ClientSession(r,w) as c:result=await asyncio.wait_for(run(c),45)
     p=Path(result['path'])
+    assert p.resolve().parent==(profile/'replay').resolve()
     content=p.read_bytes()
     assert len(content)==result['size'] and content.startswith((b'yrp1',b'yrp2',b'SYPR1\n'))
     print('PASS',result)
-if __name__=='__main__':asyncio.run(main())
+if __name__=='__main__':
+    from sandbox import sandbox
+    with sandbox() as profile:
+        asyncio.run(main(profile))

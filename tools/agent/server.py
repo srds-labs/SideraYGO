@@ -1,5 +1,5 @@
 """Local Sidera MCP host. Run with Python 3.14 and the bundled SDK dependencies."""
-import asyncio, atexit, hashlib, json, os, site, subprocess, sys, time, uuid
+import asyncio, atexit, json, os, site, subprocess, sys, time, uuid
 from pathlib import Path
 from typing import Literal
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,7 +31,10 @@ def exchange(cmd, **params):
         env = os.environ.copy()
         if '--show' not in sys.argv:
             env.update(QT_QPA_PLATFORM='offscreen', QT_QUICK_BACKEND='software')
-        proc = subprocess.Popen([str(exe),'--agent-pipe','--offline','--data-root',str(DATA)],
+        extra=[]
+        if '--mcp-profile' in sys.argv:
+            extra=['--mcp-profile',sys.argv[sys.argv.index('--mcp-profile')+1]]
+        proc = subprocess.Popen([str(exe),'--agent-pipe','--offline','--data-root',str(DATA),*extra],
             cwd=exe.parent, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
     if proc.poll() is not None: raise RuntimeError('CLIENT_EXITED')
     proc.stdin.write(json.dumps(dict(cmd=cmd,**params),ensure_ascii=False).encode()+b'\n')
@@ -42,26 +45,6 @@ def exchange(cmd, **params):
     if 'error' in result: raise ValueError(result['error'])
     return result
 
-def decks():
-    root=(DATA/'deck').resolve()
-    for f in root.rglob('*.ydk'):
-        if not f.resolve().is_relative_to(root) or f.stat().st_size>65536: continue
-        raw=f.read_bytes()
-        name=f.relative_to(root).as_posix()
-        key=hashlib.sha256(name.encode()+b'\0'+raw).hexdigest()[:24]
-        d=dict(main=[],extra=[],side=[])
-        zone=None
-        for line in raw.decode('utf-8-sig','replace').splitlines():
-            s=line.strip()
-            if s in ('#main','#extra','!side'):zone=s[1:]
-            elif zone and s.isascii() and s.isdigit() and len(s)<=10:d[zone].append(int(s))
-        yield key,name,d
-
-def deck_by_id(key):
-    for k,n,d in decks():
-        if k==key:return d
-    raise ValueError('UNKNOWN_DECK')
-
 def update(raw,reset=False):
     global prev,session,seq
     if reset:session=uuid.uuid4().hex;seq=0;prev=None
@@ -70,9 +53,11 @@ def update(raw,reset=False):
     pending=bool(raw.get('pending')) or (q is not None and (q.get('summonPending') or not q.get('mode')))
     if pending:q=None
     status='decision' if q else 'resolving' if pending or raw['busy'] or raw['practice'] else 'ended'
-    if not raw['owned'] and raw['active']:status='manual'
+    if raw.get('finished'):status='ended';q=None
+    elif not raw['owned'] and raw['active']:status='manual'
     state=dict(sessionId=session,seq=seq,status=status,canUndo=raw['canUndo'],question=None,
                battle=raw.get('battle'),error=raw.get('errorText',''),canSaveReplay=bool(raw.get('canSaveReplay')) and not pending)
+    if 'winner' in raw:state['winner']=raw['winner']
     if q:
         mode=q['mode']
         kind={'single':'one','rps':'one','turnOrder':'one','position':'one','cards':'many',
@@ -121,12 +106,12 @@ async def sidera_status()->dict[str,Any]:
 @mcp.tool()
 async def sidera_decks(category:str='')->dict[str,Any]:
     """List sandbox YDK decks. Use returned deckId to start practice."""
-    return {'decks':[dict(deckId=k,name=n,counts={z:len(v) for z,v in d.items()}) for k,n,d in decks() if n.startswith(category)]}
+    async with lock:return exchange('decks',category=category)
 
 @mcp.tool()
 async def sidera_deck(deckId:str)->dict[str,Any]:
     """Read card codes in main, extra and side, including duplicates."""
-    return deck_by_id(deckId)
+    async with lock:return exchange('deck',deckId=deckId)
 
 Code=Annotated[int,Field(strict=True,gt=0,le=4294967295)]
 @mcp.tool()
@@ -139,7 +124,7 @@ async def sidera_cards(codes:list[Code])->dict[str,Any]:
 async def sidera_start(deckId:str,commandId:str,opening:list[Code]|None=None)->dict[str,Any]:
     """Start an isolated duel. Optional 1-20 main deck cards as fixed opening. Use a unique commandId."""
     def start():
-        p=dict(deck=deck_by_id(deckId))
+        p=dict(deck=exchange('deck',deckId=deckId))
         if opening is not None:p['opening']=opening
         return update(exchange('start',**p),True)
     async with lock:return once(commandId,('start',deckId,opening),start)

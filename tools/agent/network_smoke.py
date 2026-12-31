@@ -4,15 +4,15 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from smoke import ROOT,ClientSession,StdioServerParameters,stdio_client
 
-runtime=ROOT/'build/sideraygo-portable'
-bin_dir=Path(os.getenv('SIDERA_BIN',runtime/'versions'/(runtime/'current.txt').read_text().strip()))
-data=ROOT/'build/dev-data'
-exe=os.getenv('SIDERA_MCP_EXE',str(ROOT/'SideraYGO.exe'))
+from sandbox import sandbox,window,runtime,DATA
+from contextlib import nullcontext
+bin_dir=runtime()
+data=DATA
 match='--match' in sys.argv
 
 @asynccontextmanager
 async def client(attach=False):
-    args=['--mcp','--attach'] if attach else ['--mcp','--data-root',str(data)]
+    args=['--mcp','--attach'] if attach else ['--mcp','--data-root',str(data),'--mcp-profile',str(profile)]
     params=StdioServerParameters(command=exe,args=args)
     async with stdio_client(params) as (r,w):
         async with ClientSession(r,w) as c:
@@ -120,25 +120,19 @@ def main():
         db=sqlite3.connect((data/'cards.cdb').as_uri()+'?mode=ro',uri=True)
         codes=[str(c[0]) for c in db.execute('select id from datas where type=17 and alias=0 and (ot&3)=3 and (level&255)<=4 and atk>0 and atk<2000 order by id limit 14') for _ in range(3)][:40]
         db.close()
-        with tempfile.NamedTemporaryFile(mode='w',dir=data/'deck',suffix='.ydk',delete=False) as f:
-            f.write('#main\n'+'\n'.join(codes)+'\n#extra\n!side\n')
-        attached=None
-        try:
-            if '--attach' in sys.argv:
-                dest=runtime/'resources/user/deck'/Path(f.name).name
-                with dest.open('xb') as out:
-                    attached=dest
-                    out.write(Path(f.name).read_bytes())
-            with subprocess.Popen([str(bin_dir/'SideraEngine.exe'),'--host',str(port),'--data',str(data),'--work',work,'--loopback'],
-                                  cwd=bin_dir,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
-                try:
-                    assert p.stdout.readline().strip()==b'READY'
-                    asyncio.run(asyncio.wait_for(run(port,Path(f.name).name),75))
-                finally:
-                    p.stdin.close()
-                    try:p.wait(5)
-                    except subprocess.TimeoutExpired:p.kill()
-        finally:
-            Path(f.name).unlink()
-            if attached:attached.unlink()
-if __name__=='__main__':main()
+        deck=profile/'deck'/'loopback.ydk'
+        deck.write_text('#main\n'+'\n'.join(codes)+'\n#extra\n!side\n',encoding='utf8')
+        with subprocess.Popen([str(bin_dir/'SideraEngine.exe'),'--host',str(port),'--data',str(data),'--work',work,'--loopback'],
+                              cwd=bin_dir,stdin=subprocess.PIPE,stdout=subprocess.PIPE) as p:
+            try:
+                assert p.stdout.readline().strip()==b'READY'
+                asyncio.run(asyncio.wait_for(run(port,deck.name),75))
+            finally:
+                p.stdin.close()
+                try:p.wait(5)
+                except subprocess.TimeoutExpired:p.kill()
+if __name__=='__main__':
+    with sandbox(pina=False) as profile:
+        host=window(profile,network=True) if '--attach' in sys.argv else nullcontext(str(bin_dir/'SideraYGO.exe'))
+        with host as exe:
+            main()

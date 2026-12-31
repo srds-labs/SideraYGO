@@ -54,7 +54,7 @@ if(WIN32)
         target_link_options(SideraYGO PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
     endif()
 endif()
-target_link_libraries(SideraYGO PRIVATE sidera_client_model Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(SideraYGO PRIVATE sidera_client_model Qt6::Quick Qt6::QuickControls2 Qt6::Concurrent)
 qt_add_qml_module(SideraYGO
     URI Sidera.Client
     VERSION 1.0

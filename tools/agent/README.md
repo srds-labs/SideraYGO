@@ -57,18 +57,22 @@ args = ['--mcp', '--attach']
 
 ## 开发测试
 
-运行 `python -B -X utf8 tools/agent/summon_smoke.py` 使用「幻惑之见习魔术师」执行丢手特召并保存练习录像。加 `--legacy` 测试 Python 服务，加 `--fixture` 测试开发数据。脚本会在对应的录像目录保留生成的录像。
+Windows 运行包生成后，运行 `python -B -m unittest discover -s tests -p "mcp_test.py"`。现有 CI 的 Python 回归步骤会自动执行这组测试。它们使用 Python 标准库、临时卡库、模拟房间和真实客户端，不需要玩家卡组或 MCP SDK。
 
-运行 `python -B -X utf8 tools/agent/network_smoke.py` 启动仅监听 127.0.0.1 的临时服务器及两个原生 MCP 客户端，验证入房和换回合。加 `--match` 以 1 LP 测试攻击、换备提交和比分。加 `--attach` 时使用已授权的空闲测试窗口作为第一方。测试自动创建并清理临时 YDK，依赖 build/dev-data。
+以下扩展测试使用 `build/dev-data` 的卡库和脚本。在仓库根目录运行 `python -m pip install --target build/agent-libs -r tools/agent/requirements.txt` 安装 Python 测试依赖。练习用例还需要 `build/dev-data/deck/2027.01/皮呐.ydk`，仓库未附带牌表。
 
-在已开启连接的空闲测试窗口上运行 `python -B -X utf8 tools/agent/attach_smoke.py`，会实际开始和结束练习，验证独占连接、断线保局、交接和再次出牌。普通窗口无需运行该测试。
+每次测试都通过 `--mcp-profile` 指定临时玩家目录。只读开发用资源和指定的测试牌表，不向日常目录写入文件。附加测试复制运行包，用唯一的程序路径建立独立命名管道，不连接玩家窗口。测试结束后清理自己的目录，包括生成的录像。
 
-仅测试脚本和旧服务依赖 Python。可在仓库根目录运行 `python -m pip install --target build/agent-libs -r tools/agent/requirements.txt` 安装依赖。运行 `python -B -X utf8 tools/agent/smoke.py` 测试原生服务，加 --show 测试窗口模式，--fixture 改用 build/dev-data，--legacy 测试旧 Python 服务。练习测试依赖 2027.01/皮呐.ydk 和对应脚本，仓库未附带玩家牌表。请在隔离测试目录运行，测试会开始及结束对局，并可能保存录像。
+- `python -B -X utf8 tools/agent/smoke.py` 验证单人练习。加 `--show` 显示窗口，或加 `--legacy` 测试 Python 服务。
+- `python -B -X utf8 tools/agent/summon_smoke.py` 验证丢手特召和保存录像。可加 `--legacy`。
+- `python -B -X utf8 tools/agent/network_smoke.py` 启动仅监听 127.0.0.1 的服务器和两个客户端。加 `--match` 测试 1 LP 对局、换备和比分。加 `--attach` 让第一方使用独立测试窗口。
+- `python -B -X utf8 tools/agent/attach_smoke.py` 验证独占连接、断线重连、交接和继续出牌。
+
 ## 单人练习调用顺序
 
 1. 用 sidera_status 检查连接，sidera_decks 列出卡组，sidera_deck 读取各区密码，sidera_cards 每次查询 1 至 32 张卡。
 2. 用 sidera_start 传入 deckId、唯一 commandId，可选 opening 为指定起手的卡片密码数组。
-3. 用 sidera_state 读取当前 sessionId 对应的状态。若为 resolving，调用 sidera_wait 等待 seq 更新。若为 manual 或 ended，停止自动出牌。
+3. 用 sidera_state 读取当前 sessionId 对应的状态。若为 resolving，调用 sidera_wait 等待 seq 更新。若为 manual 或 ended，停止自动出牌。练习分出胜负后会返回 ended 和 winner，仍可在停止前保存录像。
 4. 若为 decision，调用 sidera_act，传入 sessionId、expectedSeq、questionId、commandId 和 answer。只使用本次 question.allowed 和 choices 里的选项，例如 `{"type":"pick","ids":["0"]}`。动作被接受后重新读状态，等待结算。
 5. sidera_practice 支持 undo、retry_same_deal、stop。撤销和重试后使用返回的新 sessionId。仅在重发同一条命令时复用 commandId，服务进程内缓存最多一万条成功命令。
 

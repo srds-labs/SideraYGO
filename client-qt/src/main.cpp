@@ -76,6 +76,7 @@ int main(int argc, char* argv[]) {
     if(renderVideo)return sidera::renderReplayVideo(app.arguments());
     QCommandLineParser parser;
 #ifdef Q_OS_WIN
+    parser.addOption({"mcp-profile",QStringLiteral("MCP 隔离测试的卡组和录像目录，需同时指定 --data-root"),"directory"});
     parser.addOption({"agent-pipe", QStringLiteral("MCP 本地练习子进程")});
     parser.addOption({"mcp", QStringLiteral("内置 MCP 标准输入输出服务")});
     parser.addOption({"show", QStringLiteral("显示 MCP 练习窗口")});
@@ -114,7 +115,14 @@ int main(int argc, char* argv[]) {
     }
     QString root = parser.value("data-root");
     const bool agent = nativeMcp || app.arguments().contains("--agent-pipe");
-    QString mcpHome;
+    QString mcpHome, testProfile;
+#ifdef Q_OS_WIN
+    if(parser.isSet("mcp-profile")) {
+        if(root.isEmpty() || parser.value("mcp-profile").isEmpty() || parser.isSet("join")
+           || (!agent && (!parser.isSet("allow-mcp") || !parser.isSet("offline"))))return 2;
+        testProfile=QDir(parser.value("mcp-profile")).absolutePath();
+    }
+#endif
     if(nativeMcp) {
         if(parser.isSet("agent-pipe") || parser.isSet("join") || parser.isSet("connection-check")
             || parser.isSet("update-resources") || parser.isSet("repair-resources"))return 2;
@@ -164,7 +172,7 @@ int main(int argc, char* argv[]) {
     }
     if(root.isEmpty())root=QCoreApplication::applicationDirPath();
     std::unique_ptr<QTemporaryDir> smokeProfile;
-    if(agent || parser.isSet("smoke-test") || parser.isSet("home-smoke-test")){
+    if(agent || !testProfile.isEmpty() || parser.isSet("smoke-test") || parser.isSet("home-smoke-test")){
         // 无人值守验收不读取/迁移正式账号，也不更改用户的卡组选择。
         smokeProfile=std::make_unique<QTemporaryDir>();if(!smokeProfile->isValid())return 2;
         QCoreApplication::setOrganizationName("SRDS.Tests");QCoreApplication::setApplicationName("SideraSmoke");
@@ -195,6 +203,7 @@ int main(int argc, char* argv[]) {
         const auto cache=managedHome.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::CacheLocation):managedHome;
         controller.cardDisplay()->initialize(cache+"/card-display",parser.isSet("offline"));
     }
+    if(!testProfile.isEmpty())controller.setManagedUserRoot(testProfile,sidera::MyCardLibrary{});
     controller.duelSession().setPresentationEnabled(true);
     if(!mcpHome.isEmpty()) {
         controller.setManagedUserRoot(smokeProfile->path());
@@ -221,7 +230,7 @@ int main(int argc, char* argv[]) {
     std::unique_ptr<sidera::PracticePipe> practicePipe;
     if(agent) {
         QString decks;
-        if(nativeMcp)decks=mcpHome.isEmpty()?QDir(root).filePath("deck"):mcpHome+"/user/deck";
+        if(nativeMcp)decks=mcpHome.isEmpty()?controller.deckDirectory().toLocalFile():mcpHome+"/user/deck";
         practicePipe=std::make_unique<sidera::PracticePipe>(controller,decks);
         if(QGuiApplication::platformName()=="offscreen") {
             controller.duelSession().setPresentationEnabled(false);
@@ -229,8 +238,8 @@ int main(int argc, char* argv[]) {
         }
     } else if(parser.isSet("smoke-test") && parser.isSet("allow-mcp")) {
         practicePipe=std::make_unique<sidera::PracticePipe>(controller,smokeProfile->path()+"/deck",&localMcp);
-    } else if(!managedHome.isEmpty() && !smokeProfile && !parser.isSet("connection-check")) {
-        practicePipe=std::make_unique<sidera::PracticePipe>(controller,managedHome+"/user/deck",
+    } else if((!testProfile.isEmpty() || (!managedHome.isEmpty() && !smokeProfile)) && !parser.isSet("connection-check")) {
+        practicePipe=std::make_unique<sidera::PracticePipe>(controller,controller.deckDirectory().toLocalFile(),
             &localMcp,parser.isSet("allow-mcp"));
         if(parser.isSet("allow-mcp") && parser.isSet("allow-room-mcp") && localMcp.value("enabled").toBool())
             localMcp.insert("network",true);

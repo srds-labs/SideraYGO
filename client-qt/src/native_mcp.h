@@ -1,7 +1,7 @@
 #pragma once
 #include <QCryptographicHash>
 #include <QDeadlineTimer>
-#include <QDirIterator>
+#include "mcp_decks.h"
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -48,43 +48,9 @@ class NativeMcp {
         if(result.contains("error"))throw result["error"].toString();
         return result;
     }
-    Obj decks(const Str& prefix,const Str& wanted={}) const {
-        Arr list;
-        QDir root(directory);
-        QDirIterator it(directory,{"*.ydk"},QDir::Files|QDir::NoSymLinks,QDirIterator::Subdirectories);
-        while(it.hasNext()) {
-            auto f=it.nextFileInfo();
-            Str name=root.relativeFilePath(f.filePath());
-            if(!name.startsWith(prefix)||f.size()>65536 ||
-               !f.canonicalFilePath().startsWith(root.canonicalPath()+"/",Qt::CaseInsensitive))continue;
-            QFile file(f.filePath());
-            if(!file.open(QIODevice::ReadOnly))continue;
-            auto bytes=file.read(65537);
-            if(bytes.size()>65536)continue;
-            Str id=Str::fromLatin1(hash(name.toUtf8()+'\0'+bytes).toHex().left(24));
-            if(!wanted.isEmpty() && id!=wanted)continue;
-            Arr zones[3];
-            int z=-1;
-            for(auto line:Str::fromUtf8(bytes).split('\n')) {
-                line=line.trimmed();
-                if(line=="#main")z=0;
-                else if(line=="#extra")z=1;
-                else if(line=="!side")z=2;
-                else if(z>=0) {
-                    bool ok=false;
-                    auto n=line.toUInt(&ok);
-                    if(ok && n)zones[z].append(qint64(n));
-                }
-            }
-            Obj deck{{"main",zones[0]},{"extra",zones[1]},{"side",zones[2]}};
-            if(!wanted.isEmpty())return deck;
-            Obj counts;
-            for(auto k:deck.keys())counts[k]=int(deck[k].toArray().size());
-            list.append(Obj{{"name",name},{"deckId",id},{"counts",counts}});
-        }
-        require(wanted.isEmpty(),"UNKNOWN_DECK");
-        return {{"decks",list}};
-    }
+    McpDeckIndex index;
+    Obj loaded;
+    Val loadingId;
     Obj question(const Obj& q) const {
         static const QHash<Str,Str> kinds{{"single","one"},{"rps","one"},{"turnOrder","one"},
             {"position","one"},{"cards","many"},{"places","zones"},{"sort","order"},{"sum","sum"},
@@ -127,7 +93,8 @@ class NativeMcp {
         Str status=raw["busy"].toBool()||raw["practice"].toBool()?"resolving":"ended";
         if(raw.contains("room"))status=raw["room"].toObject()["phase"].toString();
         Obj q;
-        if(!raw["owned"].toBool() && raw["active"].toBool())status="manual";
+        if(raw["finished"].toBool())status="ended";
+        else if(!raw["owned"].toBool() && raw["active"].toBool())status="manual";
         else if(raw["pending"].toBool())status="resolving";
         else if(raw.contains("question")) {
             q=question(raw["question"].toObject());
@@ -136,6 +103,7 @@ class NativeMcp {
         Obj out{{"sessionId",session},{"seq",seq},{"status",status},{"canUndo",raw["canUndo"]},
                 {"question",q.isEmpty()?Val(Val::Null):Val(q)},{"battle",raw.value("battle").isUndefined()?Val(Val::Null):raw["battle"]},
                 {"error",raw["errorText"].toString()}};
+        if(raw.contains("winner"))out["winner"]=raw["winner"];
         out["canSaveReplay"]=raw["canSaveReplay"].toBool();
         if(raw.contains("room")){
             out["room"]=raw["room"];
@@ -178,7 +146,8 @@ class NativeMcp {
     Obj byId(const Obj& args) const {
         auto id=args["deckId"].toString();
         require(!id.isEmpty(),"UNKNOWN_DECK");
-        return decks({},id);
+        require(!loaded.isEmpty(),"UNKNOWN_DECK");
+        return loaded;
     }
     Obj state(Str sid) {
         require(!session.isEmpty() && sid==session,"SESSION_REPLACED");
@@ -200,6 +169,9 @@ class NativeMcp {
         }
         auto s=state(a["sessionId"].toString());
         bool online=previous.contains("room");
+        const auto room=previous.value("room").toObject();
+        if(online && (room["observer"].toBool() || room["tag"].toBool() || !room["joined"].toBool()))
+            throw Str("NOT_A_PLAYER");
         if(name!="sidera_act")require(online==(name!="sidera_practice" && name!="sidera_save_replay"),"WRONG_MODE");
         bool resume=(name=="sidera_practice" || name=="sidera_control") && a["op"]=="resume";
         require(previous["owned"].toBool()!=resume && a["expectedSeq"].toInt(-1)==seq,"STALE_DECISION");
@@ -241,7 +213,7 @@ class NativeMcp {
                     {"networkEnabled",r["networkEnabled"]},{"active",r["active"]},{"busy",r["busy"]},
                     {"practice",r["practice"]},{"control",r["owned"]},{"sessionId",session},{"seq",seq}};
         }
-        if(name=="sidera_decks")return decks(a["category"].toString());
+        if(name=="sidera_decks")return loaded;
         if(name=="sidera_deck")return byId(a);
         if(name=="sidera_cards") {
             codes(a["codes"],32);
@@ -298,6 +270,7 @@ public:
         if(doc.isNull())return error(Val::Null,-32700,"Parse error");
         if(request["jsonrpc"]!="2.0" || method.isEmpty())return error(Val::Null,-32600,"Invalid Request");
         if(rid.isUndefined()) {
+            if(method=="notifications/cancelled" && loadingId==p["requestId"])loadingId=Val::Undefined;
             if(method=="notifications/cancelled")
                 waiting.removeIf([&](const Pending& w){return w.id==p["requestId"];});
             return;
@@ -337,6 +310,21 @@ public:
                 if(key=="port" || key=="version")require(v.toInt()>0 && v.toInt()<=65535);
                 if(key=="startLP")require(v.toInt()>0 && v.toInt()<=999999);
                 if(key=="timeLimit")require(v.toInt(-1)>=0 && v.toInt()<=65535);
+            }
+            if(name=="sidera_decks" || (args.contains("deckId") && !commands.contains(args.value("commandId").toString()))) {
+                const auto id=args.value("deckId").toString();
+                require(name=="sidera_decks" || !id.isEmpty(),"UNKNOWN_DECK");
+                // Revalidate session/seq in call() after the disk operation.
+                bool started=index.load(directory,args.value("category").toString(),id,[this,rid,name,args](Obj data){
+                    if(loadingId!=rid)return;
+                    loadingId=Val::Undefined;
+                    loaded=std::move(data);
+                    try {tool(rid,call(name,args));} catch(const Str& e){tool(rid,{},e);}
+                    loaded={};
+                });
+                require(started,"BUSY");
+                loadingId=rid;
+                return;
             }
             if(name=="sidera_wait") {
                 require(waiting.size()<32,"BUSY");

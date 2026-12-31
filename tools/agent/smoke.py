@@ -65,14 +65,12 @@ async def test(c):
     assert s['status']=='ended'
     print('PASS')
 
-async def main():
-    if '--legacy' in sys.argv:
-        params=StdioServerParameters(command=sys.executable,args=['-B','-X','utf8',str(ROOT/'tools/agent/server.py')])
-    else:
-        args=['--mcp']
-        if '--fixture' in sys.argv:args+=['--data-root',str(ROOT/'build/dev-data')]
-        if '--show' in sys.argv:args.append('--show')
-        params=StdioServerParameters(command=os.getenv('SIDERA_MCP_EXE',str(ROOT/'SideraYGO.exe')),args=args)
+async def main(profile):
+    from sandbox import params as make_params
+    params=make_params(profile)
     async with stdio_client(params) as (r,w):
         async with ClientSession(r,w) as c:await asyncio.wait_for(test(c),60)
-if __name__=='__main__':asyncio.run(main())
+if __name__=='__main__':
+    from sandbox import sandbox
+    with sandbox() as profile:
+        asyncio.run(main(profile))
