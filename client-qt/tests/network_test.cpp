@@ -1374,6 +1374,12 @@ private slots:
         QTRY_COMPARE(animations.size(),2);
         QCOMPARE(animations[1][0].toMap()["duration"].toInt(),650);
         QVERIFY(times[1]-times[0]>=135 && times[1]-times[0]<220);
+        peer->write(wire::packet(1,draw(0,89631139))+wire::packet(1,QByteArray::fromHex("46a3a95705000200000002000000000001")));
+        QTRY_COMPARE(times.size(),3);
+        const auto hand=animations.last()[0].toMap(),normal=animations.first()[0].toMap();
+        QVERIFY(hand["handActivation"].toBool());
+        QCOMPARE(hand["duration"],normal["duration"]);
+        QCOMPARE(hand["hold"],normal["hold"]);
     }
     void saveNamedReplaysToLibrary() {
         QTemporaryDir dir;QVERIFY(dir.isValid());

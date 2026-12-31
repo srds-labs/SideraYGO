@@ -1564,8 +1564,11 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 show["handActivation"]=true;
                 show["from"]=state_.locationOf(card.value("instance").toInt());
                 const bool own=p==state_.perspectivePlayer;
-                show["duration"]=interactive?(own?200:400):430;
-                show["hold"]=livePlayer()?(own?100:160):335;
+                // 我方手牌沿用下方普通中央大图的发动和放行时长。
+                if(!interactive || !own) {
+                    show["duration"]=interactive?400:430;
+                    show["hold"]=livePlayer()?(own?100:160):335;
+                }
             }
             events.append(show);
         }
@@ -1696,7 +1699,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 const bool brief=knownOwnHand && !replayMode_ && !observer();
                 // 只计算这张手牌在中央停稳的时间，飞入、收回和上一张发动卡另计。
                 const int travel=brief?70:110;
-                const int dwell=p==state_.perspectivePlayer?500:1000;
+                const int dwell=p==state_.perspectivePlayer?300:500;
                 const int duration=interactive?dwell+2*travel:(brief?320:680);
                 events.append(QVariantMap{{"kind","reveal"},{"style","activationReveal"},{"duration",duration},{"brief",brief},
                     {"travel",interactive?travel:0},
@@ -1757,7 +1760,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             } else event["duration"]=500;
         }
         // 公开卡面留出读牌时间。多对象错峰亮框，不再按张累加整段时长。
-        else if(kind=="showCard" && !event.value("handActivation").toBool()) {
+        else if(kind=="showCard" && !event.contains("hold")) {
             event["duration"]=interactive?650:qMin(500,event["duration"].toInt());
             if(livePlayer())event["hold"]=140;
         }
