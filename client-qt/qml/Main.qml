@@ -1623,7 +1623,8 @@ ApplicationWindow {
                         objectName: "sideOpponent"
                         x: 10; y: 10
                         width: parent.width - 20
-                        height: Math.min(parent.height - 20,implicitHeight)
+                        readonly property real availableHeight: parent.height - 20
+                        height: Math.min(availableHeight, implicitHeight)
                         spacing: 10
                         readonly property var codes: visible ? window.session.matchOpponentCards : []
                         readonly property var groups: {
@@ -1638,7 +1639,24 @@ ApplicationWindow {
                             }
                             return result
                         }
+                        readonly property int ownCardWidth: visible
+                            ? deckEditorDialog.sideTileWidth(duelStage.width, duelStage.height) : 0
+                        // 各组共用列数，先试能全部放下的大卡。预留标题、空行和组间距，聊天不让位。
+                        readonly property int cardColumns: {
+                            for (const count of [2, 3]) {
+                                const tile = publicMain.tileWidthFor(width, count)
+                                if (tile > ownCardWidth) continue
+                                const other = publicOther.requiredHeight(count, tile)
+                                const needed = publicMain.requiredHeight(count, tile)
+                                    + publicExtra.requiredHeight(count, tile) + spacing
+                                    + (other ? other + spacing : 0)
+                                if (needed <= availableHeight) return count
+                            }
+                            return 4
+                        }
                         component OpponentSection: PublicCardGrid {
+                            columns: opponent.cardColumns
+                            maximumCardWidth: opponent.ownCardWidth
                             Layout.fillWidth: true
                             Layout.fillHeight: true
                             Layout.minimumHeight: Math.min(implicitHeight,132)
@@ -1647,18 +1665,21 @@ ApplicationWindow {
                             onSeriesRequested: name => seriesDialog.lookup(name,selectedCode)
                         }
                         OpponentSection {
+                            id: publicMain
                             objectName: "sideOpponentMain"
                             title: "对方 · 主卡组"
                             reservedRows: 2
                             codes: opponent.groups.main
                         }
                         OpponentSection {
+                            id: publicExtra
                             objectName: "sideOpponentExtra"
                             title: "对方 · 额外卡组"
                             reservedRows: 1
                             codes: opponent.groups.extra
                         }
                         OpponentSection {
+                            id: publicOther
                             objectName: "sideOpponentOther"
                             title: "对方 · 其他"
                             codes: opponent.groups.other

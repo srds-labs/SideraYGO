@@ -253,7 +253,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 普通组卡检索按卡组默认顺序遍历，完整卡名优先，最后截取前 200 张。用 `test_deckSearchOrder` 核对空查询和「光与暗」的排序。组卡器内点击卡文中的卡名会替换右栏筛选，保留左栏原卡。结果依次为所点卡、同名异画和直接记述该卡名的卡，可继续筛选或直接加卡。组卡器也允许点卡文中引用的本卡名。用 `test_referenceFromOwnEffect` 检查「光与暗的仪式」②，截图为 `deck-self-reference.png`。
 
-对局和录像中，查卡窗口每方列出本局最近公开的 16 种卡，同名异画保留最新一张。返回首页或进入房间后，从顶部打开查卡或清空搜索时只显示搜索栏。换备右栏合并本场比赛各局的对方公开记录，不限 16 种。主卡和额外按原始卡种分组，衍生物和类型未知的卡归入「其他」。各组按组卡器规则排序，固定四列，可独立滚动。悬停只显示蓝色内框，卡图尺寸不变。公开记录优先使用卡片原持有者，归属未知时沿用消息中的玩家。用 `sideCardsUseOriginalOwner`、`publicCardsFollowRevealsAndPerspective`、`publicCardsIgnorePrivateAndRepeatedRefreshes` 和 `sideCardsSpanGamesUntilNextMatch` 检查跨场特召、隐藏信息、录像跳转、先后攻互换和新比赛清空。用 `PublicCards::test_emptySideKeepsRail`、`PublicCards::test_searchAndSide` 和 `PublicCards::test_scrollAllOpponentCards` 检查空面板、排序、悬停和滚动，对照 `lookup-empty.png`、`lookup-recent.png`、`lookup-home.png` 和 `side-public-1100.png`。
+对局和录像中，查卡窗口每方列出本局最近公开的 16 种卡，同名异画保留最新一张。返回首页或进入房间后，从顶部打开查卡或清空搜索时只显示搜索栏。换备右栏合并本场比赛各局的对方公开记录，不限 16 种。主卡和额外按原始卡种分组，衍生物和类型未知的卡归入「其他」。各组按组卡器规则排序，按聊天上方的可用高度共用两至四列。先尝试两列和三列，要求全部放下且卡宽不超过我方换备卡图，否则用四列并按组滚动。提交后按同一规则适配窗口。悬停只显示蓝色内框，卡图尺寸不变。公开记录优先使用卡片原持有者，归属未知时沿用消息中的玩家。用 `sideCardsUseOriginalOwner`、`publicCardsFollowRevealsAndPerspective`、`publicCardsIgnorePrivateAndRepeatedRefreshes` 和 `sideCardsSpanGamesUntilNextMatch` 检查跨场特召、隐藏信息、录像跳转、先后攻互换和新比赛清空。用 `PublicCards::test_emptySideKeepsRail`、`PublicCards::test_searchAndSide` 和 `PublicCards::test_scrollAllOpponentCards` 检查空面板、排序、悬停和滚动，对照 `lookup-empty.png`、`lookup-recent.png`、`lookup-home.png` 和 `side-public-1100.png`。
 
 用 `test_duelDetailsKeepPositions` 核对卡图、基本信息与卡文视口在切卡时的位置。用 `test_windowScalesChatPromptsAndPopups` 在窗口坐标中核对星级、卡种和攻守的等比缩放。侧栏额外可用空间由 `factsScale` 统一调节，极窄时攻守标签移到数值上方。系列换行时可在资料区单独滚动。
 

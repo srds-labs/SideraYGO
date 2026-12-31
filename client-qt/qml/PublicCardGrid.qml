@@ -9,11 +9,24 @@ Item {
     property color accent: Theme.opponent
     property bool siding: false
     property int reservedRows: 0
+    property int columns: 8
+    property int maximumCardWidth: 0
+    readonly property int scrollSpace: siding ? 8 : 0
+    readonly property int gap: 6
+    function tileWidthFor(span, count) {
+        return Math.max(8, Math.floor((span - scrollSpace) / count)) - gap
+    }
+    function rowHeight(tileWidth) {
+        return Math.round(tileWidth * 254 / 177) + gap
+    }
+    function requiredHeight(count, tileWidth) {
+        const lines = Math.max(reservedRows, Math.ceil(codes.length / count))
+        return lines ? cards.y + lines * rowHeight(tileWidth) : 0
+    }
     property int selectedCode: 0
     signal seriesRequested(string name)
-    readonly property int rows: Math.max(reservedRows,Math.ceil(codes.length/cards.columns))
-    visible: rows > 0
-    implicitHeight: rows ? cards.y + rows * cards.cellHeight : 0
+    visible: reservedRows > 0 || codes.length > 0
+    implicitHeight: requiredHeight(columns, cards.cellWidth - gap)
 
     Label {
         id: heading
@@ -35,21 +48,23 @@ Item {
     GridView {
         id: cards
         y: 32
-        width: parent.width
+        width: panel.maximumCardWidth > 0
+            ? Math.min(parent.width, columns * (panel.maximumCardWidth + panel.gap) + panel.scrollSpace) : parent.width
+        anchors.horizontalCenter: parent.horizontalCenter
         height: Math.max(0,parent.height-y)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         model: panel.codes
-        readonly property int columns: panel.siding ? 4 : 8
-        cellWidth: Math.max(8,Math.floor((width-(panel.siding ? 8 : 0))/columns))
-        cellHeight: Math.round(Math.max(1,cellWidth-6)*254/177)+6
+        readonly property int columns: panel.columns
+        cellWidth: panel.tileWidthFor(width, columns) + panel.gap
+        cellHeight: panel.rowHeight(cellWidth - panel.gap)
         ScrollBar.vertical: SideraScrollBar {}
         delegate: CardTile {
             id: tile
             required property int modelData
             objectName: "publicCard-"+modelData
-            width: cards.cellWidth-6
-            height: cards.cellHeight-6
+            width: cards.cellWidth-panel.gap
+            height: cards.cellHeight-panel.gap
             compact: true
             cardData: client.cardInfo(modelData)
             previewByCode: panel.siding

@@ -21,6 +21,7 @@ Item {
             item("homeCardSearch").close()
             item("cardReferenceDialog").close()
             client.session.leave()
+            ui.width=1100;ui.height=760
         }
         function test_sideCollection() {
             if(testDriver.practiceDataRoot())
@@ -61,7 +62,10 @@ Item {
             compare(field.scene.opponentGrave.length,0)
             compare(field.scene.opponentHand.length,0)
             verify(item("sideOpponent").visible)
-            compare(findChild(item("sideOpponent"),"publicCard-89631139").GridView.view.columns,4)
+            const panel=item("sideOpponent")
+            const publicGrid=findChild(panel,"publicCard-89631139").GridView.view
+            compare(publicGrid.columns,3)
+            compare(panel.ownCardWidth,item("deckCardGrid").tileWidth)
             const chat=item("chatPanel"), input=item("chatInput")
             verify(chat.visible && input.enabled)
             ui.requestActivate()
@@ -89,6 +93,12 @@ Item {
             tryCompare(session,"inDuel",true)
             // 我方换备通过时对手仍可能在编辑，直到先后攻选择到达才让位。
             verify(!session.sideSubmitted && !session.siding)
+            compare(publicGrid.columns,3)
+            ui.width=1440;ui.height=1920
+            tryCompare(publicGrid,"columns",2)
+            verify(panel.mapToItem(chat,0,panel.height).y<0)
+            ui.width=1100;ui.height=760
+            tryCompare(publicGrid,"columns",3)
             verify(item("sideWaiting").visible)
             compare(item("sideWaiting").text,"等待对手更换备牌")
             verify(!field.scene.ownMonsters[0].instance,"下一局场面到达前不能闪回上一局")
@@ -185,6 +195,7 @@ Item {
             tryCompare(own,"visible",true)
             verify(other.y<own.y)
             const tile=findChild(other,"publicCard-89631139")
+            compare(tile.GridView.view.columns,8,"查卡窗口保留原有八列")
             waitForRendering(ui.contentItem)
             if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/lookup-recent.png")
             mouseClick(tile)
@@ -228,7 +239,7 @@ Item {
             tryVerify(()=>client.detail.code===14558127)
             mouseMove(editor,10,10)
             wait(150)
-            for(const size of [[1100,760],[2560,1377]]) {
+            for(const size of [[1100,760,3],[1440,1080,3],[1440,1920,2],[1440,2560,2],[2560,1377,3]]) {
                 ui.width=size[0];ui.height=size[1]
                 waitForRendering(ui.contentItem)
                 const main=item("editorZone-0")
@@ -243,7 +254,11 @@ Item {
                 verify(extraGroup.y+extraGroup.height<=side.height+1)
                 const first=findChild(mainGroup,"publicCard-89631139")
                 const grid=first.GridView.view
-                compare(grid.columns,4)
+                compare(grid.columns,size[2])
+                compare(side.ownCardWidth,item("deckCardGrid").tileWidth)
+                verify(first.width<=side.ownCardWidth)
+                verify(grid.contentHeight<=grid.height+0.01)
+                compare(extraGroup.columns,grid.columns)
                 compare(first.width,findChild(extraGroup,"publicCard-23995346").width)
                 const origin=first.mapToItem(grid,0,0)
                 mouseMove(first,10,10)
@@ -325,7 +340,11 @@ Item {
             const otherGroup=item("sideOpponentOther")
             compare(otherGroup.codes.length,36)
             waitForRendering(ui.contentItem)
-            compare(findChild(side,"publicCard-90000000").GridView.view.columns,4)
+            const overflow=findChild(side,"publicCard-90000000").GridView.view
+            compare(overflow.columns,4)
+            verify(overflow.contentHeight>overflow.height)
+            compare(item("sideOpponentMain").columns,overflow.columns)
+            compare(item("sideOpponentExtra").columns,overflow.columns)
             mouseWheel(otherGroup,40,80,0,-2400)
             const last=()=>findChild(side,"publicCard-90000035")
             tryVerify(()=>!!last() && !last().GridView.view.moving && last().mapToItem(side,0,last().height).y<=side.height)
