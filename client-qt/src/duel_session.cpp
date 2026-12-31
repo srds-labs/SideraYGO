@@ -948,7 +948,15 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             if(seat==seat_) {ready_=change==9;readyPending_=false;}
         } else if(change==8||change==11) {
             // 单打房间转为观战只广播 PLAYERCHANGE_OBSERVE，下一次人数广播再以服务器为准。
-            if(change==8)++watchers_;
+            if(change==8) {
+                ++watchers_;
+                // 本人座位确认可能稍后才到，先撤销玩家权限，避免在两包之间仍可操作。
+                if(seat==seat_ && inLobby() && !tagDuel()) {
+                    seat_=7;
+                    ready_=readyPending_=deckSent_=false;
+                    error_.clear();
+                }
+            }
             names_[seat].clear(); readiness_[seat]=false;
         } else if(change<4) {names_[change]=names_[seat]; names_[seat].clear(); readiness_[change]=readiness_[seat]=false;}
         emit lobbyEligibilityChanged();

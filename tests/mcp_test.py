@@ -144,6 +144,33 @@ class McpTest(unittest.TestCase):
         peer.sendall(packet(0x13,b"\x07"))
         self.denied(self.room_when(lambda r:r["observer"]))
 
+    def test_observer_broadcast_before_seat_confirmation(self):
+        peer,s=self.lobby()
+        self.assertTrue(s["control"])
+        # The server sends PLAYERCHANGE_OBSERVE before TYPE_CHANGE. Split the packets.
+        peer.sendall(packet(0x21,b"\x08"))
+        s=self.room_when(lambda r:not r["players"][0]["ready"])
+        self.denied(s)
+        self.assertTrue(s["room"]["observer"])
+        self.assertFalse(s["room"]["ready"])
+        peer.sendall(packet(0x13,b"\x07"))
+        self.denied(self.room_when(lambda r:not r["host"]))
+        # A new player seat does not implicitly reauthorize the previous controller.
+        peer.sendall(packet(0x13,b"\x01"))
+        s=self.room_when(lambda r:not r["observer"])
+        self.assertFalse(s["control"])
+        self.assertTrue(self.tool("control",op="resume",**self.stamp(s))["control"])
+
+    def test_opponent_becomes_observer(self):
+        peer,s=self.lobby()
+        self.tool("start_duel",**self.stamp(s))
+        peer.sendall(packet(0x21,b"\x18"))
+        s=self.room_when(lambda r:not r["players"][1]["ready"])
+        self.assertTrue(s["control"])
+        self.assertTrue(s["room"]["ready"])
+        self.assertFalse(s["room"]["observer"])
+        self.assertFalse(s["room"]["startPending"])
+
     def test_start_race(self):
         peer,s=self.lobby()
         self.assertTrue(self.tool("start_duel",**self.stamp(s))["room"]["startPending"])
