@@ -1,14 +1,13 @@
 import QtQuick
 
 // 光带在固定大小的局部画布上流动，数字和鼠标命中区不跟着旋转。
-Canvas {
+EffectCanvas {
     required property real phase
     required property bool opponent
     required property real entrance
     required property real resolving
     width: 160; height: width
     antialiasing: true
-    renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
     onPhaseChanged: requestPaint()
     onOpponentChanged: requestPaint()
     onEntranceChanged: requestPaint()

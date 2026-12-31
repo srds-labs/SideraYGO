@@ -78,3 +78,53 @@ function Invoke-SideraTestPlan($Plan, [string]$BuildPath, [string]$Configuration
         }
     }
 }
+
+# 先捕获干净进程环境，避免 VS 开发环境和 Qt 的 DLL 搜索路径泄漏到独立验证。
+function New-SideraWorker([string]$ScriptPath, [string[]]$Arguments = @()) {
+    $start = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.WorkingDirectory = (Resolve-Path "$PSScriptRoot/../..").Path
+    foreach ($name in 'GH_TOKEN','GITHUB_TOKEN','GITEE_TOKEN') { [void]$start.Environment.Remove($name) }
+    foreach ($arg in @('-NoProfile','-NonInteractive','-File',$ScriptPath) + $Arguments) {
+        $start.ArgumentList.Add($arg)
+    }
+    return $start
+}
+
+# 两路输出异步排空，避免长日志堵住子进程。全部收尾后一起报告失败。
+function Invoke-SideraParallel([Collections.IDictionary]$Workers, [scriptblock]$Foreground) {
+    $running = @{}
+    $failures = @()
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        foreach ($name in $Workers.Keys) {
+            $process = [Diagnostics.Process]::Start($Workers[$name])
+            $running[$name] = @{
+                Process = $process
+                Output = $process.StandardOutput.ReadToEndAsync()
+                Error = $process.StandardError.ReadToEndAsync()
+            }
+        }
+        & $Foreground
+    } catch {
+        $failures += $_.Exception.Message + [Environment]::NewLine + $_.ScriptStackTrace
+    } finally {
+        Write-Host "Foreground: $($timer.Elapsed)"
+        foreach ($name in $running.Keys) {
+            $process = $running[$name].Process
+            try {
+                $process.WaitForExit()
+                Write-Host "[$name]"
+                Write-Host $running[$name].Output.GetAwaiter().GetResult()
+                Write-Host $running[$name].Error.GetAwaiter().GetResult()
+                Write-Host "$name exit=$($process.ExitCode) elapsed=$($process.ExitTime - $process.StartTime)"
+                if ($process.ExitCode -ne 0) { $failures += "$name 失败，退出码 $($process.ExitCode)" }
+            } finally { $process.Dispose() }
+        }
+    }
+    if ($failures.Count) { throw ($failures -join [Environment]::NewLine) }
+    Write-Host "Parallel total: $($timer.Elapsed)"
+}

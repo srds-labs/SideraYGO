@@ -55,12 +55,11 @@ Item {
                 }
             }
             // 只重绘两条窄边。相位随位置推进，主弧连续偏转，分叉从主弧上长出再收回。
-            Canvas {
+            EffectCanvas {
                 objectName: "impermanenceArc-" + side.index
                 width: 32; height: parent.height
                 antialiasing: true
-                renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
-                opacity: 0.61 + 0.39 * column.discharge
+                effectOpacity: 0.61 + 0.39 * column.discharge
                 readonly property real phase: column.travel * Math.PI * 2 + side.index * 1.7 + column.columnIndex * 2.4
                 onPhaseChanged: requestPaint()
                 readonly property bool avoidText: column.phaseTextVisible

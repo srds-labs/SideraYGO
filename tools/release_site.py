@@ -50,27 +50,32 @@ def apply(root, action, build, nonce, previous, expected, exe_hash):
     if digest(current) != previous:
         raise ValueError("上版清单已变化")
     version = f"win-{build}"
+    target = root / version
     if action == "init":
-        (stage / version / "installer").mkdir(parents=True)
+        reuse = target.exists()
+        stage.mkdir()
+        if not reuse:
+            (stage / version / "installer").mkdir(parents=True)
         shutil.copy2(current, backup)
         if digest(backup) != previous:
             raise ValueError("备份校验失败")
-        return
+        return "reuse" if reuse else "upload"
     feed = stage / FEED
     if digest(feed) != expected or digest(backup) != previous:
         raise ValueError("清单或备份校验失败")
     manifest = json.loads(base64.b64decode(json.loads(feed.read_bytes())["manifest"], validate=True))
     if manifest["build"] != build or manifest["format"] != "SideraYGO-win-x64-1":
         raise ValueError("清单版本错误")
-    target = root / version
     if action == "stage":
         temporary = stage / version
-        verify_version(temporary, manifest, expected, exe_hash)
-        for path in [feed, *temporary.rglob("*")]:
-            if path.is_file():
-                path.chmod(0o640)
-        if not target.exists():
-            temporary.rename(target)
+        feed.chmod(0o640)
+        if temporary.exists():
+            verify_version(temporary, manifest, expected, exe_hash)
+            for path in temporary.rglob("*"):
+                if path.is_file():
+                    path.chmod(0o640)
+            if not target.exists():
+                temporary.rename(target)
     elif action != "switch":
         raise ValueError("未知操作")
     verify_version(target, manifest, expected, exe_hash)
@@ -86,4 +91,6 @@ if __name__ == "__main__":
     directory = Path("/srv/sidera-updates")
     with (directory / ".release.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        apply(directory, sys.argv[1], int(sys.argv[2]), *sys.argv[3:])
+        result = apply(directory, sys.argv[1], int(sys.argv[2]), *sys.argv[3:])
+        if result:
+            print(result)

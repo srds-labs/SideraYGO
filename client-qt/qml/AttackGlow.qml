@@ -13,9 +13,8 @@ Item {
     }
     onProgressChanged: trails.requestPaint()
     onFlowChanged: trails.requestPaint()
-    Canvas {
+    EffectCanvas {
         id: trails
-        renderStrategy: Window.window?.videoRendering ? Canvas.Immediate : Canvas.Threaded
         anchors.centerIn: parent
         width: 206; height: 206
         onPaint: {

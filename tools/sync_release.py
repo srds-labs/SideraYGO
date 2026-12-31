@@ -1,13 +1,19 @@
-"""本机签名后的同步步骤，由 publish-release.ps1 调用。"""
+"""正式候选取件与签名后同步，由 publish-release.ps1 分阶段调用。"""
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 import hashlib
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from urllib.request import Request, urlopen
 import uuid
+import zipfile
 
 from tools import gitee_release as gitee
 from tools.release_site import FEED, SETUP, digest, verify_version
@@ -27,6 +33,78 @@ def api(path, *args):
     return json.loads(gh("api", f"repos/{REPO}/{path}", *args))
 
 
+def download_artifact(identity, size, target):
+    command = ["gh", "api", f"repos/{REPO}/actions/artifacts/{identity}/zip"]
+    # 以二进制形式接收，认证及跳转均交给 gh，避免记录临时下载地址。
+    block = 16 * 1024 * 1024
+    if size <= block:
+        with target.open("xb") as out:
+            subprocess.run(command, check=True, stdout=out, stderr=subprocess.DEVNULL, timeout=240)
+        return
+
+    with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
+        def fetch_part(start, end):
+            part = Path(tmp) / str(start)
+            with part.open("xb") as out:
+                subprocess.run([*command, "-H", f"Range: bytes={start}-{end}"], check=True,
+                               stdout=out, stderr=subprocess.DEVNULL, timeout=420 if start == 0 else 240)
+            if start == 0 and part.stat().st_size == size:
+                # 线路忽略 Range，已取得整包。不要再发起分段请求。
+                part.rename(target)
+                return
+            if part.stat().st_size != end - start + 1:
+                raise ValueError("候选分段下载长度错误")
+
+        probe = 64 * 1024
+        fetch_part(0, probe - 1)
+        if target.exists():
+            return
+        starts = range(probe, size, block)
+        parallel(fetch_part, [(start, min(start + block, size) - 1) for start in starts])
+        with target.open("xb") as out:
+            for start in [0, *starts]:
+                with (Path(tmp) / str(start)).open("rb") as part:
+                    shutil.copyfileobj(part, out)
+
+
+def receive_candidate(directory, run_id, commit, started):
+    # GitHub 的 digest 对应下载的外层制品。内层 candidate.zip 每次都另验来源证明。
+    result = api(f"actions/runs/{run_id}/artifacts?name=candidate")
+    if result["total_count"] != 1 or len(result["artifacts"]) != 1:
+        raise ValueError("正式候选缺失或不唯一")
+    artifact = result["artifacts"][0]
+    run = artifact["workflow_run"]
+    if (artifact["name"] != "candidate" or artifact["expired"] is not False
+            or run["id"] != run_id or run["head_sha"] != commit
+            or datetime.fromisoformat(artifact["created_at"]) < datetime.fromisoformat(started)
+            or not isinstance(artifact["size_in_bytes"], int) or artifact["size_in_bytes"] < 1
+            or not isinstance(artifact["id"], int) or not re.fullmatch("sha256:[a-f0-9]{64}", artifact["digest"])):
+        raise ValueError("候选已过期或与本次构建不符")
+    identity = artifact["id"]
+    sha = artifact["digest"][7:]
+    cache = directory.parent / "candidate-cache"
+    cache.mkdir(exist_ok=True)
+    saved = cache / f"{run_id}-{identity}-{sha}.zip"
+    source_path = saved
+    if not saved.exists():
+        source_path = directory / "artifact.part"
+        download_artifact(identity, artifact["size_in_bytes"], source_path)
+    else:
+        print(f"复核候选缓存 RunId {run_id} · 制品 {identity}")
+    with source_path.open("rb") as stream:
+        if (source_path.stat().st_size != artifact["size_in_bytes"]
+                or hashlib.file_digest(stream, "sha256").hexdigest() != sha):
+            raise ValueError("制品下载或缓存摘要不符，请隔离损坏文件后重试")
+        stream.seek(0)
+        with zipfile.ZipFile(stream) as archive:
+            if archive.namelist() != ["candidate.zip"]:
+                raise ValueError("候选制品内容异常")
+            with archive.open("candidate.zip") as source, (directory / "candidate.zip").open("xb") as out:
+                shutil.copyfileobj(source, out)
+    if source_path != saved:
+        source_path.rename(saved)
+
+
 def fetch(url):
     with urlopen(url, timeout=120) as response:
         return response.read()
@@ -35,6 +113,14 @@ def fetch(url):
 def verify_url(url, sha):
     if hashlib.sha256(fetch(url)).hexdigest() != sha:
         raise ValueError("公网文件校验失败 " + url)
+
+
+def parallel(function, jobs):
+    # 同一批独立工作全部收尾并检查结果后，才能进入下一个发布步骤。
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        pending = [pool.submit(function, *args) for args in jobs]
+        for task in pending:
+            task.result()
 
 
 def verify_live(build, feed_hash, exe_hash, size):
@@ -128,27 +214,33 @@ def publish(root, build, commit):
     print("服务器清单备份", remote + "/previous.json", flush=True)
 
     def site(action):
-        subprocess.run(["ssh", "-o", "BatchMode=yes", "server", "python3", "-", action, str(build),
-                        nonce, previous, feed_hash, exe_hash], check=True,
-                       input=Path(__file__).with_name("release_site.py").read_bytes())
+        return subprocess.run(["ssh", "-o", "BatchMode=yes", "server", "python3", "-", action, str(build),
+                               nonce, previous, feed_hash, exe_hash], check=True, stdout=subprocess.PIPE,
+                              input=Path(__file__).with_name("release_site.py").read_bytes()).stdout.strip()
 
     def upload(paths, destination):
         subprocess.run(["scp", "-q", "-o", "BatchMode=yes", *paths, f"server:{remote}/{destination}"], check=True)
 
-    site("init")
-    upload([feed], "")
-    upload([folder / (c["name"] + ".zip") for c in manifest["components"]], version + "/")
-    upload([folder / "installer" / n for n in (SETUP, "installer.json")], version + "/installer/")
+    mode = site("init")
+    if mode not in (b"upload", b"reuse"):
+        raise ValueError("网站暂存状态不明")
+    jobs = [([feed], "")]
+    if mode == b"upload":
+        jobs.extend([
+            ([folder / (c["name"] + ".zip") for c in manifest["components"]], version + "/"),
+            ([folder / "installer" / n for n in (SETUP, "installer.json")], version + "/installer/"),
+        ])
+    parallel(upload, jobs)
     site("stage")
-    for c in manifest["components"]:
-        verify_url(UPDATES + version + "/" + c["name"] + ".zip", c["sha256"].lower())
+    parallel(verify_url, [(UPDATES + version + "/" + c["name"] + ".zip", c["sha256"].lower())
+                          for c in manifest["components"]])
     if pending:
         api(path, "--method", "PATCH", "-F", "draft=false", "-f", "make_latest=true")
     if api("git/ref/tags/" + tag)["object"]["sha"] != commit:
         raise ValueError("公开标签与源码提交不同")
-    verify_url(f"{base}/releases/download/{tag}/{SETUP}", exe_hash)
+    installers = [SETUP, named.name] if build >= 15 else [SETUP]
+    parallel(verify_url, [(f"{base}/releases/download/{tag}/{name}", exe_hash) for name in installers])
     if build >= 15:
-        verify_url(f"{base}/releases/download/{tag}/{named.name}", exe_hash)
         gitee.publish(build, commit, manifest["notes"], named, exe_hash)
     site("switch")
     try:
@@ -168,4 +260,7 @@ def publish(root, build, commit):
 
 
 if __name__ == "__main__":
-    publish(Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3])
+    if sys.argv[1] == "--candidate":
+        receive_candidate(Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4], sys.argv[5])
+    else:
+        publish(Path(sys.argv[1]), int(sys.argv[2]), sys.argv[3])
