@@ -50,10 +50,12 @@ Item {
                 pick("fa01",grave,"加入手卡","我方墓地\n选择 1–2 张",2)
                 pick("",grave,"我方墓地","选择 1 张")
                 // 提示员翻开对方卡组顶两张后，在原位选一张除外。
+                // 与前一段播报一起入队，仍能立即接续翻牌选卡。
+                send("290400")
                 send("1e0102a3a95705010127af23de00010126")
                 send("020300f7010000")
                 send("0f0000010102a3a9570501012700af23de0001012600")
-                tryVerify(()=>wave.choosing && wave.enabled)
+                tryVerify(()=>wave.choosing && wave.enabled,750)
                 verify(!gallery.visible)
                 const action=findChild(wave,"deckRevealAction")
                 verify(action.visible && !action.truncated)
@@ -149,6 +151,66 @@ Item {
                 s.leave()
                 s.chainMode=oldMode
             }
+        }
+        function test_groupedTargetsAndResults() {
+            client.enableHome()
+            const s=client.session,oldMode=s.chainMode
+            const send=hex=>testDriver.roomPacket(1,hex)
+            const item=name=>findChild(ui.contentItem,name)
+            const layer=item("duelAnimations"),banner=item("duelBanner"),decline=item("chainDecline")
+            testDriver.startSideLobby()
+            try {
+                tryCompare(s,"joined",true)
+                verify(s.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2801");send("290400")
+                send("5a0001a3a95705")
+                send("32a3a95705000126080010000100000000")
+                send("32af23de00000125080020000800000000")
+                tryVerify(()=>client.scene.ownBanished.length===1 && !item("homeTransition").moving,5000)
+                s.chainMode=3
+                testDriver.enablePracticeAnimations()
+                send("53020010000000200000")
+                send("10000101"+"00".repeat(10)+"a3a957050002000000000000")
+                tryVerify(()=>decline.visible && decline.enabled)
+                compare(layer.targetHints.length,2)
+                const grave=item("pileTarget-"+client.scene.ownGrave[0].instance)
+                const hidden=item("pileTarget-"+client.scene.ownBanished[0].instance)
+                verify(grave.visible && hidden.visible && !grave.concealed && hidden.concealed)
+                verify(!hidden.cardData.code && !hidden.enabled)
+                verify(!item("targetSlide-0-16").visible && !item("targetSlide-0-32").visible)
+                verify(!layer.movingInstances.length)
+                waitForRendering(ui.contentItem)
+                verify(grave.mapToItem(hidden,grave.width,0).x<=0)
+                mouseClick(decline)
+                tryVerify(()=>s.request.serial===undefined)
+                tryCompare(layer,"activeCount",0)
+                send("83010106");send("83010102")
+                tryVerify(()=>layer.diceFlights.length===2)
+                const rolls=layer.diceFlights
+                compare(rolls[0].event.values[0],6)
+                compare(rolls[1].event.values[0],2)
+                verify(rolls[0].x+rolls[0].width<=rolls[1].x+1)
+                tryVerify(()=>findChild(rolls[0],"die-0").t===1)
+                tryVerify(()=>findChild(rolls[1],"die-0").t===1)
+                const tail=findChild(rolls[1],"diceTimeline"),x=rolls[1].x
+                tail.pause()
+                tryCompare(rolls[0],"progress",1)
+                compare(layer.diceFlights.length,2)
+                compare(rolls[0].opacity,1)
+                compare(rolls[1].x,x)
+                tail.resume()
+                tryCompare(layer,"activeCount",0)
+                for(const [a,b,expected] of [["82010101","82010100","投掷硬币：正面 · 反面"],
+                    ["02090101000000","02090102000000","已选择：1 · 2"]]) {
+                    send(a);send(b)
+                    tryCompare(banner,"text",expected)
+                    compare(banner.duration-banner.enterTime-banner.exitTime,400)
+                    tryCompare(banner,"opacity",1)
+                    tryCompare(banner,"opacity",0)
+                }
+            } finally {s.leave();s.chainMode=oldMode}
         }
         function test_answerDuringPresentation() {
             client.enableHome()

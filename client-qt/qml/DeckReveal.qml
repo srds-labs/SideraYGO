@@ -103,6 +103,7 @@ Item {
         id: opening
         target:wave;property:"elapsed";from:0;to:wave.batch?.open ?? 0
         duration:Math.round(to/wave.rate)
+        onFinished: if(wave.batch?.readMs && !wave.choosing)wave.controller.session.deckFacesReady()
     }
     NumberAnimation {
         id: closing

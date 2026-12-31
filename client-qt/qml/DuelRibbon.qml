@@ -18,7 +18,11 @@ Item {
     property real slide: 0
     property real chainOpacity: 1
     readonly property int enterTime: Math.round(phase ? duration*0.23 : Math.min(100/rate,duration/4))
-    readonly property int exitTime: Math.round(phase ? duration*0.27 : Math.min(180/rate,duration/4))
+    readonly property int exitTime: Math.round(phase ? duration*0.27 : resultKind ? 180 : Math.min(180/rate,duration/4))
+    property int resultKind: 0
+    property int resultChain: 0
+    property int resultPlayer: -1
+    property bool adjacent: false
     property bool interruptible: false
     readonly property bool blocking: timeline.running && !interruptible
     property real phaseUnit: 1
@@ -53,7 +57,15 @@ Item {
         chainOpacity=1
     }
     function play(event) {
+        // 同一环相邻的短结果保留出现顺序，避免第一条刚淡入就被第二条覆盖。
+        const combine=adjacent && event.resultKind && event.resultKind===resultKind && event.resultPlayer===resultPlayer
+            && event.chain===resultChain && timeline.running
+        const previous=combine ? text : ""
         stopText()
+        resultKind=event.resultKind || 0
+        resultPlayer=event.resultPlayer ?? -1
+        adjacent=!!resultKind
+        resultChain=event.chain || 0
         rate=event.playbackRate || 1
         phase=event.style==="phase"
         result=event.style==="result"
@@ -61,7 +73,7 @@ Item {
         if (result && event.duration===0) return clear()
         interruptible=phase || event.hold===0
         light=false
-        text=event.text
+        text=combine ? previous+" · "+event.text.slice(event.text.indexOf("：")+1) : event.text
         subtitle=""
         accent=Theme.own
         if (phase) {
@@ -80,6 +92,7 @@ Item {
             duration=event.tableTiming ? event.duration : Math.round(ms/rate)
         } else {
             duration=event.duration ?? 500
+            if(combine && text.length>22)duration=Math.max(duration,resultKind===2?1450:1300)
             if (result) {
                 replayHeading.outcome=event.winner
                 replayHeading.winnerName=event.winnerName || ""

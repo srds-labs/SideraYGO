@@ -217,6 +217,7 @@ public:
     void setPresentationEnabled(bool enabled) {presentationEnabled_=enabled;}
     Q_INVOKABLE void setAnimationBusy(bool busy);
     Q_INVOKABLE void setHandDisplayBusy(bool busy,bool revealing);
+    Q_INVOKABLE void deckFacesReady();
     bool quickAnimation=true,drawSingleChain=false;
     std::function<QString(quint32)> cardName;
     std::function<QString(quint32)> description;
@@ -414,6 +415,7 @@ private:
 
     QTimer timeout_;
     QTimer presentationTimer_;
+    int deckReadMs_=0;
     bool waitingForLanding_=false;
     bool showingSource_=false,showingHand_=false;
     bool waitsForHand(int message) const;

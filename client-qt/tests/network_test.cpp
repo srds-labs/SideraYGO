@@ -1154,16 +1154,49 @@ private slots:
         const auto mixed=QByteArray::fromHex("5303 00100000 00040000 00100100");
         peer->write(wire::packet(1,field)+wire::packet(1,mixed));
         QTRY_COMPARE_WITH_TIMEOUT(events.size(),6,500);
-        for(int i=0;i<3;++i) {
+        for(int i=0;i<6;++i) {
             const auto hint=events[i][0].toMap();
             QVERIFY(hint["simultaneous"].toBool());
-            QCOMPARE(hint["delay"].toInt(),40*i);
+            QCOMPARE(hint["delay"].toInt(),0);
             QCOMPARE(hint["hold"].toInt()+hint["delay"].toInt(),120);
-            QCOMPARE(hint["duration"].toInt(),500);
+            QCOMPARE(hint["duration"].toInt(),400);
+            QCOMPARE(hint["pileGroup"].toBool(),i==3 || i==5);
         }
-        QCOMPARE(events[3][0].toMap()["delay"].toInt(),0);
-        QCOMPARE(events[5][0].toMap()["delay"].toInt(),200);
-        QCOMPARE(events[5][0].toMap()["hold"].toInt(),184);
+        QCOMPARE(events[3][0].toMap()["from"].toMap()["sequence"].toInt(),0);
+        QCOMPARE(events[5][0].toMap()["from"].toMap()["sequence"].toInt(),1);
+        peer->write(wire::packet(1,QByteArray::fromHex("530100100000")));
+        QTRY_COMPARE(events.size(),7);
+        const auto single=events.last()[0].toMap();
+        QVERIFY(!single["pileGroup"].toBool());
+        QCOMPARE(single["travel"].toInt(),80);
+        QCOMPARE(single["duration"].toInt()-2*single["travel"].toInt(),400);
+    }
+    void tableResultReadingTimes() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        peer->write(room(0)+wire::packet(1,start()));QTRY_VERIFY(s.state().started);
+        QSignalSpy events(&s,&DuelSession::animationRequested);
+        for(int count:{2,3,4,5,6}) {
+            QByteArray reveal=QByteArray::fromHex("1e01");wire::u8(reveal,count);
+            for(int i=0;i<count;++i) {
+                wire::u32(reveal,100+i);wire::u8(reveal,1);wire::u8(reveal,1);wire::u8(reveal,39-i);
+            }
+            peer->write(wire::packet(1,reveal));
+            QTRY_VERIFY(!events.isEmpty());
+            const auto wave=events.takeLast().first().toMap();
+            QCOMPARE(wave["kind"].toString(),QStringLiteral("deckReveal"));
+            QCOMPARE(wave["duration"].toInt()-wave["open"].toInt(),count<=3?400:count<=5?500:600);
+            events.clear();
+        }
+        peer->write(wire::packet(1,QByteArray::fromHex("830103010603"))+
+                    wire::packet(1,QByteArray::fromHex("82010101"))+
+                    wire::packet(1,QByteArray::fromHex("02090102000000")));
+        QTRY_COMPARE(events.size(),3);
+        const auto dice=events.first()[0].toMap();
+        QCOMPARE(dice["settle"].toInt(),300);
+        QCOMPARE(dice["duration"].toInt()-dice["settle"].toInt()-80,400);
+        for(int i:{1,2})QCOMPARE(events[i][0].toMap()["duration"].toInt(),680);
     }
     void attackCollidesOnlyAtBattleCalculation() {
         const auto declare=QByteArray::fromHex("6e0004000101040001");
@@ -4312,8 +4345,8 @@ private slots:
         QCOMPARE(first["phase"].toInt(),2);
         QCOMPARE(second["previousPhase"].toInt(),2);
         QCOMPARE(times.size(),2);
-        QCOMPARE(first["duration"].toInt(),380);
-        QCOMPARE(second["duration"].toInt(),460);
+        QCOMPARE(first["duration"].toInt(),400);
+        QCOMPARE(second["duration"].toInt(),400);
         QCOMPARE(first["hold"].toInt(),180);
         QCOMPARE(second["hold"].toInt(),140);
         // 无计时包时仍留一段可读的入场时间，动画尾段不延迟操作。
@@ -4330,8 +4363,13 @@ private slots:
         QTRY_VERIFY(!s.request().isEmpty());
         QCOMPARE(events.size(),1);
         QCOMPARE(events.first()[0].toMap()["phase"].toInt(),8);
-        QCOMPARE(events.first()[0].toMap()["duration"].toInt(),500);
-        QCOMPARE(events.first()[0].toMap()["hold"].toInt(),150);
+        QCOMPARE(events.first()[0].toMap()["duration"].toInt(),400);
+        QCOMPARE(events.first()[0].toMap()["hold"].toInt(),140);
+        QVERIFY(s.answer(s.request()["serial"].toInt(),{0}));
+        events.clear();
+        for(const auto& phase:{"290001","290002","2800","290100"})peer->write(wire::packet(1,QByteArray::fromHex(phase)));
+        QTRY_COMPARE(events.size(),3);
+        for(const auto& event:events)QCOMPARE(event[0].toMap()["duration"].toInt(),400);
     }
     void visualEventsKeepHiddenDrawsPrivate() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;

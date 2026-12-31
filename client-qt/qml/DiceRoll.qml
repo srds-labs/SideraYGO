@@ -9,10 +9,11 @@ Item {
     readonly property real edge: event.values.length > 3 ? 58 : 68
     readonly property real spacing: edge * 1.55
     property real progress: 0
+    property real exitProgress: progress
     signal finished()
     width: spacing * event.values.length
     height: edge * 2.8
-    opacity: Math.min(1, progress * 14, (1 - progress) * (event.settle ? event.duration/80 : 9))
+    opacity: Math.min(1, progress * 14, (1 - exitProgress) * (event.settle ? event.duration/80 : 9))
 
     NumberAnimation on progress {
         objectName: "diceTimeline"

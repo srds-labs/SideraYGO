@@ -325,9 +325,15 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 收到我方计时包仍立即确认，计时照常进行。展示另一张手牌时，即使我方已扣时，也须等这张牌完整回手并交帧后再推进场面和询问。聊天与计时确认不排队。普通操作保留提前放行，手动确认公开卡仍须点选。用 `TimedInput::test_revealBeforeChain` 暂停发动和回手动画，核对双方正常播放、发动中扣时与展示中扣时。用 `ownClockPreemptsQueuedAnimations` 和 `TimedInput::test_answerDuringPresentation` 验证其他动画不延迟操作。
 
-联机单张飞牌持续 167 毫秒，通常等 50 毫秒。一次抽多张错开 36 毫秒，累计错开至多 240 毫秒，整组等待至多 200 毫秒。洗主卡组动画 240 毫秒，不单独阻塞。同一效果的场上对象同时亮框，每张闪动 500 毫秒，闪动错开 40 毫秒，整组等待 120 毫秒。同一墓地或除外区仍需逐张横移。用 `drawsStaySequentialAtDoubleSpeed` 和 `fieldTargetsShareOneWaitAndKeepPileOrder` 核对。
+联机单张飞牌持续 167 毫秒，通常等 50 毫秒。一次抽多张错开 36 毫秒，累计错开至多 240 毫秒，整组等待至多 200 毫秒。洗主卡组动画 240 毫秒，不单独阻塞。
 
-LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 1.3 秒。350 毫秒内同一方同类连续变化可以合计，换人、支付与伤害切换、其他演出或询问会中断合计。逐笔结算和记录不变。用 `test_continuousLifeRoll` 核对。骰子用 300 毫秒全部落定，保持点数 650 毫秒，再淡出 80 毫秒。
+练习和联机的抽卡、准备、主要阶段 1、战斗、主要阶段 2、结束播报各用 400 毫秒。联机回合首阶段保留 180 毫秒，后续阶段统一 140 毫秒即可接续，操作询问可接替退场。伤害步骤和伤害计算不重新播报，录像仍按原阶段时长与倍速播放。用 `phasePrecedesQuickResponse` 检查。
+
+同一效果的场上对象同步亮框 400 毫秒。墓地和除外区只有一个对象时移出和收回各用 80 毫秒，横移后停稳 400 毫秒。多个牌堆对象按消息顺序在牌桌上方并列 400 毫秒，里侧和不可追踪的卡不显示正面。上述对象联机共用一次 120 毫秒的等待。用 `fieldTargetsShareOneWaitAndKeepPileOrder` 和 `TimedInput::test_groupedTargetsAndResults` 核对。
+
+对方翻开主卡组顶多张牌后，最后一张翻正再计时。2–3 张停留 400 毫秒，4–5 张 500 毫秒，6 张以上 600 毫秒。联机我方扣时可提前接续，翻开的牌进入选卡或排序时直接供点选。回放与观战保留原有 650 毫秒读牌时间。用 `tableResultReadingTimes`、`TimedInput::test_cardChoicePurpose` 和 `TimedInput::test_answerDuringPresentation` 核对。
+
+LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 1.3 秒。350 毫秒内同一方同类连续变化可以合计，换人、支付与伤害切换、其他演出或询问会中断合计。逐笔结算和记录不变。用 `test_continuousLifeRoll` 核对。骰子用 300 毫秒全部落定，保持点数 400 毫秒，再淡出 80 毫秒。连续掷骰按出现顺序并排显示，最后一次落定后一起保留 400 毫秒。硬币和对方的短选择结果在 100 毫秒入场后停留 400 毫秒，再用 180 毫秒淡出。同一环连续同类短结果合并显示，长文本保留额外阅读时间。
 
 跨区移卡为 167 毫秒。普通手牌确认区分已展示的我方手牌和需要向玩家展示的牌面。前者在手牌行按实例短暂亮起，无需再等待。后者保留展示时间，同批手牌同时展示。用 `handConfirmationDoesNotBlockOwnRevealedCard`、`test_handPulseDoesNotHideOrBlock`、`test_strikeFollowsCurveToTarget` 检查时序和攻击落点。
 

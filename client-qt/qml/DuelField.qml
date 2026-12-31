@@ -794,14 +794,15 @@ Item {
                         CardTile {
                             id: targetSlide
                             objectName: "targetSlide-"+pileSlot.modelData.player+"-"+pileSlot.modelData.location
-                            readonly property var hint: field.fieldHints.find(h=>h.motion==="target"
+                            readonly property var hint: field.fieldHints.find(h=>h.motion==="target" && !h.pileGroup
                                 && h.sourceLocation.player===pileSlot.modelData.player
                                 && h.sourceLocation.location===pileSlot.modelData.location && h.departed) || null
                             readonly property var targetCard: hint ? pileSlot.cards.find(c=>c.instance===hint.instance) : null
-                            // 200 ms 内移出、停稳、收回约各占 5、2、5 帧。按进度计算，跟随录像倍速。
+                            // 实战单张单独计移出和收回时间，录像仍按原比例随倍速播放。
                             readonly property real travel: {
                                 const p=hint?.progress ?? 0
-                                const t=Math.min(1,Math.min(p,1-p)*12/5)
+                                const leg=hint?.travel ? hint.travel/hint.duration : 5/12
+                                const t=Math.min(1,Math.min(p,1-p)/leg)
                                 return t*t*(3-2*t)
                             }
                             z: zonePile.topSliding ? 0 : -1

@@ -162,6 +162,59 @@ Item {
     // 对方公开卡仍可在上方读牌，手牌行的抬牌效果跟随最新发动。
     readonly property var handActivation: flights.reduce((last,f)=>f.handActivation ? f : last,null)
     readonly property var targetHints: fieldHints.filter(f => f.motion==="target")
+    // 多个牌堆对象共用牌桌上沿，和中央的连锁询问分开。不改变牌堆顺序和点击区域。
+    Grid {
+        id: pileTargets
+        objectName: "pileTargetRow"
+        readonly property var hints: animationSurface.targetHints.filter(h=>h.pileGroup)
+        readonly property var firstSpot: pileTargets.hints[0]?.sourceLocation
+        readonly property bool common: !!firstSpot && pileTargets.hints.every(h=>
+            h.sourceLocation.location===firstSpot.location && h.sourceLocation.player===firstSpot.player)
+        function label(spot) { return (spot.player?"对方":"我方")+(spot.location===32?"除外":"墓地") }
+        readonly property real room: Math.min(animationSurface.width*0.64,animationSurface.height)
+        readonly property real unit: Math.min(animationSurface.height/(800*Math.max(1,Math.ceil(pileTargets.hints.length/columns))),
+                                             room/(columns*72+(common?66:0)))
+        columns: Math.max(1,Math.min(11,pileTargets.hints.length))
+        spacing: 9*unit
+        x: animationSurface.presentationCenter.x-width/2+(common?33*unit:0)
+        y: 5*unit
+        visible: pileTargets.hints.length>0 && (!animationSurface.centerOccupied || animationSurface.answering)
+        Repeater {
+            model: pileTargets.hints
+            delegate: Column {
+                required property var modelData
+                readonly property var spot: modelData.sourceLocation
+                readonly property bool banished: spot.location===32
+                readonly property string key: (spot.player?"opponent":"own")+(banished?"Banished":"Grave")
+                readonly property var card: client.scene[key]?.find(c=>c.instance===modelData.instance)
+                spacing: 2*pileTargets.unit
+                CardTile {
+                    objectName: "pileTarget-"+modelData.instance
+                    width: (pileTargets.common?60:51)*pileTargets.unit; height: width*254/177
+                    compact: true; traceable: false; effectActive: false; showName: false
+                    targetHint: modelData
+                    cardData: card?.code && card.known && !card.faceDown && !card.viewLocked && !card.inferred
+                        ? card : ({kind:"hidden",known:false,relativePlayer:spot.player,location:spot.location})
+                }
+                Text {
+                    visible: !pileTargets.common
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    font.pixelSize: Math.max(1,Math.round(12*pileTargets.unit))
+                    color: spot.player ? Theme.opponent : Theme.own
+                    text: pileTargets.label(spot)
+                }
+            }
+        }
+    }
+    Text {
+        visible: pileTargets.visible && pileTargets.common
+        anchors.right: pileTargets.left
+        anchors.rightMargin: 10*pileTargets.unit
+        anchors.verticalCenter: pileTargets.verticalCenter
+        font.pixelSize: Math.max(1,Math.round(14*pileTargets.unit))
+        color: pileTargets.firstSpot?.player ? Theme.opponent : Theme.own
+        text: visible ? pileTargets.label(pileTargets.firstSpot) : ""
+    }
     readonly property var pileShuffles: shuffles.current
     FlightList { id: shuffles; items: flights.filter(f=>f.motion==="shufflePile") }
     readonly property var pileMoves: transfers.current
@@ -420,6 +473,7 @@ Item {
         return clock.piles.get(key)
     }
     function playOne(event,batch,clock=null,revealed=null) {
+        if(event.kind!=="banner")banner.adjacent=false
         // 事件时长已经缩放。循环次数按原时长计算，局部动画也跟随录像倍速。
         const rate = event.playbackRate || 1
         if(event.kind==="overlayClear") { clearOverlayHolds(event.instance); return }
@@ -464,7 +518,7 @@ Item {
             for(const old of flights.slice()) {
                 if(old.motion==="showCard")old.yieldCenter()
                 else if(old.activationReveal)finish(old)
-                else if(old.motion==="dice")old.raised=true
+                else if(old.motion==="dice" && event.kind!=="dice")old.raised=true
             }
         }
         if(event.kind === "showCard") {
@@ -476,7 +530,8 @@ Item {
             return
         }
         if(event.kind === "dice") {
-            for(const old of flights.slice())if(old.motion==="dice")finish(old)
+            // 实战的连续掷骰各自落定。回放跳步和观战仍以最新一组为准。
+            for(const old of diceFlights.slice())if(!event.settle || !old.event.settle)finish(old)
             const roll=diceComponent.createObject(animationSurface,{event})
             if(roll)flights=flights.concat([roll])
             return
@@ -514,7 +569,8 @@ Item {
         if (event.kind==="target" || (event.kind==="highlight" && ([4,8].includes(event.from.location) || from.spread) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
                 instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,
-                simultaneous:!!event.simultaneous,delay:event.delay || 0,rate:rate})
+                simultaneous:!!event.simultaneous,pileGroup:!!event.pileGroup,travel:event.travel || 0,
+                delay:event.delay || 0,rate:rate})
             flights=flights.concat([hint])
             return
         }
@@ -655,10 +711,13 @@ Item {
             required property int duration
             required property int delay
             property bool simultaneous:false
+            property bool pileGroup:false
+            property int travel:0
             property bool departed:false
             property real progress:0
             required property real rate
-            readonly property real pulse:0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration*rate<250?1:3)))
+            readonly property real pulse:simultaneous ? 0.75+0.25*Math.abs(Math.cos(progress*Math.PI*2))
+                : 0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration*rate<250?1:3)))
             SequentialAnimation {
                 running:true
                 PauseAnimation {duration:hint.delay}
@@ -1160,16 +1219,33 @@ Item {
             NumberAnimation on progress {objectName:"showCardTimeline";from:0;to:1;duration:show.duration;onFinished:animationSurface.finish(show)}
         }
     }
+    readonly property var diceFlights: flights.filter(f=>f.motion==="dice")
+    readonly property var lastRoll: diceFlights[diceFlights.length-1]
+    readonly property real diceSpan: diceFlights.reduce((sum,f)=>sum+f.width,0)
     Component {
         id: diceComponent
         DiceRoll {
+            id: roll
             property bool raised: false
-            x: animationSurface.presentationCenter.x-width/2
+            // 各次投掷独立落定，最后一组读完再一起淡出，避免剩余点数突然移位。
+            exitProgress: animationSurface.lastRoll?.progress ?? progress
+            readonly property real offset: {
+                let left=-animationSurface.diceSpan/2
+                for(const f of animationSurface.diceFlights) {
+                    if(f===roll)break
+                    left+=f.width
+                }
+                return left+width/2
+            }
+            x: animationSurface.presentationCenter.x-width/2+offset*scale
             y: (raised ? animationSurface.resultY : animationSurface.presentationCenter.y)-height/2
-            scale: raised ? 0.76 : 1
+            scale: Math.min(raised ? 0.76 : 1,animationSurface.width*0.65/Math.max(1,animationSurface.diceSpan))
             visible: !animationSurface.centerOccupied || (raised && animationSurface.answering)
             z: 10
-            onFinished: animationSurface.finish(this)
+            onFinished: {
+                if(roll!==animationSurface.lastRoll)return
+                for(const item of animationSurface.diceFlights.slice())animationSurface.finish(item)
+            }
         }
     }
     // 事件只负责占用原来的播报时长，手势和碰拳由 OpeningDuel 统一绘制。
