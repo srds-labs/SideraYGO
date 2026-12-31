@@ -1378,7 +1378,7 @@ private slots:
         QTRY_COMPARE(times.size(),3);
         const auto hand=animations.last()[0].toMap(),normal=animations.first()[0].toMap();
         QVERIFY(hand["handActivation"].toBool());
-        QCOMPARE(hand["duration"],normal["duration"]);
+        QCOMPARE(hand["duration"].toInt(),500);
         QCOMPARE(hand["hold"],normal["hold"]);
     }
     void saveNamedReplaysToLibrary() {

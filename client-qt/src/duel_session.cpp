@@ -1564,11 +1564,11 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 show["handActivation"]=true;
                 show["from"]=state_.locationOf(card.value("instance").toInt());
                 const bool own=p==state_.perspectivePlayer;
-                // 我方手牌沿用下方普通中央大图的发动和放行时长。
-                if(!interactive || !own) {
-                    show["duration"]=interactive?400:430;
-                    show["hold"]=livePlayer()?(own?100:160):335;
-                }
+                // 双方手牌只统一大图时长，普通询问仍按各自的放行时间接续。
+                show["duration"]=interactive?500:430;
+                if(interactive && own) {
+                    if(livePlayer())show["hold"]=140;
+                } else show["hold"]=livePlayer()?(own?100:160):335;
             }
             events.append(show);
         }
@@ -1760,7 +1760,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             } else event["duration"]=500;
         }
         // 公开卡面留出读牌时间。多对象错峰亮框，不再按张累加整段时长。
-        else if(kind=="showCard" && !event.contains("hold")) {
+        else if(kind=="showCard" && !event.value("handActivation").toBool()) {
             event["duration"]=interactive?650:qMin(500,event["duration"].toInt());
             if(livePlayer())event["hold"]=140;
         }

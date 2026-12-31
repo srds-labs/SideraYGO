@@ -3025,6 +3025,7 @@ Item {
                 tryVerify(()=>!!layer.handActivation)
                 const marker=item("chainMarker-1"), hand=item(data.own?"ownHandRow":"opponentHandRow")
                 compare(layer.handActivation.card.code,6609736)
+                compare(layer.handActivation.duration,500)
                 if (data.own) verify(marker.visible && marker.y>item("duelStage").height/2)
                 else verify(!marker.visible || marker.link.traceInstance===cards()[0].instance)
                 if(!data.own)compare(hand.activationPoint(cards()[1].instance,layer,6609736),null)

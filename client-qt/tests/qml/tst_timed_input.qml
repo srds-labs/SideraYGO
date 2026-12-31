@@ -97,7 +97,7 @@ Item {
                 const decline=item("chainDecline"), source=item("chainQuestionSource")
                 const timeline=findChild(layer.handActivation,"showCardTimeline")
                 const sourceDuration=layer.handActivation.duration
-                compare(sourceDuration,side==="00"?650:400)
+                compare(sourceDuration,500)
                 timeline.pause()
                 send("1f000101"+le(10045474)+side+"0201")
                 if(data.clock==="source")testDriver.roomPacket(0x18,"00000500")
