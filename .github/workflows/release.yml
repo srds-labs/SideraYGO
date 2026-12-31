@@ -44,8 +44,6 @@ jobs:
       - name: Prepare pinned native sources and Qt concurrently
         shell: pwsh
         run: ./tools/windows/ci-package.ps1 -PrepareRelease
-      - name: Python regressions
-        run: python -B -m unittest discover -s tests -p '*_test.py'
       - name: Reuse MSVC compilation cache
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         continue-on-error: true
@@ -53,7 +51,7 @@ jobs:
           path: build/objects
           key: sidera-msvc-release-v1-${{ github.sha }}
           restore-keys: sidera-msvc-release-v1-
-      - name: Build and smoke test, then run regressions, signed updates and NSIS concurrently
+      - name: Build and smoke test, then run Qt, Python (including MCP), signed updates and NSIS concurrently
         shell: pwsh
         env:
           BUILD_NUMBER: ${{ inputs.build }}

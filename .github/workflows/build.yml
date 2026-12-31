@@ -52,10 +52,10 @@ jobs:
             'focused=true' >> $env:GITHUB_OUTPUT
           }
           ./tools/windows/ci-package.ps1 @options
-      - name: Python replay regressions
+      - name: Python regressions including the Windows MCP package
         if: steps.checks.outputs.focused != 'true'
         shell: pwsh
-        run: python -B -m unittest discover -s tests -p '*_test.py'
+        run: python -B tests/package_regressions.py
       - name: Verify signed component updates with an ephemeral test key
         if: steps.checks.outputs.focused != 'true'
         shell: pwsh

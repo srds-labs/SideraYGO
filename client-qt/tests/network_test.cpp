@@ -4468,6 +4468,23 @@ private slots:
         scripts.clear();
         check(2,{lock,lock},2,1,1);
     }
+    void practiceRpsKeepsUndoAndOnlyManualInputTakesControl() {
+        for(bool automatic:{true,false}) {
+            QByteArray cache="YQPR1\n";
+            for(const auto& frame:{start(),QByteArray::fromHex("8400")}) {
+                wire::u32(cache,frame.size());cache+=frame;
+            }
+            DuelSession s;
+            QSignalSpy input(&s,&DuelSession::playerInput),sent(&s,&DuelSession::practiceResponse);
+            QVERIFY(s.loadPractice(cache,true));
+            const auto serial=s.request()["serial"].toInt();
+            QVERIFY(automatic?s.answerAutomaticRps(serial,1):s.answer(serial,{1}));
+            QVERIFY(!s.answerAutomaticRps(serial,2));
+            QCOMPARE(input.size(),automatic?0:1);
+            QCOMPARE(sent.size(),1);
+            QVERIFY(sent.first()[1].toBool());
+        }
+    }
     void timingModesMatchLegacyRules() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester","",false));

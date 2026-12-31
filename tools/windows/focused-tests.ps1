@@ -81,14 +81,20 @@ function Invoke-SideraTestPlan($Plan, [string]$BuildPath, [string]$Configuration
 
 # 先捕获干净进程环境，避免 VS 开发环境和 Qt 的 DLL 搜索路径泄漏到独立验证。
 function New-SideraWorker([string]$ScriptPath, [string[]]$Arguments = @()) {
-    $start = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
+    if ($ScriptPath.EndsWith('.py')) {
+        $start = [Diagnostics.ProcessStartInfo]::new((Get-Command python).Source)
+        $options = @('-B', $ScriptPath)
+    } else {
+        $start = [Diagnostics.ProcessStartInfo]::new((Get-Command pwsh).Source)
+        $options = @('-NoProfile','-NonInteractive','-File',$ScriptPath)
+    }
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
     $start.WorkingDirectory = (Resolve-Path "$PSScriptRoot/../..").Path
     foreach ($name in 'GH_TOKEN','GITHUB_TOKEN','GITEE_TOKEN') { [void]$start.Environment.Remove($name) }
-    foreach ($arg in @('-NoProfile','-NonInteractive','-File',$ScriptPath) + $Arguments) {
+    foreach ($arg in $options + $Arguments) {
         $start.ArgumentList.Add($arg)
     }
     return $start

@@ -16,14 +16,14 @@ if ($Child) {
 
 . "$PSScriptRoot/../tools/windows/focused-tests.ps1"
 $build = [IO.Path]::GetFullPath("$PSScriptRoot/../build")
-foreach ($scenario in 'pass','candidate','updates','regression','all') {
+foreach ($scenario in 'pass','candidate','updates','python','regression','all') {
     $dir = Join-Path $build ('pipeline-test-' + [guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($dir)
     try {
         $workers = [ordered]@{}
         $expected = @()
-        foreach ($branch in 'candidate','updates') {
-            $code = if ($scenario -ne 'all' -and $scenario -ne $branch) { 0 } elseif ($branch -eq 'candidate') { 42 } else { 37 }
+        foreach ($branch in 'candidate','updates','python') {
+            $code = if ($scenario -ne 'all' -and $scenario -ne $branch) { 0 } else { @{candidate=42;updates=37;python=43}[$branch] }
             # 仅在创建进程参数时设置随机标记，断言命令行和子进程环境不会继承。
             $original = $env:GH_TOKEN
             try {
@@ -38,8 +38,8 @@ foreach ($scenario in 'pass','candidate','updates','regression','all') {
         try {
             Invoke-SideraParallel $workers {
                 $deadline = [Diagnostics.Stopwatch]::StartNew()
-                while (!(Test-Path "$dir/updates.ready") -or !(Test-Path "$dir/candidate.ready")) {
-                    if ($deadline.Elapsed.TotalSeconds -gt 10) { throw '未同时启动两个分支' }
+                while (!(Test-Path "$dir/updates.ready") -or !(Test-Path "$dir/candidate.ready") -or !(Test-Path "$dir/python.ready")) {
+                    if ($deadline.Elapsed.TotalSeconds -gt 10) { throw '未同时启动三个分支' }
                     Start-Sleep -Milliseconds 20
                 }
                 [IO.File]::WriteAllText("$dir/go",'')
@@ -50,7 +50,7 @@ foreach ($scenario in 'pass','candidate','updates','regression','all') {
         foreach ($message in $expected) {
             if (!$caught.Contains($message)) { throw "未报告 $message $caught" }
         }
-        if (!(Test-Path "$dir/updates.done") -or !(Test-Path "$dir/candidate.done")) { throw '没有等待全部验证结束' }
+        if (!(Test-Path "$dir/updates.done") -or !(Test-Path "$dir/candidate.done") -or !(Test-Path "$dir/python.done")) { throw '没有等待全部验证结束' }
         Write-Host "PASS $scenario"
     } finally {
         if ([IO.Path]::GetDirectoryName($dir) -eq $build -and [IO.Path]::GetFileName($dir) -cmatch '^pipeline-test-[a-f0-9]{32}$') {

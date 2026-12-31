@@ -154,6 +154,7 @@ public:
     bool duelEnded() const { return duelEnded_; }
     void enableServerTips() {serverTips_=true;}
     Q_INVOKABLE bool answer(int serial, const QVariantList& choices);
+    Q_INVOKABLE bool answerAutomaticRps(int serial, int index);
     Q_INVOKABLE bool answerSynchro(int serial, const QVariantList& instances);
     Q_INVOKABLE bool sumSelectionValid(int serial, const QVariantList& choices) const;
     Q_INVOKABLE QVariantMap materialSelection(int serial, const QVariantList& choices) const;
@@ -233,7 +234,7 @@ public:
     std::function<QString(quint32)> counterName;
     std::function<bool(quint32,const QVariantList&)> declarable;
 signals:
-    void networkInput();
+    void playerInput();
     void lobbyEligibilityChanged();
     void practiceResponse(const QByteArray& response,bool userAction);
     void changed();
@@ -376,7 +377,8 @@ private:
     bool prompt(const QByteArray& body, PromptMode mode=PromptMode::Normal);
     bool evaluateMaterials(int serial,const QVariantList& choices,QVariantMap* preview) const;
     void restorePractice(const QList<QByteArray>& frames,const QList<QByteArray>& history);
-    void send(quint8 opcode, const QByteArray& body={});
+    bool answerSelection(int serial, const QVariantList& choices, bool automaticRps);
+    void send(quint8 opcode, const QByteArray& body={}, bool automaticRps=false);
     void fail(const QString& message);
     void log(const QString& message);
     void clearRequest();

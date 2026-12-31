@@ -170,7 +170,8 @@ class NativeMcp {
         auto s=state(a["sessionId"].toString());
         bool online=previous.contains("room");
         const auto room=previous.value("room").toObject();
-        if(online && (room["observer"].toBool() || room["tag"].toBool() || !room["joined"].toBool()))
+        const bool confirmResult=name=="sidera_leave" && previous.value("disconnectedResult").toBool();
+        if(online && (room["observer"].toBool() || room["tag"].toBool() || (!room["joined"].toBool() && !confirmResult)))
             throw Str("NOT_A_PLAYER");
         if(name!="sidera_act")require(online==(name!="sidera_practice" && name!="sidera_save_replay"),"WRONG_MODE");
         bool resume=(name=="sidera_practice" || name=="sidera_control") && a["op"]=="resume";

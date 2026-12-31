@@ -542,6 +542,7 @@ Item {
             compare((ui.scene.ownGrave || []).length,0)
         }
         SignalSpy { id: packets; target: client.session; signalName: "packetSent" }
+        SignalSpy { id: networkInputs; target: client.session; signalName: "playerInput" }
         function test_autoRps(){
             client.enableHome()
             const session=client.session,panel=item("openingDuel")
@@ -552,6 +553,7 @@ Item {
                 testDriver.sideTransition(true)
                 tryCompare(session,"inDuel",true)
                 packets.clear()
+                networkInputs.clear()
                 client.autoRps=true
                 testDriver.roomPacket(3,"")
                 tryCompare(packets,"count",1)
@@ -567,8 +569,11 @@ Item {
                 testDriver.roomPacket(4,"")
                 tryCompare(panel,"ordering",true)
                 compare(commands(),[3,3])
+                compare(networkInputs.count,0)
+                verify(!session.answerAutomaticRps(session.request.serial, 1))
                 mouseClick(findChild(panel,"openingOrder-1"))
                 compare(commands(),[3,3,4])
+                compare(networkInputs.count,1)
                 testDriver.roomPacket(1,"040005401f0000401f000028000f0028000f00")
                 testDriver.roomPacket(1,"8400")
                 tryCompare(packets,"count",4)
@@ -579,6 +584,7 @@ Item {
                 testDriver.roomPacket(1,"8400")
                 tryCompare(packets,"count",5)
                 compare(commands(),[3,3,4,1,1])
+                compare(networkInputs.count,1)
                 verify(panel.effectPending && !panel.picking)
                 client.autoRps=false
                 testDriver.roomPacket(1,"8505")
@@ -588,6 +594,7 @@ Item {
                 mouseClick(findChild(panel,"openingChoice-2"))
                 compare(panel.submitted,3)
                 compare(packets.count,6)
+                compare(networkInputs.count,2)
             } finally {
                 client.autoRps=false
                 session.leave()

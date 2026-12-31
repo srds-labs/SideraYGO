@@ -17,8 +17,10 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR arguments,int) {
     }
     const auto application=programDirectory+L"\\SideraYGO.exe";
     const bool check=std::wstring(arguments)==L"--check";
+    const std::wstring args(arguments);
+    const bool mcp=args==L"--mcp" || args.rfind(L"--mcp ",0)==0;
     if(GetFileAttributesW(application.c_str())==INVALID_FILE_ATTRIBUTES){
-        if(!check)MessageBoxW(nullptr,L"找不到运行包。请先运行 Package 生成测试版。",L"Sidera YGO",MB_OK|MB_ICONERROR);
+        if(!check && !mcp)MessageBoxW(nullptr,L"找不到运行包。请先运行 Package 生成测试版。",L"Sidera YGO",MB_OK|MB_ICONERROR);
         return 2;
     }
     if(check)return 0;
@@ -26,8 +28,6 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR arguments,int) {
     SetEnvironmentVariableW(L"QT_QPA_PLATFORM",nullptr);SetEnvironmentVariableW(L"QT_QUICK_BACKEND",nullptr);
     auto command=L"\""+application+L"\" "+arguments;
     STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
-    const std::wstring args(arguments);
-    const bool mcp=args==L"--mcp" || args.rfind(L"--mcp ",0)==0;
     if(mcp) {
         startup.dwFlags=STARTF_USESTDHANDLES;
         startup.hStdInput=GetStdHandle(STD_INPUT_HANDLE);

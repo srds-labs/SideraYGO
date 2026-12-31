@@ -355,11 +355,20 @@ void DuelSession::clearReplyWait() {
     replyTimer_.stop();
     setReplyWaitSeconds(-1);
 }
-void DuelSession::send(quint8 op,const QByteArray& body) {
-    if(practiceMode_) {if(op==1)emit practiceResponse(body,!request_.isEmpty() && !request_.value("autoMaterial").toBool());return;}
+void DuelSession::send(quint8 op,const QByteArray& body,bool automaticRps) {
+    if(practiceMode_) {
+        if(op==1) {
+            // 自动猜拳沿用练习的撤销点，只有手动输入才交还助手控制权。
+            const bool checkpoint=!request_.isEmpty() && !request_.value("autoMaterial").toBool();
+            if(checkpoint && !automaticRps)emit playerInput();
+            emit practiceResponse(body,checkpoint);
+        }
+        return;
+    }
     if(socket_->state()!=QAbstractSocket::ConnectedState) return;
-    if(((op==1 || op==3 || op==4) && !request_.isEmpty()) || op==2 || op==0x22 || op==0x23 || op==0x25)
-        emit networkInput();
+    const bool answer=(op==1 || op==3 || op==4) && !request_.isEmpty();
+    if(!automaticRps && (answer || op==2 || op==0x22 || op==0x23 || op==0x25))
+        emit playerInput();
     const auto bytes=wire::packet(op,body);
     if(socket_->write(bytes)!=bytes.size()) {if(resumable())interruptDuel();else fail(QStringLiteral("发送失败")); return;}
     if(op==1)timePlayer_=-1;
@@ -2643,6 +2652,13 @@ DuelSession::SynchroStep DuelSession::summonStep(const QVariantMap& choice) {
     return next;
 }
 bool DuelSession::answer(int serial,const QVariantList& choices) {
+    return answerSelection(serial,choices,false);
+}
+bool DuelSession::answerAutomaticRps(int serial,int index) {
+    if(observer() || replayMode_ || request_.value("mode").toString()!="rps")return false;
+    return answerSelection(serial,{index},true);
+}
+bool DuelSession::answerSelection(int serial,const QVariantList& choices,bool automaticRps) {
     if(requestMessage_==22 || requestMessage_==142) return false;
     if(!active_||request_.isEmpty()||serial!=serial_) return false;
     const int min=request_.value("min").toInt(),max=request_.value("max").toInt();
@@ -2702,7 +2718,7 @@ bool DuelSession::answer(int serial,const QVariantList& choices) {
         optionChanged=state_.selectChainOption(item["player"].toInt(),item["descriptionId"].toUInt());
     }
     error_.clear();
-    send(quint8(responseOpcode_),response);
+    send(quint8(responseOpcode_),response,automaticRps);
     // 练习由引擎回传双方的选择。联机只回传对方的，自己的按实际点选的文字补记。
     if(active_ && !practiceMode_ && (requestMessage_==14 || requestMessage_==140 || requestMessage_==141 || requestMessage_==143)) {
         const auto options=request_.value("options").toList();

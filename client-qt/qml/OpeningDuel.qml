@@ -45,11 +45,11 @@ Item {
         if (effectResult) reveal(effectResult)
         else if (result?.kind === "rps") reset()
     }
-    function choose(serial, index) {
+    function choose(serial, index, automatic = false) {
         if (!handlesRequest || serial !== request.serial) return
         const hand = picking ? index + 1 : 0
         const effect = request.message === 132
-        if (!session.answer(serial, [index])) return
+        if (!(automatic ? session.answerAutomaticRps(serial, index) : session.answer(serial, [index]))) return
         if (hand) {
             reset()
             effectPending = effect
@@ -65,7 +65,7 @@ Item {
                                       && !clash.running ? request.serial : -1
     onAutoSerialChanged: if (autoSerial >= 0) Qt.callLater(autoChoose, autoSerial)
     function autoChoose(serial) {
-        if (serial === autoSerial) choose(serial, Math.floor(Math.random() * 3))
+        if (serial === autoSerial) choose(serial, Math.floor(Math.random() * 3), true)
     }
     onHandlesRequestChanged: if (handlesRequest) {
         if (leavingChoice >= 0 || submitted) reset()

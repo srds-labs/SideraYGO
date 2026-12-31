@@ -72,11 +72,19 @@ class PracticePipe final : public QObject {
             && !duel.arenaDuel() && !static_cast<MyCardService*>(client.mycard())->arenaDuel()
             && (duel.active() || (!roomId.isNull() && roomId==duel.roomId()));
     }
+    // 无界面独立实例没有玩家可以点掉结算。只确认本连接控制过、已经完全断开的房间。
+    bool disconnectedResult() const {
+        return !settings && owned && !duel.active() && !duel.joined() && duel.finalResultPending()
+            && !duel.reconnecting() && !duel.reconnectFailed() && duel.seatAssigned() && !restrictedSeat()
+            && network() && !QCoreApplication::arguments().contains("--show");
+    }
     void addRoom(Map& m) {
         if(roomId!=duel.roomId()){
             roomId=duel.roomId();owned=false;startPending=false;++generation;
         }
-        if(!duel.active() || restrictedSeat())owned=false;
+        const bool confirmable=disconnectedResult();
+        if((!duel.active() && !confirmable) || restrictedSeat())owned=false;
+        if(confirmable)m["disconnectedResult"]=true;
         refreshStart();
         const auto info=duel.info();
         QString phase=!duel.active()||duel.duelEnded()?"ended":duel.reconnecting()?"reconnecting":
@@ -185,6 +193,7 @@ class PracticePipe final : public QObject {
         QScopedValueRollback<bool> control(submitting,true);
         if(cmd=="create" || cmd=="join"){
             if(!networkEnabled())return fail("NETWORK_DISABLED");
+            if(disconnectedResult())duel.confirmResult();
             if(duel.active() || duel.resultPending() || engine.hosting() || account->arenaDuel())return fail("BUSY");
             auto address=args.value("address").toString(),nickname=args.value("nickname").toString();
             auto password=args.value("password").toString();
@@ -208,6 +217,9 @@ class PracticePipe final : public QObject {
         bool online=network();
         if((!duel.practiceMode() && !online) || args.value("generation",-1).toInt()!=generation)
             return fail("SESSION_REPLACED");
+        if(cmd=="leave" && disconnectedResult()){
+            duel.confirmResult();owned=false;++generation;return snapshot();
+        }
         if(online && (!duel.active() || roomId!=duel.roomId() || duel.reconnecting() || duel.reconnectFailed()))
             return fail("ROOM_UNAVAILABLE");
         // Seat changes can arrive between the latest snapshot and a write.
@@ -342,16 +354,13 @@ class PracticePipe final : public QObject {
 public:
     explicit PracticePipe(ClientController& c,const QString& deckDir={},QQmlPropertyMap* ui=nullptr,bool once=false)
         :client(c),duel(c.duelSession()),engine(*static_cast<EngineService*>(c.engine())),library(deckDir),settings(ui) {
-        connect(&duel,&DuelSession::practiceResponse,this,[this](const QByteArray&,bool user){
-            if(user&&!submitting){owned=false;++generation;}
-        });
         connect(&duel,&DuelSession::lobbyEligibilityChanged,this,[this]{
             // Observe even a ready -> unready -> ready cycle between MCP polls.
             if(startPending)refreshStart();
             if(owned && network() && restrictedSeat()){owned=false;++generation;}
         });
-        connect(&duel,&DuelSession::networkInput,this,[this]{
-            if(!submitting && owned && network()){owned=false;++generation;}
+        connect(&duel,&DuelSession::playerInput,this,[this]{
+            if(!submitting && (duel.practiceMode() || (owned && network()))){owned=false;++generation;}
         });
         connect(&timer,&QTimer::timeout,this,[this]{poll();});
         connect(&engine,&EngineService::openingCodesChanged,this,[this]{

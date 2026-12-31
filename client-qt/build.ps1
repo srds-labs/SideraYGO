@@ -148,6 +148,8 @@ try {
     }
     if ($ValidationWorkers) {
         . (Join-Path $repoRoot 'tools/windows/focused-tests.ps1')
+        # 两种发行都在独立启动和版本指针校验通过后，全量跑一次 Python（含 MCP）。
+        $ValidationWorkers.Python = New-SideraWorker './tests/package_regressions.py' @($packageVersion)
         # 仅候选构建在隔离托管机使用。完整保留同一进程内的用例顺序和 CTest 调度。
         Invoke-SideraParallel $ValidationWorkers {
             & $regression

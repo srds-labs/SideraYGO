@@ -1,6 +1,8 @@
 """Black-box MCP regressions for the Windows package. No player data or Python SDK."""
 import json
+import os
 import queue
+import shutil
 import socket
 import sqlite3
 import struct
@@ -11,7 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
-PACKAGE = Path(__file__).resolve().parents[1] / "build/sideraygo-portable"
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / "build/sideraygo-portable"
 
 
 def packet(op, body=b""):
@@ -23,6 +26,7 @@ class McpTest(unittest.TestCase):
     def setUp(self):
         version=(PACKAGE/"current.txt").read_text(encoding="utf-8-sig").strip()
         exe=PACKAGE/"versions"/version/"SideraYGO.exe"
+        self.program=exe.parent
         tmp=tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root=Path(tmp.name)
@@ -45,9 +49,11 @@ class McpTest(unittest.TestCase):
         (self.root/"script").mkdir()
         for name in ("constant","utility","procedure"):
             (self.root/"script"/(name+".lua")).write_text("\n")
-        self.proc=subprocess.Popen([str(exe),"--mcp","--data-root",str(self.root),
-                                    "--mcp-profile",str(self.profile)],cwd=exe.parent,
-                                   stdin=subprocess.PIPE,stdout=subprocess.PIPE)
+        self.launch([str(exe),"--mcp","--data-root",str(self.root),"--mcp-profile",str(self.profile)])
+
+    def launch(self, command, **env):
+        self.proc=subprocess.Popen(command,cwd=self.root,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                                   creationflags=subprocess.CREATE_NO_WINDOW,env=dict(os.environ,**env))
         self.addCleanup(self.stop)
         self.lines=queue.Queue()
         self.reader=threading.Thread(target=self.read,daemon=True)
@@ -61,13 +67,22 @@ class McpTest(unittest.TestCase):
         self.lines.put(None)
 
     def stop(self):
-        self.proc.stdin.close()
+        if self.proc is None:return
+        try:self.proc.stdin.close()
+        except BrokenPipeError:pass
         try:self.proc.wait(5)
         except subprocess.TimeoutExpired:
             self.proc.kill()
             self.proc.wait()
         self.reader.join(3)
         self.proc.stdout.close()
+        self.proc=None
+
+    def disconnect(self):
+        proc=self.proc
+        self.stop()
+        self.assertEqual(proc.returncode,0)
+        self.assertFalse(self.reader.is_alive())
 
     def rpc(self,method,params):
         self.serial+=1
@@ -105,7 +120,7 @@ class McpTest(unittest.TestCase):
         server.bind(("127.0.0.1",0))
         server.listen()
         server.settimeout(5)
-        self.tool("join",address="127.0.0.1",port=server.getsockname()[1],nickname="A",commandId="join")
+        self.tool("join",address="127.0.0.1",port=server.getsockname()[1],nickname="A",commandId=f"join-{self.serial}")
         peer,_=server.accept()
         self.addCleanup(peer.close)
         info=bytearray(20)
@@ -177,6 +192,105 @@ class McpTest(unittest.TestCase):
         peer.sendall(packet(0x21,b"\x1a")+packet(0x21,b"\x19"))
         s=self.room_when(lambda r:not r["startPending"] and r["players"][1]["ready"])
         self.assertTrue(self.tool("start_duel",**self.stamp(s))["room"]["startPending"])
+
+    def disconnected_result(self, winner=True, attached=False):
+        peer,before=self.lobby()
+        start=bytes.fromhex("040005401f0000401f000028000f0028000f00")
+        win=packet(1,b"\x05\x00\x01") if winner else b""
+        peer.sendall(packet(0x15)+packet(1,start)+win+packet(0x16))
+        peer.shutdown(socket.SHUT_WR)
+        ended=self.room_when(lambda r:r["phase"]=="ended" and not r["joined"])
+        self.assertEqual(ended["status"],"ended")
+        if winner:self.assertEqual(ended["room"]["winner"],0)
+        self.tool("leave","NOT_A_PLAYER" if attached else "STALE_DECISION",**self.stamp(before))
+        self.tool("control","NOT_A_PLAYER",op="resume",**self.stamp(ended))
+        return ended
+
+    def test_disconnected_result_then_leave_and_join(self):
+        ended=self.disconnected_result()
+        self.tool("leave",**self.stamp(ended))
+        _,again=self.lobby()
+        self.assertTrue(again["control"])
+        self.assertNotEqual(ended["sessionId"],again["sessionId"])
+        self.tool("leave","SESSION_REPLACED",**self.stamp(ended))
+
+    def test_end_only_then_direct_join(self):
+        ended=self.disconnected_result(False)
+        _,again=self.lobby()
+        self.assertTrue(again["control"])
+        self.assertNotEqual(ended["sessionId"],again["sessionId"])
+
+    def test_cannot_leave_during_duel_or_siding(self):
+        peer,_=self.lobby(mode=1)
+        peer.sendall(packet(0x15)+packet(1,bytes.fromhex("040005401f0000401f000028000f0028000f00")))
+        for phase in ("waiting","siding"):
+            if phase=="siding":peer.sendall(packet(1,b"\x05\x00\x01")+packet(7))
+            state=self.room_when(lambda r:r["phase"]==phase)
+            self.tool("leave","DUEL_IN_PROGRESS",**self.stamp(state))
+            self.tool("join","BUSY",address="127.0.0.1",port=1,nickname="B",commandId=str(self.serial))
+            self.assertTrue(self.tool("room")["room"]["joined"])
+
+    def test_documented_launchers_follow_current_package(self):
+        self.disconnect()
+        home=self.root/"游戏 目录"
+        runtime=home/"build/sideraygo-portable"
+        pointer=runtime/"current.txt"
+        launcher=home/"SideraYGO.exe"
+        # Read both real attach examples. Each new version has its own isolated pipe.
+        doc=(ROOT/"tools/agent/README.md").read_text(encoding="utf8")
+        old,new=[json.loads(block.split("```",1)[0])["mcpServers"]["sidera"]
+                 for block in doc.split("```json\n")[1:3]]
+        home.mkdir()
+        if os.environ.get("SIDERA_TEST_OLD_LAUNCHER"):
+            shutil.copyfile(os.environ["SIDERA_TEST_OLD_LAUNCHER"],launcher)
+        old_bytes=launcher.read_bytes() if launcher.exists() else None
+        env=dict(os.environ,QT_QPA_PLATFORM="offscreen",QT_QUICK_BACKEND="software",
+                 SIDERA_HOME=str(home),PATH=os.environ["SystemRoot"]+"\\System32;"+os.environ["SystemRoot"])
+        for digit,config in (("a",old),("b",old),("c",new)):
+            version=digit*32
+            folder=runtime/"versions"/version
+            shutil.copytree(self.program,folder)
+            pointer.write_bytes((version+"\r\n").encode())
+            if config is new:
+                self.assertEqual(launcher.read_bytes() if launcher.exists() else None,old_bytes)
+                if launcher.exists():launcher.rename(home/"old-launcher.exe")
+                shutil.copyfile(ROOT/"SideraYGO.exe",launcher)
+            if launcher.exists():
+                subprocess.run([str(launcher),"--check"],check=True,timeout=5,env=env)
+            network=["--allow-room-mcp"] if digit=="b" else []
+            host=subprocess.Popen([str(folder/"SideraYGO.exe"),"--offline","--allow-mcp",*network,
+                    "--data-root",str(self.root),"--mcp-profile",str(self.profile)],
+                    cwd=folder,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+            try:
+                command=config["command"].replace("C:/Games/SideraYGO",str(home))
+                for _ in range(20):
+                    self.assertIsNone(host.poll())
+                    # Refusal before the pipe exists is expected during startup.
+                    try:
+                        self.launch([command,*config["args"]],**env)
+                        break
+                    except (AssertionError,BrokenPipeError):
+                        self.stop()
+                        time.sleep(.1)
+                else:self.fail("No local MCP window")
+                self.assertEqual(self.tool("status")["networkEnabled"],bool(network))
+                if network:
+                    end=self.disconnected_result(attached=True)
+                    self.tool("leave","NOT_A_PLAYER",**self.stamp(end))
+                    self.tool("join","BUSY",address="127.0.0.1",port=1,nickname="A",commandId="no")
+                else:
+                    self.tool("join","NETWORK_DISABLED",address="127.0.0.1",port=1,nickname="A",commandId="no")
+                self.assertEqual(self.tool("decks")["decks"][0]["name"],"test.ydk")
+                self.disconnect()
+                self.assertIsNone(host.poll())
+            finally:
+                host.terminate()
+                host.wait(timeout=10)
+        pointer.write_text("../"+"a"*29)
+        for exe in ([old["command"],*old["args"]],[str(launcher),*new["args"]]):
+            result=subprocess.run(exe,capture_output=True,timeout=5,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+            self.assertEqual(result.returncode,2)
+            self.assertEqual(result.stdout,b"")
 
     def test_finished_practice(self):
         deck=self.tool("decks")["decks"][0]["deckId"]
