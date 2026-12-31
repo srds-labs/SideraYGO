@@ -197,12 +197,17 @@ Item {
                 mouseClick(decline)
                 tryVerify(()=>s.request.serial===undefined)
                 tryCompare(layer,"activeCount",0)
-                send("83010106");send("83010102");send(question)
-                for(const value of [6,2]) {
-                    tryVerify(()=>layer.diceFlights.length===1 && layer.diceFlights[0].event.values[0]===value)
+                send("83010106");send("83010102");send("830103060204");send(question)
+                for(const values of [[6],[2],[6,2,4]]) {
+                    tryVerify(()=>layer.diceFlights.length===1 && layer.diceFlights[0].event.values.join(",")===values.join(","))
                     const roll=layer.diceFlights[0],timeline=findChild(roll,"diceTimeline")
                     compare(roll.event.duration-roll.event.settle-80,400)
-                    tryVerify(()=>findChild(roll,"die-0").t===1)
+                    tryVerify(()=>values.every((value,i)=>findChild(roll,"die-"+i).t===1))
+                    for(let i=0;i<values.length;++i) {
+                        const die=findChild(roll,"die-"+i)
+                        compare(die.modelData,values[i])
+                        if(i>0)verify(die.x>findChild(roll,"die-"+(i-1)).x)
+                    }
                     verify(roll.settled && roll.fadeAfter>0)
                     timeline.pause()
                     wait(roll.event.duration)
@@ -221,7 +226,7 @@ Item {
                 for(const [messages,expected,clock] of [
                     [["82010101","82010100"],["投掷硬币：正面","投掷硬币：反面"],false],
                     [["02090101000000","02090102000000"],["已选择：1","已选择：2"],true],
-                    [["820103010100"],["投掷硬币（1/3）：正面","投掷硬币（2/3）：正面","投掷硬币（3/3）：反面"],false]]) {
+                    [["820103010100","8201020000"],["投掷硬币：正面 · 正面 · 反面","投掷硬币：反面 · 反面"],true]]) {
                     if(clock)testDriver.roomPacket(0x18,"00000f00")
                     for(const message of messages)send(message)
                     send(question)
@@ -231,6 +236,9 @@ Item {
                         compare(banner.duration-banner.enterTime-banner.exitTime,400)
                         tryCompare(banner,"opacity",1)
                         verify(banner.fadeAfter>0)
+                        const title=findChild(banner,"duelBannerTitle")
+                        compare(title.lineCount,1)
+                        verify(!title.truncated)
                         ribbon.pause()
                         wait(banner.duration+30)
                         compare(banner.text,text)

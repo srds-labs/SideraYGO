@@ -1722,16 +1722,8 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 {"values",dice},{"duration",interactive?780:quickAnimation?700:1050},{"settle",interactive?300:0}});
         } else {
             const auto title=msg==130?QStringLiteral("投掷硬币："):QStringLiteral("投掷骰子：");
-            QVariantMap result{{"kind","banner"},{"duration",667},{"text",title+labels.join(" · ")}};
-            if(interactive && msg==130 && count>1) {
-                // 一次投多枚时也逐枚读数。序号可以区分连续出现的相同结果。
-                QStringList pages;
-                for(int i=0;i<count;++i)
-                    pages.append(QStringLiteral("投掷硬币（%1/%2）：%3").arg(i+1).arg(count).arg(labels[i]));
-                result["text"]=pages.first();
-                result["pages"]=pages;
-            }
-            events.append(result);
+            // 同一次投掷的结果按原顺序并排显示，下一次投掷由展示队列接续。
+            events.append(QVariantMap{{"kind","banner"},{"duration",667},{"text",title+labels.join(" · ")}});
         }
     } else if(msg==91 || msg==92 || msg==94 || msg==100) {
         const int p=r.u8(),amount=r.i32();
@@ -1851,7 +1843,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             if(interactive && msg==4)event["duration"]=420;
             else if(interactive && (msg==2 || msg==130 || msg==131)) {
                 // 入场 100、退场 180 都不计入文字停稳时间。长句沿用原来的读秒。
-                const int readMs=text.size()>22?(msg==2?1170:1020):400;
+                const int readMs=msg!=130 && text.size()>22?(msg==2?1170:1020):400;
                 event["duration"]=100+readMs+180;
                 event["resultKind"]=msg;
             } else event["duration"]=500;

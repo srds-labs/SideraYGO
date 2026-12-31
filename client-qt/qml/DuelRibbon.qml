@@ -20,8 +20,6 @@ Item {
     readonly property int enterTime: Math.round(phase ? duration*0.23 : Math.min(100/rate,duration/4))
     readonly property int exitTime: Math.round(phase ? duration*0.27 : resultKind ? 180 : Math.min(180/rate,duration/4))
     property int resultKind: 0
-    property var pages: []
-    property int page: 0
     readonly property int readTime: Math.max(0,duration-enterTime-exitTime)
     property real fade: 0
     property double fadeAfter: 0
@@ -68,8 +66,6 @@ Item {
     function play(event) {
         stopText()
         resultKind=event.resultKind || 0
-        pages=event.pages || []
-        page=0
         rate=event.playbackRate || 1
         phase=event.style==="phase"
         result=event.style==="result"
@@ -201,7 +197,6 @@ Item {
     SequentialAnimation {
         id: timeline
         objectName: "ribbonTimeline"
-        loops: Math.max(1,notice.pages.length)
         onFinished: restoreChain.start()
         ParallelAnimation {
             NumberAnimation { target: notice; property: "chainOpacity"; to: 0; duration: Math.round(notice.enterTime*0.58) }
@@ -217,10 +212,6 @@ Item {
             NumberAnimation { target: notice; property: "fade"; to: 0; duration: notice.exitTime }
             NumberAnimation { target: notice; property: "slide"; to: notice.phase ? -0.6 : 0; duration: notice.exitTime; easing.type: Easing.InQuad }
         }
-        // 只在完全透明时换页，整批结束前保持播放状态。
-        ScriptAction { script: {
-            if(notice.page+1<notice.pages.length)notice.text=notice.pages[++notice.page]
-        } }
     }
     // 下一条录像消息可能在 blocking 解除后的下一帧才送达。收尾不占用消息队列。
     SequentialAnimation {

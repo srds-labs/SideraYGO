@@ -1305,12 +1305,15 @@ private slots:
         }
         peer->write(wire::packet(1,QByteArray::fromHex("830103010603"))+
                     wire::packet(1,QByteArray::fromHex("82010101"))+
+                    wire::packet(1,QByteArray::fromHex("8201050101000001"))+
                     wire::packet(1,QByteArray::fromHex("02090102000000")));
-        QTRY_COMPARE(events.size(),3);
+        QTRY_COMPARE(events.size(),4);
         const auto dice=events.first()[0].toMap();
+        QCOMPARE(dice["values"].toList(),QVariantList({1,6,3}));
         QCOMPARE(dice["settle"].toInt(),300);
         QCOMPARE(dice["duration"].toInt()-dice["settle"].toInt()-80,400);
-        for(int i:{1,2})QCOMPARE(events[i][0].toMap()["duration"].toInt(),680);
+        QCOMPARE(events[2][0].toMap()["text"].toString(),QStringLiteral("投掷硬币：正面 · 正面 · 反面 · 反面 · 正面"));
+        for(int i:{1,2,3})QCOMPARE(events[i][0].toMap()["duration"].toInt(),680);
     }
     void attackCollidesOnlyAtBattleCalculation() {
         const auto declare=QByteArray::fromHex("6e0004000101040001");
