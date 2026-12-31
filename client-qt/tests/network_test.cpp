@@ -370,6 +370,48 @@ private slots:
         QCOMPARE(sent.first().first().toInt(),0x15);
         QVERIFY(s.active() && s.joined());
     }
+    void tagHandRefreshBeforeSwap() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QByteArray info(20,0);info[5]=2;
+        const auto game=[](const QByteArray& b){return wire::packet(1,b);};
+        const auto hand=[](int count,quint32 code){
+            auto b=QByteArray::fromHex("060002");
+            for(int i=0;i<count;++i){wire::u32(b,12);wire::u32(b,1);wire::u32(b,code);}
+            return b;
+        };
+        auto opening=wire::packet(0x12,info)+wire::packet(0x13,QByteArray(1,0))+wire::packet(0x15)+game(start());
+        for(int i=0;i<5;++i)opening+=game(draw(0,101));
+        peer->write(opening+game(QByteArray::fromHex("2800"))+game(hand(5,102))
+                    +game(move(0,2,4,0,4,0,8,102))+game(QByteArray::fromHex("2801"))
+                    +game(QByteArray::fromHex("a1012300000000000000"))+game(QByteArray::fromHex("2800")));
+        QTRY_COMPARE(s.state().turn,3);
+        const auto field=s.state().instanceAt(0,4,0);
+        QVERIFY(field);
+        QCOMPARE(s.state().handSize(0),4);
+        const auto first=[&]{return s.state().card(s.state().instanceAt(0,2,0))["code"].toUInt();};
+        QCOMPARE(first(),102u);
+        // 超先行服先刷新新队员的手牌，再发 MSG_TAG_SWAP。分包期间不能改写旧队员的牌。
+        peer->write(game(hand(4,200))+game(hand(5,201))+chatPacket(8,"early"));
+        QTRY_VERIFY(!s.active() || s.chatNotice()=="early");
+        QVERIFY2(s.active(),qPrintable(s.error()));
+        QCOMPARE(s.activeSeat(0),0);
+        QCOMPARE(first(),102u);
+        auto swap=QByteArray::fromHex("a1002300000500000000");
+        for(int i=0;i<5;++i)wire::u32(swap,0);
+        peer->write(game(swap)+game(hand(5,202))+game(draw(0,0)));
+        QTRY_COMPARE(s.state().handSize(0),6);
+        QCOMPARE(s.activeSeat(0),1);
+        QCOMPARE(first(),202u);
+        QCOMPARE(s.state().instanceAt(0,4,0),field);
+        QVERIFY(s.joined());
+        // 已经换人，即便还没收到阶段通知，后续越界也必须报错。
+        peer->write(game(hand(7,203)));
+        QTRY_VERIFY(!s.active());
+        QVERIFY(s.error().contains(QStringLiteral("查询超出区域长度")));
+    }
     void tagSwapReplacesOnlyPrivateZones() {
         DuelState state;
         state.apply(start(0));state.apply(draw(1,600));

@@ -301,6 +301,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     resultPending_=duelEnded_=drainingDisconnect_=false;
     siding_=sideSubmitted_=false;deck_={};matchDeck_={};pendingDeck_={};createPacket_.clear();
     waiting_=tagWaitingForClock_=serverTips_=false;pendingTips_.clear();
+    tagSwapPending_=false;
     eventText_.clear();selectionHint_=0;summoning_=false;chainCode_=0;
     for(int i=0;i<4;++i) {names_[i].clear(); readiness_[i]=false;}
     port_=quint16(port);roomInfo_.clear();initialDeck_.clear();
@@ -1159,6 +1160,10 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
     case 1: {
         if(body.isEmpty()) throw Error("决斗消息为空");
         const int msg=quint8(body[0]);
+        // 超先行服在新回合与换人之间提前刷新新队员的手牌。旧手牌的数量和实例都不能沿用，
+        // 即使张数相同也等 MSG_TAG_SWAP 提供完整手牌，再正常接收后续查询。
+        if(tagSwapPending_ && msg==6 && body.size()>=3 && quint8(body[1])==state_.turnPlayer && body[2]==2)
+            return;
         if(msg!=2 && msg!=3 && msg!=6 && msg!=7 && msg!=18 && handPlacement_.zone>=0)handPlacement_={};
         if(msg==1) { nextSynchro_={};summonDraft_={};if(lastPrompt_.isEmpty()) throw Error("无法恢复服务器重试请求"); prompt(lastPrompt_); log(QStringLiteral("服务器拒绝了上次响应，请重新选择")); }
         else if(!prompt(body)) {
@@ -1185,7 +1190,10 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
                 state_.rememberOpponentHand=!observer() && !practiceMode_;
                 state_.setHandInference(handMemory_);
             }
-            if(tagDuel() && msg==40)votedSurrender_=false;
+            if(tagDuel() && msg==40) {
+                votedSurrender_=false;
+                tagSwapPending_=state_.turn>1;
+            } else if(msg==4 || msg==5 || msg==41 || msg==161 || msg==162)tagSwapPending_=false;
             if(msg==161)lastPrompt_.clear();
             if(msg==3)waiting_=true;else if(msg==4 || msg==5)waiting_=false;
             if(msg==5 && before.winner<0) {

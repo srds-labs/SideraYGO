@@ -474,6 +474,7 @@ private:
     void requestNextSeat();
     int tagClockSeat_=-1;
     bool tagWaitingForClock_=false;
+    bool tagSwapPending_=false;
     bool votedSurrender_=false;
     int seat_=7, version_=0x1362, watchers_=0, roomMode_=0;
     bool active_=false,joined_=false,inDuel_=false,host_=false,ready_=false,wantObserver_=true,deckSent_=false;
