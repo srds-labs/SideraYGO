@@ -751,12 +751,14 @@ end
         QCOMPARE(sent.size(),3);
     }
     void practiceOpeningKeepsOrderedPhasePulses() {
+        constexpr int phaseMs=400, toleranceMs=10;
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("需要本地引擎资源");
         ClientController client;QVERIFY(client.loadData(QUrl::fromLocalFile(root)));client.enableHome();
         auto* service=qobject_cast<EngineService*>(client.engine());auto& session=client.duelSession();
         session.setChainMode(1);session.setPresentationEnabled(true);
         DeckList deck;for(int i=0;i<40;++i)deck.zones[0].append(89631139);
         QList<int> phases,durations,bannerDurations;QList<qint64> times,bannerTimes;QStringList bannerTexts;QElapsedTimer clock;clock.start();
+        QList<int> expectedBannerDurations;
         QList<int> openingTurns,openingPlayers;
         QList<qint64> firstDrawTimes[2];QList<int> openingDrawDelays[2];
         connect(&session,&DuelSession::animationRequested,this,[&](const QVariantMap& event){
@@ -764,7 +766,11 @@ end
             if(event["kind"]=="move" && from["location"].toInt()==1 && to["location"].toInt()==2 && session.state().turn==0){
                 const int player=from["player"].toInt();firstDrawTimes[player].append(clock.elapsed());openingDrawDelays[player].append(event["delay"].toInt());
             }
-            if(event["kind"]=="banner") {bannerDurations.append(event["duration"].toInt());bannerTimes.append(clock.elapsed());bannerTexts.append(event["text"].toString());}
+            if(event["kind"]=="banner") {
+                const bool opening=event["text"]==QStringLiteral("决斗开始");
+                expectedBannerDurations.append(opening?420:event["style"]=="phase"?phaseMs:500);
+                bannerDurations.append(event["duration"].toInt());bannerTimes.append(clock.elapsed());bannerTexts.append(event["text"].toString());
+            }
             if(event["kind"]=="banner" && session.state().phase && event["text"]==session.info()["phaseName"]){
                 if(event.value("previousPhase",-1).toInt()==0) {
                     openingTurns.append(event.value("turn",-1).toInt());
@@ -776,12 +782,12 @@ end
         QVERIFY(service->startPractice(deck.data()));
         QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty() && session.state().phase==4,15000);
         QCOMPARE(phases,QList<int>({1,2,4}));
-        QCOMPARE(durations,QList<int>({480,480,480}));
+        QCOMPARE(durations,QList<int>({phaseMs,phaseMs,phaseMs}));
         QCOMPARE(firstDrawTimes[0].size(),5);QCOMPARE(firstDrawTimes[1].size(),0);
         QVERIFY(openingDrawDelays[1].isEmpty());QCOMPARE(session.state().handSize(1),0);
         QVERIFY2(times[0]>firstDrawTimes[0].last(),"我方起手先于抽卡阶段播报");
-        QCOMPARE(openingDrawDelays[0],QList<int>({0,41,83,124,166}));
-        QVERIFY2(times[1]-times[0]>=470 && times[2]-times[1]>=470,"抽卡和准备阶段应分别留出阅读时间");
+        QCOMPARE(openingDrawDelays[0],QList<int>({0,36,72,108,144}));
+        QVERIFY2(times[1]-times[0]>=phaseMs-toleranceMs && times[2]-times[1]>=phaseMs-toleranceMs,"抽卡和准备阶段应分别留出阅读时间");
         // 执行一个动作再撤销：恢复进度时不能重新播放整场开局。
         const auto initial=session.state().scene(),request=session.request();const auto options=request["options"].toList();int action=-1;
         for(int i=0;i<options.size();++i)if(options[i].toMap()["label"].toString().contains(QStringLiteral("结束回合"))){action=i;break;}
@@ -791,9 +797,11 @@ end
         QCOMPARE(openingTurns,QList<int>({1,2,3}));
         QCOMPARE(openingPlayers,QList<int>({0,1,0}));
         QVERIFY(!bannerTexts.contains(QStringLiteral("第 2 回合")));
+        QCOMPARE(bannerTexts.first(),QStringLiteral("决斗开始"));
+        QCOMPARE(bannerTexts.count(QStringLiteral("决斗开始")),1);
         for(int i=0;i<bannerDurations.size();++i) {
-            QVERIFY2(QList<int>({480,500}).contains(bannerDurations[i]),qPrintable(bannerTexts[i]));
-            if(i)QVERIFY2(bannerTimes[i]-bannerTimes[i-1]>=bannerDurations[i-1]-10,qPrintable(bannerTexts[i-1]+" -> "+bannerTexts[i]));
+            QCOMPARE(bannerDurations[i],expectedBannerDurations[i]);
+            if(i)QVERIFY2(bannerTimes[i]-bannerTimes[i-1]>=bannerDurations[i-1]-toleranceMs,qPrintable(bannerTexts[i-1]+" -> "+bannerTexts[i]));
         }
         phases.clear();QVERIFY(service->undoPractice());
         QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty(),15000);
