@@ -79,10 +79,18 @@ Item {
         const ready=new Set()
         for (const f of flights.slice()) {
             if (f.motion==="showCard") {
-                if(f.handActivation && !f.opponentHand)ready.add(f)
+                const link=inputRequest?.responseLink
+                if(f.handActivation && (!f.opponentHand || (link?.shownCode && f.card.instance===link.instance)))ready.add(f)
                 else f.raised=true
             }
             else if (f.motion==="dice") f.raised=true
+            // 展示卡通常不是可响应卡。计时抢先到达时也必须交还中央，连锁询问接续卡名。
+            else if (f.activationReveal) {
+                ready.add(f)
+                // 非连锁选卡没有卡名行，改为在原手牌上提示，不阻塞点选。
+                if(!inputRequest?.responseLink?.shownCode && !ids.has(f.instance))
+                    pulseHand(f.instance,620)
+            }
             // 只把本次可选的实例交还给牌桌。目标提示、原地光效和其他飞牌继续。
             else if (ids.has(f.instance) && ["move","position","shuffleHand","shuffleSet","appear","peek","reveal"].includes(f.motion))
                 ready.add(f)
@@ -429,9 +437,7 @@ Item {
         if(event.kind==="localCue"){
             const spot=event.from
             if(event.style==="handShow" && spot?.location===2 && spot.player===0 && event.card?.instance) {
-                for(const old of handCues.slice())if(old.instance===event.card.instance)finish(old)
-                const pulse=handPulse.createObject(animationSurface,{instance:event.card.instance,duration:event.duration})
-                if(pulse)flights=flights.concat([pulse])
+                pulseHand(event.card.instance,event.duration)
                 return
             }
             // 墓地、除外区由对应实例的 CardActivity 提示，不能把堆顶的其他卡当成来源。
@@ -453,11 +459,16 @@ Item {
         if(event.kind === "chainSolve") return
         if(event.kind === "zones") {hintedZones=event.mask;zoneHintTimer.interval=event.duration || 200;zoneHintTimer.restart();return}
         if(banner.phase && ["showCard","rps","dice","reveal","attack"].includes(event.kind))banner.clear()
+        if((event.kind==="showCard" || event.style==="activationReveal" || event.kind==="dice")
+                && !client.session.observer && !client.session.replayMode && !client.session.practiceMode) {
+            for(const old of flights.slice()) {
+                if(old.motion==="showCard")old.yieldCenter()
+                else if(old.activationReveal)finish(old)
+                else if(old.motion==="dice")old.raised=true
+            }
+        }
         if(event.kind === "showCard") {
             if(!event.card || !event.card.code) return
-            // 连续发动时只让最新一张居中。
-            if(!client.session.observer && !client.session.replayMode && !client.session.practiceMode)
-                for(const old of flights.slice())if(old.motion==="showCard")old.yieldCenter()
             const show=showCardComponent.createObject(animationSurface,{card:displayCard(event.card),style:event.style || "activate",
                 handActivation:!!event.handActivation,opponentHand:event.from?.player===1,
                 number:event.number || 0,duration:event.duration || 500})
@@ -502,7 +513,8 @@ Item {
         // 取对象只传时间进度，直接点亮实体卡，避免飞行副本覆盖攻守或牌堆。
         if (event.kind==="target" || (event.kind==="highlight" && ([4,8].includes(event.from.location) || from.spread) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
-                instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,delay:event.delay || 0,rate:rate})
+                instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,
+                simultaneous:!!event.simultaneous,delay:event.delay || 0,rate:rate})
             flights=flights.concat([hint])
             return
         }
@@ -528,7 +540,7 @@ Item {
             opponentTarget: event.to.player===1 && event.to.location===2,
             handReveal: event.kind==="reveal" && event.from.location===2,
             activationReveal:event.style==="activationReveal",
-            revealTravel:event.style==="activationReveal" && !event.brief ? 0.22 : 0.3,
+            revealTravel:event.travel ? event.travel/event.duration : event.style==="activationReveal" && !event.brief ? 0.22 : 0.3,
             revealBack: fromBack,
             handLanding: flip && move && !client.session.replayMode && event.from.player===1 && event.from.location===2 && [4,8].includes(event.to.location),
             handTransfer: handTransfer && !collecting,
@@ -546,6 +558,11 @@ Item {
         if(duplicate>=0)retire(batch.splice(duplicate,1)[0])
         if(instance)clock.seen.add(instance)
         batch.push(flight)
+    }
+    function pulseHand(instance,duration) {
+        for(const old of handCues.slice())if(old.instance===instance)finish(old)
+        const pulse=handPulse.createObject(animationSurface,{instance,duration})
+        if(pulse)flights=flights.concat([pulse])
     }
     Component {
         id:handPulse
@@ -637,6 +654,7 @@ Item {
             required property string motion
             required property int duration
             required property int delay
+            property bool simultaneous:false
             property bool departed:false
             property real progress:0
             required property real rate

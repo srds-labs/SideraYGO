@@ -1206,6 +1206,7 @@ ApplicationWindow {
                             y: (duelField.projectedHeight * 10 / 720 * duelField.depthScale(10) - 10) * duelStage.sceneScale
                             cards: window.scene.opponentHand || []
                             opponentHand: true
+                            handCues:duelAnimations.handCues
                             activation:duelAnimations.handActivation
                             leftInset: window.videoRendering ? 0 : tabletopRig.seatInset(true)
                             rightInset: leftInset
@@ -1810,8 +1811,11 @@ ApplicationWindow {
         }
         Connections {
             target: window.session
+            function onRequestChanged() { fieldStatus.endLifeSeries() }
             function onAnimationRequested(event) {
                 if (window.closingPractice) return
+                if(event.kind!=="life")fieldStatus.endLifeSeries()
+                if(event.style==="result")fieldStatus.resetLife()
                 if(event.kind==="openingRps") {
                     openingDuel.reveal(event)
                     return

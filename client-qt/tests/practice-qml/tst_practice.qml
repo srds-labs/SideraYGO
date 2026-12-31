@@ -3036,7 +3036,7 @@ Item {
                 const reveal=layer.flights.find(f=>f.activationReveal)
                 const travel=findChild(reveal,"cardFlightTravel")
                 travel.pause()
-                compare(reveal.duration,data.own?320:680)
+                compare(reveal.duration,data.own?280:620)
                 compare(reveal.revealBack,!data.own)
                 reveal.progress=0.25
                 compare(reveal.displayLift<1,data.own)
@@ -3059,6 +3059,8 @@ Item {
                 session.handMemory=true
                 send("210105"+le(0).repeat(5));send("4701")
                 tryVerify(()=>client.scene.opponentHand.some(c=>c.inferred && c.code===shown) && !layer.presentationBusy)
+                compare(session.info.chainLinks[0].shownCode,shown)
+                verify(!session.info.chainLinks[0].shownInstance)
                 for(const c of client.scene.opponentHand)
                     compare(hand.activationPoint(c.instance,layer,6609736),null)
             } finally {

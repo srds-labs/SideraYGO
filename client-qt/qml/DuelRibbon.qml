@@ -77,7 +77,7 @@ Item {
             announcement.away=event.turnPlayer===1
             announcement.firstTurn=event.previousPhase===0 ? event.turn || 0 : 0
             const ms=({1:820,2:570,4:735,8:800,16:800,256:735,512:630})[p]
-            duration=Math.round(ms/rate)
+            duration=event.tableTiming ? event.duration : Math.round(ms/rate)
         } else {
             duration=event.duration ?? 500
             if (result) {

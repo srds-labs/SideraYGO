@@ -77,7 +77,7 @@ Button {
             y: 96; height: 2.2
             width: action.down ? 70 : action.lit ? 116 : 96
             opacity: action.lit ? 0.86 : action.phase === 512 ? 0.66 : 0.75
-            Behavior on width { NumberAnimation { duration: action.down ? 55 : 200; easing.type: Easing.OutCubic } }
+            Behavior on width { NumberAnimation { duration: action.down ? 45 : 130; easing.type: Easing.OutCubic } }
             Behavior on opacity { NumberAnimation { duration: 150 } }
             gradient: Gradient {
                 orientation: Gradient.Horizontal

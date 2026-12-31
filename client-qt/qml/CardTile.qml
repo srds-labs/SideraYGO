@@ -31,11 +31,11 @@ AbstractButton {
     readonly property bool selectingCandidate: selectable && !chosen && [15,20,23,25,26].indexOf(client.session.request.message) >= 0
     property var fieldHint: null
     property var targetHint: fieldHint?.motion === "target" ? fieldHint : null
-    readonly property bool showingTarget: targetHint?.departed === true
+    readonly property bool showingTarget: targetHint?.simultaneous === true || targetHint?.departed === true
     readonly property bool flashingFace: showingTarget && [4, 8].includes(targetHint?.sourceLocation?.location)
     // 只让卡面和底色一起明暗变化，框、数值和连锁标记保持可读。
     readonly property real faceOpacity: flashingFace
-        ? 1 - (250 / 255) * (1 - Math.abs((targetHint.progress * 6) % 2 - 1)) : 1
+        ? 1 - (targetHint.simultaneous ? 0.45 : 250 / 255) * (1 - Math.abs((targetHint.progress * 6) % 2 - 1)) : 1
     // 目标常显，来源只在悬停其目标时显示。兼任来源和目标的卡不向下传递高亮。
     readonly property bool isRelationTarget: enabled && !!cardData.instance && !!cardData.targetSources?.length
     readonly property bool relationFocused: enabled && !!cardData.instance && client.hoveredInstance > 0
