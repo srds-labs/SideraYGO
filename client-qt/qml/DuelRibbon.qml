@@ -20,9 +20,17 @@ Item {
     readonly property int enterTime: Math.round(phase ? duration*0.23 : Math.min(100/rate,duration/4))
     readonly property int exitTime: Math.round(phase ? duration*0.27 : resultKind ? 180 : Math.min(180/rate,duration/4))
     property int resultKind: 0
-    property int resultChain: 0
-    property int resultPlayer: -1
-    property bool adjacent: false
+    property var pages: []
+    property int page: 0
+    readonly property int readTime: Math.max(0,duration-enterTime-exitTime)
+    property real fade: 0
+    property double fadeAfter: 0
+    // 入场最后一帧可能跨过停留段的起点。从文字完全亮起的这一帧计时，
+    // 只在原有淡出段内补齐差额，阶段和录像仍按原时间线播放。
+    onFadeChanged: {
+        if(fade===0)fadeAfter=0
+        else if(fade===1 && resultKind)fadeAfter=Date.now()+readTime
+    }
     property bool interruptible: false
     readonly property bool playing: timeline.running
     readonly property bool blocking: playing && !interruptible
@@ -46,27 +54,22 @@ Item {
     height: Math.min(maximumHeight,result ? replayHeading.implicitHeight+44 : phase ? announcement.implicitHeight : Math.max(62,words.height+18))
     enabled: false
     visible: opacity>0
-    opacity: 0
+    opacity: fade>0 && fadeAfter && Date.now()<fadeAfter ? 1 : fade
     onOccupiedChanged: if (occupied && interruptible) clear()
     function stopText() {
         restoreChain.stop()
         timeline.stop()
-        opacity=0
+        fade=0
     }
     function clear() {
         stopText()
         chainOpacity=1
     }
     function play(event) {
-        // 同一环相邻的短结果保留出现顺序，避免第一条刚淡入就被第二条覆盖。
-        const combine=adjacent && event.resultKind && event.resultKind===resultKind && event.resultPlayer===resultPlayer
-            && event.chain===resultChain && timeline.running
-        const previous=combine ? text : ""
         stopText()
         resultKind=event.resultKind || 0
-        resultPlayer=event.resultPlayer ?? -1
-        adjacent=!!resultKind
-        resultChain=event.chain || 0
+        pages=event.pages || []
+        page=0
         rate=event.playbackRate || 1
         phase=event.style==="phase"
         result=event.style==="result"
@@ -74,7 +77,7 @@ Item {
         if (result && event.duration===0) return clear()
         interruptible=phase || event.hold===0
         light=false
-        text=combine ? previous+" · "+event.text.slice(event.text.indexOf("：")+1) : event.text
+        text=event.text
         subtitle=""
         accent=Theme.own
         if (phase) {
@@ -93,7 +96,6 @@ Item {
             duration=event.tableTiming ? event.duration : Math.round(ms/rate)
         } else {
             duration=event.duration ?? 500
-            if(combine && text.length>22)duration=Math.max(duration,resultKind===2?1450:1300)
             if (result) {
                 replayHeading.outcome=event.winner
                 replayHeading.winnerName=event.winnerName || ""
@@ -199,21 +201,26 @@ Item {
     SequentialAnimation {
         id: timeline
         objectName: "ribbonTimeline"
+        loops: Math.max(1,notice.pages.length)
         onFinished: restoreChain.start()
         ParallelAnimation {
             NumberAnimation { target: notice; property: "chainOpacity"; to: 0; duration: Math.round(notice.enterTime*0.58) }
             SequentialAnimation {
                 PauseAnimation { duration: notice.phase ? 0 : Math.round(notice.enterTime*0.4) }
-                NumberAnimation { target: notice; property: "opacity"; from: 0; to: 1; duration: notice.phase ? notice.enterTime : Math.round(notice.enterTime*0.6) }
+                NumberAnimation { target: notice; property: "fade"; from: 0; to: 1; duration: notice.phase ? notice.enterTime : Math.round(notice.enterTime*0.6) }
             }
             NumberAnimation { target: notice; property: "slide"; from: 1; to: 0; duration: notice.enterTime; easing.type: Easing.OutCubic }
         }
         // 连续播报切换倍速时，时长和进出场的绑定分次刷新。
-        PauseAnimation { duration: Math.max(0,notice.duration-notice.enterTime-notice.exitTime) }
+        PauseAnimation { duration: notice.readTime }
         ParallelAnimation {
-            NumberAnimation { target: notice; property: "opacity"; to: 0; duration: notice.exitTime }
+            NumberAnimation { target: notice; property: "fade"; to: 0; duration: notice.exitTime }
             NumberAnimation { target: notice; property: "slide"; to: notice.phase ? -0.6 : 0; duration: notice.exitTime; easing.type: Easing.InQuad }
         }
+        // 只在完全透明时换页，整批结束前保持播放状态。
+        ScriptAction { script: {
+            if(notice.page+1<notice.pages.length)notice.text=notice.pages[++notice.page]
+        } }
     }
     // 下一条录像消息可能在 blocking 解除后的下一帧才送达。收尾不占用消息队列。
     SequentialAnimation {

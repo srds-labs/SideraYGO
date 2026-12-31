@@ -4427,7 +4427,7 @@ private slots:
         QTRY_COMPARE(s.state().phase,8);
         QCOMPARE(sent.size(),4);
         QTRY_COMPARE(s.state().phase,256);
-        // 掷骰期间计时和聊天照常处理，同包里的下一次掷骰可以接续，询问必须等退场。
+        // 掷骰期间计时和聊天照常处理。同包的第二次掷骰与询问分别等待退场。
         events.clear();
         connect(&s,&DuelSession::animationRequested,&s,[&s](const QVariantMap& event) {
             if(event["kind"]=="dice")s.setTableDisplay("dice");
@@ -4435,9 +4435,12 @@ private slots:
         const auto roll=wire::packet(1,QByteArray::fromHex("83010106"));
         peer->write(roll+timed+roll+quick+chatPacket(8,"rolling"));
         QTRY_COMPARE(s.chatNotice(),QString("rolling"));
-        QTRY_COMPARE(events.size(),2);
+        QTRY_COMPARE(events.size(),1);
         QCOMPARE(sent.size(),5);
         QCOMPARE(sent.last()[0].toInt(),0x15);
+        QVERIFY(s.request().isEmpty());
+        s.setTableDisplay({});
+        QTRY_COMPARE(events.size(),2);
         QVERIFY(s.request().isEmpty());
         s.setTableDisplay({});
         QTRY_COMPARE(s.request()["message"].toInt(),16);

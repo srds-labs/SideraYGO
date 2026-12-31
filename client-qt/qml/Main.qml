@@ -1791,12 +1791,12 @@ ApplicationWindow {
             pendingDisplayFrame=!tableDisplay && window.session.inDuel && window.visible
                 && window.visibility!==Window.Minimized
             if(!pendingDisplayFrame)
-                window.session.setTableDisplay(tableDisplay,tableBanner.resultKind,tableBanner.resultPlayer)
+                window.session.setTableDisplay(tableDisplay)
         }
         function finishDisplayFrame() {
             if(!pendingDisplayFrame)return
             pendingDisplayFrame=false
-            window.session.setTableDisplay("",0,-1)
+            window.session.setTableDisplay("")
         }
         Connections {
             target: duelAnimations.pendingDisplayFrame ? window : null

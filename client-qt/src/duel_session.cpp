@@ -652,10 +652,8 @@ void DuelSession::receive() {
         if(incoming_.size()>65537) throw Error("网络缓冲区超过限制");
     } catch(const Error& e) {fail(QString::fromUtf8(e.what()));}
 }
-void DuelSession::setTableDisplay(const QString& kind,int resultKind,int player) {
+void DuelSession::setTableDisplay(const QString& kind) {
     tableDisplay_=kind;
-    displayResult_=resultKind;
-    displayPlayer_=player;
     // 交帧回调不直接重入 QML。上一段结束后，队首也可能已能接续下一段。
     if(!pendingPresentation_.isEmpty())
         QTimer::singleShot(0,this,&DuelSession::drainPresentation);
@@ -666,13 +664,7 @@ bool DuelSession::waitsForDisplay(quint8 op,const QByteArray& body) const {
     // 场上原地光效只挡后续亮牌。阶段之间可以接续，但询问不能截断播报。
     if(tableDisplay_=="source")return msg==31;
     if(tableDisplay_=="phase")return isDuelPrompt(msg) || msg==1 || op==3 || op==4;
-    // 同组结果可以继续到达。其他消息保持先后顺序，计时确认和聊天不走此队列。
-    if(tableDisplay_=="dice")return msg!=131;
-    if(tableDisplay_=="result" && msg==displayResult_) {
-        const int playerIndex=msg==2?2:1;
-        const bool selection=msg!=2 || (body.size()>1 && (body[1]==4 || (body[1]>=6 && body[1]<=9)));
-        if(selection && body.size()>playerIndex && quint8(body[playerIndex])==displayPlayer_)return false;
-    }
+    // 每条结果独立播完。连续的相同结果也不能截断上一条，计时确认和聊天不走此队列。
     return true;
 }
 void DuelSession::deckFacesReady() {
@@ -1730,7 +1722,16 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 {"values",dice},{"duration",interactive?780:quickAnimation?700:1050},{"settle",interactive?300:0}});
         } else {
             const auto title=msg==130?QStringLiteral("投掷硬币："):QStringLiteral("投掷骰子：");
-            events.append(QVariantMap{{"kind","banner"},{"duration",667},{"text",title+labels.join(" · ")}});
+            QVariantMap result{{"kind","banner"},{"duration",667},{"text",title+labels.join(" · ")}};
+            if(interactive && msg==130 && count>1) {
+                // 一次投多枚时也逐枚读数。序号可以区分连续出现的相同结果。
+                QStringList pages;
+                for(int i=0;i<count;++i)
+                    pages.append(QStringLiteral("投掷硬币（%1/%2）：%3").arg(i+1).arg(count).arg(labels[i]));
+                result["text"]=pages.first();
+                result["pages"]=pages;
+            }
+            events.append(result);
         }
     } else if(msg==91 || msg==92 || msg==94 || msg==100) {
         const int p=r.u8(),amount=r.i32();
@@ -1853,9 +1854,6 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 const int readMs=text.size()>22?(msg==2?1170:1020):400;
                 event["duration"]=100+readMs+180;
                 event["resultKind"]=msg;
-                event["resultPlayer"]=int(quint8(message[msg==2?2:1]));
-                event["chain"]=state_.chainCount;
-                if(livePlayer())event["hold"]=100;
             } else event["duration"]=500;
         }
         // 公开卡面留出读牌时间。

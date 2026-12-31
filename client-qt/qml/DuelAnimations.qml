@@ -401,7 +401,6 @@ Item {
         return clock.piles.get(key)
     }
     function playOne(event,batch,clock=null,revealed=null) {
-        if(event.kind!=="banner")banner.adjacent=false
         // 事件时长已经缩放。循环次数按原时长计算，局部动画也跟随录像倍速。
         const rate = event.playbackRate || 1
         if(event.kind==="overlayClear") { clearOverlayHolds(event.instance); return }
@@ -450,8 +449,8 @@ Item {
             return
         }
         if(event.kind === "dice") {
-            // 实战的连续掷骰各自落定。回放跳步和观战仍以最新一组为准。
-            for(const old of diceFlights.slice())if(!event.settle || !old.event.settle)finish(old)
+            // 实战由队列等上一次退场。录像跳步清理上一组。
+            for(const old of diceFlights.slice())finish(old)
             const roll=diceComponent.createObject(animationSurface,{event})
             if(roll)flights=flights.concat([roll])
             return
@@ -1132,31 +1131,16 @@ Item {
         }
     }
     readonly property var diceFlights: flights.filter(f=>f.motion==="dice")
-    readonly property var lastRoll: diceFlights[diceFlights.length-1]
-    readonly property real diceSpan: diceFlights.reduce((sum,f)=>sum+f.width,0)
     Component {
         id: diceComponent
         DiceRoll {
             id: roll
-            // 各次投掷独立落定，最后一组读完再一起淡出，避免剩余点数突然移位。
-            exitProgress: animationSurface.lastRoll?.progress ?? progress
-            readonly property real offset: {
-                let left=-animationSurface.diceSpan/2
-                for(const f of animationSurface.diceFlights) {
-                    if(f===roll)break
-                    left+=f.width
-                }
-                return left+width/2
-            }
-            x: animationSurface.presentationCenter.x-width/2+offset*scale
+            x: animationSurface.presentationCenter.x-width/2
             y: animationSurface.presentationCenter.y-height/2
-            scale: Math.min(1,animationSurface.width*0.65/Math.max(1,animationSurface.diceSpan))
+            scale: Math.min(1,animationSurface.width*0.65/Math.max(1,width))
             visible: !animationSurface.centerOccupied
             z: 10
-            onFinished: {
-                if(roll!==animationSurface.lastRoll)return
-                for(const item of animationSurface.diceFlights.slice())animationSurface.finish(item)
-            }
+            onFinished: animationSurface.finish(roll)
         }
     }
     // 事件只负责占用原来的播报时长，手势和碰拳由 OpeningDuel 统一绘制。
