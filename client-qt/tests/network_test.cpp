@@ -349,7 +349,7 @@ private slots:
         QTRY_VERIFY(s.state().started);
         QCOMPARE(s.activeSeat(0),2);
         s.setPresentationEnabled(true);
-        s.setHandDisplayBusy(true,true);
+        s.setTableDisplay("card");
         const auto waiting=wire::packet(1,QByteArray(1,3));
         const auto swap=wire::packet(1,QByteArray::fromHex("a1002300000000000000"));
         const auto time=wire::packet(0x18,QByteArray::fromHex("00007800"));
@@ -358,7 +358,7 @@ private slots:
         QCOMPARE(sent.size(),1);
         QCOMPARE(sent.takeFirst().first().toInt(),0x15);
         QCOMPARE(s.activeSeat(0),2);
-        s.setHandDisplayBusy(false,false);
+        s.setTableDisplay({});
         QTRY_COMPARE(s.activeSeat(0),3);
         QVERIFY(s.request().isEmpty());
         peer->write(waiting+wire::packet(0x18,QByteArray::fromHex("01007800"))+chatPacket(8,"opponent"));
@@ -1210,7 +1210,7 @@ private slots:
         QCOMPARE(durations["shuffle"],240);
         QCOMPARE(animations.last()[0].toMap().value("hold",-1).toInt(),0);
     }
-    void fieldTargetsShareOneWaitAndKeepPileOrder() {
+    void targetsFollowMessageOrderAcrossZones() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
         QByteArray setup=room(0)+wire::packet(1,start());
@@ -1221,21 +1221,25 @@ private slots:
         const auto field=QByteArray::fromHex("5303 00040000 00040100 00040200");
         const auto mixed=QByteArray::fromHex("5303 00100000 00040000 00100100");
         peer->write(wire::packet(1,field)+wire::packet(1,mixed));
-        QTRY_COMPARE_WITH_TIMEOUT(events.size(),6,500);
+        QTRY_COMPARE_WITH_TIMEOUT(events.size(),3,500);
+        QTest::qWait(500);
+        QCOMPARE(events.size(),3);
+        QTRY_COMPARE_WITH_TIMEOUT(events.size(),6,1000);
+        const QList<int> delays{0,400,800,0,560,960};
         for(int i=0;i<6;++i) {
             const auto hint=events[i][0].toMap();
-            QVERIFY(hint["simultaneous"].toBool());
-            QCOMPARE(hint["delay"].toInt(),0);
-            QCOMPARE(hint["hold"].toInt()+hint["delay"].toInt(),120);
-            QCOMPARE(hint["duration"].toInt(),400);
-            QCOMPARE(hint["pileGroup"].toBool(),i==3 || i==5);
+            QVERIFY(hint["tableTarget"].toBool());
+            QCOMPARE(hint["delay"].toInt(),delays[i]);
+            QCOMPARE(hint["hold"].toInt(),120);
+            QCOMPARE(hint["travel"].toInt(),i==3 || i==5?80:0);
+            QCOMPARE(hint["duration"].toInt()-2*hint["travel"].toInt(),400);
         }
         QCOMPARE(events[3][0].toMap()["from"].toMap()["sequence"].toInt(),0);
         QCOMPARE(events[5][0].toMap()["from"].toMap()["sequence"].toInt(),1);
         peer->write(wire::packet(1,QByteArray::fromHex("530100100000")));
         QTRY_COMPARE(events.size(),7);
         const auto single=events.last()[0].toMap();
-        QVERIFY(!single["pileGroup"].toBool());
+        QCOMPARE(single["delay"].toInt(),0);
         QCOMPARE(single["travel"].toInt(),80);
         QCOMPARE(single["duration"].toInt()-2*single["travel"].toInt(),400);
     }
@@ -4381,6 +4385,22 @@ private slots:
         QTRY_COMPARE(s.state().phase,8);
         QCOMPARE(sent.size(),4);
         QTRY_COMPARE(s.state().phase,256);
+        // 掷骰期间计时和聊天照常处理，同包里的下一次掷骰可以接续，询问必须等退场。
+        events.clear();
+        connect(&s,&DuelSession::animationRequested,&s,[&s](const QVariantMap& event) {
+            if(event["kind"]=="dice")s.setTableDisplay("dice");
+        });
+        const auto roll=wire::packet(1,QByteArray::fromHex("83010106"));
+        peer->write(roll+timed+roll+quick+chatPacket(8,"rolling"));
+        QTRY_COMPARE(s.chatNotice(),QString("rolling"));
+        QTRY_COMPARE(events.size(),2);
+        QCOMPARE(sent.size(),5);
+        QCOMPARE(sent.last()[0].toInt(),0x15);
+        QVERIFY(s.request().isEmpty());
+        s.setTableDisplay({});
+        QTRY_COMPARE(s.request()["message"].toInt(),16);
+        QVERIFY(s.answer(s.request()["serial"].toInt(),{0}));
+        QCOMPARE(sent.size(),6);
     }
     void phasePrecedesQuickResponse() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;

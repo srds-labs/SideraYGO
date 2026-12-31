@@ -68,33 +68,14 @@ Item {
     signal sideCollected()
     property bool centerOccupied: false
     property var inputRequest: null
-    readonly property bool answering: inputRequest?.serial !== undefined
+    readonly property alias tableBanner: banner
     onInputRequestChanged: if(inputRequest?.serial !== undefined) prepareInput(inputRequest.options || [])
-    // 询问到来时，把结果留在问题上方，牌桌中央交给输入。读完前不再跳回中央。
-    readonly property real resultY: height*0.095
     function prepareInput(options) {
-        dismissPhase()
         if (!flights.length) return
         const ids=new Set(options.map(o=>o.instance).filter(id=>id>0))
-        const ready=new Set()
-        for (const f of flights.slice()) {
-            if (f.motion==="showCard") {
-                const link=inputRequest?.responseLink
-                if(f.handActivation && (!f.opponentHand || (link?.shownCode && f.card.instance===link.instance)))ready.add(f)
-                else f.raised=true
-            }
-            else if (f.motion==="dice") f.raised=true
-            // 展示卡通常不是可响应卡。计时抢先到达时也必须交还中央，连锁询问接续卡名。
-            else if (f.activationReveal) {
-                ready.add(f)
-                // 非连锁选卡没有卡名行，改为在原手牌上提示，不阻塞点选。
-                if(!inputRequest?.responseLink?.shownCode && !ids.has(f.instance))
-                    pulseHand(f.instance,620)
-            }
-            // 只把本次可选的实例交还给牌桌。目标提示、原地光效和其他飞牌继续。
-            else if (ids.has(f.instance) && ["move","position","shuffleHand","shuffleSet","appear","peek","reveal"].includes(f.motion))
-                ready.add(f)
-        }
+        // 普通飞牌可直接交还给点选。中央演出由消息队列等待退场，不在询问时挪位。
+        const ready=new Set(flights.filter(f=>ids.has(f.instance) && !f.activationReveal
+            && ["move","position","shuffleHand","shuffleSet","appear","peek","reveal"].includes(f.motion)))
         // 同一询问交还一组实例时，仅通知牌堆、手牌和场格一次。
         if (!ready.size)return
         flights=flights.filter(f=>!ready.has(f))
@@ -162,59 +143,6 @@ Item {
     // 对方公开卡仍可在上方读牌，手牌行的抬牌效果跟随最新发动。
     readonly property var handActivation: flights.reduce((last,f)=>f.handActivation ? f : last,null)
     readonly property var targetHints: fieldHints.filter(f => f.motion==="target")
-    // 多个牌堆对象共用牌桌上沿，和中央的连锁询问分开。不改变牌堆顺序和点击区域。
-    Grid {
-        id: pileTargets
-        objectName: "pileTargetRow"
-        readonly property var hints: animationSurface.targetHints.filter(h=>h.pileGroup)
-        readonly property var firstSpot: pileTargets.hints[0]?.sourceLocation
-        readonly property bool common: !!firstSpot && pileTargets.hints.every(h=>
-            h.sourceLocation.location===firstSpot.location && h.sourceLocation.player===firstSpot.player)
-        function label(spot) { return (spot.player?"对方":"我方")+(spot.location===32?"除外":"墓地") }
-        readonly property real room: Math.min(animationSurface.width*0.64,animationSurface.height)
-        readonly property real unit: Math.min(animationSurface.height/(800*Math.max(1,Math.ceil(pileTargets.hints.length/columns))),
-                                             room/(columns*72+(common?66:0)))
-        columns: Math.max(1,Math.min(11,pileTargets.hints.length))
-        spacing: 9*unit
-        x: animationSurface.presentationCenter.x-width/2+(common?33*unit:0)
-        y: 5*unit
-        visible: pileTargets.hints.length>0 && (!animationSurface.centerOccupied || animationSurface.answering)
-        Repeater {
-            model: pileTargets.hints
-            delegate: Column {
-                required property var modelData
-                readonly property var spot: modelData.sourceLocation
-                readonly property bool banished: spot.location===32
-                readonly property string key: (spot.player?"opponent":"own")+(banished?"Banished":"Grave")
-                readonly property var card: client.scene[key]?.find(c=>c.instance===modelData.instance)
-                spacing: 2*pileTargets.unit
-                CardTile {
-                    objectName: "pileTarget-"+modelData.instance
-                    width: (pileTargets.common?60:51)*pileTargets.unit; height: width*254/177
-                    compact: true; traceable: false; effectActive: false; showName: false
-                    targetHint: modelData
-                    cardData: card?.code && card.known && !card.faceDown && !card.viewLocked && !card.inferred
-                        ? card : ({kind:"hidden",known:false,relativePlayer:spot.player,location:spot.location})
-                }
-                Text {
-                    visible: !pileTargets.common
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    font.pixelSize: Math.max(1,Math.round(12*pileTargets.unit))
-                    color: spot.player ? Theme.opponent : Theme.own
-                    text: pileTargets.label(spot)
-                }
-            }
-        }
-    }
-    Text {
-        visible: pileTargets.visible && pileTargets.common
-        anchors.right: pileTargets.left
-        anchors.rightMargin: 10*pileTargets.unit
-        anchors.verticalCenter: pileTargets.verticalCenter
-        font.pixelSize: Math.max(1,Math.round(14*pileTargets.unit))
-        color: pileTargets.firstSpot?.player ? Theme.opponent : Theme.own
-        text: visible ? pileTargets.label(pileTargets.firstSpot) : ""
-    }
     readonly property var pileShuffles: shuffles.current
     FlightList { id: shuffles; items: flights.filter(f=>f.motion==="shufflePile") }
     readonly property var pileMoves: transfers.current
@@ -513,14 +441,6 @@ Item {
         if(event.kind === "chainSolve") return
         if(event.kind === "zones") {hintedZones=event.mask;zoneHintTimer.interval=event.duration || 200;zoneHintTimer.restart();return}
         if(banner.phase && ["showCard","rps","dice","reveal","attack"].includes(event.kind))banner.clear()
-        if((event.kind==="showCard" || event.style==="activationReveal" || event.kind==="dice")
-                && !client.session.observer && !client.session.replayMode && !client.session.practiceMode) {
-            for(const old of flights.slice()) {
-                if(old.motion==="showCard")old.yieldCenter()
-                else if(old.activationReveal)finish(old)
-                else if(old.motion==="dice" && event.kind!=="dice")old.raised=true
-            }
-        }
         if(event.kind === "showCard") {
             if(!event.card || !event.card.code) return
             const show=showCardComponent.createObject(animationSurface,{card:displayCard(event.card),style:event.style || "activate",
@@ -569,7 +489,7 @@ Item {
         if (event.kind==="target" || (event.kind==="highlight" && ([4,8].includes(event.from.location) || from.spread) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
                 instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,
-                simultaneous:!!event.simultaneous,pileGroup:!!event.pileGroup,travel:event.travel || 0,
+                tableTarget:!!event.tableTarget,travel:event.travel || 0,
                 delay:event.delay || 0,rate:rate})
             flights=flights.concat([hint])
             return
@@ -710,13 +630,12 @@ Item {
             required property string motion
             required property int duration
             required property int delay
-            property bool simultaneous:false
-            property bool pileGroup:false
+            property bool tableTarget:false
             property int travel:0
             property bool departed:false
             property real progress:0
             required property real rate
-            readonly property real pulse:simultaneous ? 0.75+0.25*Math.abs(Math.cos(progress*Math.PI*2))
+            readonly property real pulse:tableTarget ? 0.75+0.25*Math.abs(Math.cos(progress*Math.PI*2))
                 : 0.15+0.85*Math.abs(Math.cos(progress*Math.PI*(duration*rate<250?1:3)))
             SequentialAnimation {
                 running:true
@@ -1121,15 +1040,9 @@ Item {
             id: show
             objectName: "effectCardDisplay"
             readonly property string motion: "showCard"
-            property bool raised: false
             property bool handActivation:false
             property bool opponentHand:false
             readonly property bool releasingHand:handActivation && progress>=0.78
-            function yieldCenter() {
-                // 我方手牌仍在原位可见，大图直接收起，避免缩到对方手牌上方。
-                if(handActivation && !opponentHand)animationSurface.finish(show)
-                else raised=true
-            }
             property int instance: 0
             property var card
             property string style
@@ -1149,8 +1062,7 @@ Item {
             readonly property alias presentation:presentation
             width: height*177/254; height: handActivation ? animationSurface.handDisplayHeight : animationSurface.showCardHeight
             x: animationSurface.presentationCenter.x-width/2
-            y: (raised ? animationSurface.resultY : animationSurface.presentationCenter.y)-height/2
-            scale: raised ? 0.48 : 1
+            y: animationSurface.presentationCenter.y-height/2
             Item {
                 id:presentation
                 width:parent.width;height:parent.height
@@ -1226,7 +1138,6 @@ Item {
         id: diceComponent
         DiceRoll {
             id: roll
-            property bool raised: false
             // 各次投掷独立落定，最后一组读完再一起淡出，避免剩余点数突然移位。
             exitProgress: animationSurface.lastRoll?.progress ?? progress
             readonly property real offset: {
@@ -1238,9 +1149,9 @@ Item {
                 return left+width/2
             }
             x: animationSurface.presentationCenter.x-width/2+offset*scale
-            y: (raised ? animationSurface.resultY : animationSurface.presentationCenter.y)-height/2
-            scale: Math.min(raised ? 0.76 : 1,animationSurface.width*0.65/Math.max(1,animationSurface.diceSpan))
-            visible: !animationSurface.centerOccupied || (raised && animationSurface.answering)
+            y: animationSurface.presentationCenter.y-height/2
+            scale: Math.min(1,animationSurface.width*0.65/Math.max(1,animationSurface.diceSpan))
+            visible: !animationSurface.centerOccupied
             z: 10
             onFinished: {
                 if(roll!==animationSurface.lastRoll)return
@@ -1434,13 +1345,11 @@ Item {
         objectName: "duelBanner"
         parent: animationSurface.noticeHost || animationSurface
         docked: !!animationSurface.noticeHost
-        readonly property bool raised: animationSurface.answering && !phase && !result && !opening
-        center: animationSurface.noticeHost ? Qt.point(parent.width/2,parent.height/2)
-            : raised ? Qt.point(animationSurface.presentationCenter.x,animationSurface.resultY) : animationSurface.presentationCenter
+        center: animationSurface.noticeHost ? Qt.point(parent.width/2,parent.height/2) : animationSurface.presentationCenter
         maximumWidth: animationSurface.noticeHost ? parent.parent.width-48 : animationSurface.width-24
         maximumHeight: animationSurface.noticeHost ? parent.height-12 : animationSurface.height
         visible: opacity>0 && !occupied
-        occupied: animationSurface.centerOccupied && !raised
+        occupied: animationSurface.centerOccupied
         phaseUnit: animationSurface.phaseUnit
     }
 }

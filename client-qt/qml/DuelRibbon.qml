@@ -24,7 +24,8 @@ Item {
     property int resultPlayer: -1
     property bool adjacent: false
     property bool interruptible: false
-    readonly property bool blocking: timeline.running && !interruptible
+    readonly property bool playing: timeline.running
+    readonly property bool blocking: playing && !interruptible
     property real phaseUnit: 1
     x: center.x-width/2
     y: center.y-height/2
@@ -197,6 +198,7 @@ Item {
     }
     SequentialAnimation {
         id: timeline
+        objectName: "ribbonTimeline"
         onFinished: restoreChain.start()
         ParallelAnimation {
             NumberAnimation { target: notice; property: "chainOpacity"; to: 0; duration: Math.round(notice.enterTime*0.58) }

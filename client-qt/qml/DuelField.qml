@@ -794,7 +794,7 @@ Item {
                         CardTile {
                             id: targetSlide
                             objectName: "targetSlide-"+pileSlot.modelData.player+"-"+pileSlot.modelData.location
-                            readonly property var hint: field.fieldHints.find(h=>h.motion==="target" && !h.pileGroup
+                            readonly property var hint: field.fieldHints.find(h=>h.motion==="target"
                                 && h.sourceLocation.player===pileSlot.modelData.player
                                 && h.sourceLocation.location===pileSlot.modelData.location && h.departed) || null
                             readonly property var targetCard: hint ? pileSlot.cards.find(c=>c.instance===hint.instance) : null
@@ -815,7 +815,7 @@ Item {
                             rotation: zonePile.cardRotation; scale: zonePile.topLift.scale
                             compact: true; traceable: false
                             backIndex: zonePile.pileBackIndex
-                            cardData: targetCard?.code && !targetCard.viewLocked && !targetCard.faceDown
+                            cardData: targetCard?.code && !targetCard.viewLocked && !targetCard.faceDown && !targetCard.inferred
                                 ? targetCard : ({kind:"hidden",known:false,empty:false})
                             targetHint: hint
                         }

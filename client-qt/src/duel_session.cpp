@@ -36,6 +36,9 @@ bool choosesOpponentDeck(const QByteArray& body,int perspective) {
         if(body[i+4]!=(perspective^1) || body[i+5]!=1)return false;
     return true;
 }
+bool isDuelPrompt(int msg) {
+    return (msg>=10 && msg<=26) || msg==132 || (msg>=140 && msg<=143);
+}
 // 联机放行和画面时长分开。会占用同一位置的动作仍按批次保留间隔。
 int liveWait(const QByteArray& body,int duration,int moves=1) {
     constexpr int moveWait=50;
@@ -636,7 +639,7 @@ void DuelSession::receive() {
             }
             const bool move=presentationEnabled_ && op==1 && data.size()>1 && data[1]==50;
             const bool queued=move || (presentationEnabled_ && presentationTimer_.isActive())
-                || waitsForHand(op==1 && data.size()>1 ? quint8(data[1]) : -1)
+                || (presentationEnabled_ && !tableDisplay_.isEmpty())
                 || request_.value("localOnly").toBool() || !pendingPresentation_.isEmpty();
             if(ordered && queued) {
                 if(pendingPresentation_.size()>=4096) throw Error("待播放决斗消息过多");
@@ -648,16 +651,28 @@ void DuelSession::receive() {
         if(incoming_.size()>65537) throw Error("网络缓冲区超过限制");
     } catch(const Error& e) {fail(QString::fromUtf8(e.what()));}
 }
-void DuelSession::setHandDisplayBusy(bool busy,bool revealing) {
-    showingSource_=busy && !revealing;
-    showingHand_=busy && revealing;
-    // 交帧回调中不直接重入 QML。旧局已退出时队列已清空。
-    if(!busy && !pendingPresentation_.isEmpty())
+void DuelSession::setTableDisplay(const QString& kind,int resultKind,int player) {
+    tableDisplay_=kind;
+    displayResult_=resultKind;
+    displayPlayer_=player;
+    // 交帧回调不直接重入 QML。上一段结束后，队首也可能已能接续下一段。
+    if(!pendingPresentation_.isEmpty())
         QTimer::singleShot(0,this,&DuelSession::drainPresentation);
 }
-bool DuelSession::waitsForHand(int message) const {
-    // 发动卡仅拦住随后的公开，普通响应仍可直接操作。展示另一张牌时等它回手。
-    return presentationEnabled_ && (showingHand_ || (showingSource_ && message==31));
+bool DuelSession::waitsForDisplay(quint8 op,const QByteArray& body) const {
+    if(!presentationEnabled_ || tableDisplay_.isEmpty())return false;
+    const int msg=op==1 && !body.isEmpty()?quint8(body[0]):-1;
+    // 场上原地光效只挡后续亮牌。阶段之间可以接续，但询问不能截断播报。
+    if(tableDisplay_=="source")return msg==31;
+    if(tableDisplay_=="phase")return isDuelPrompt(msg) || msg==1 || op==3 || op==4;
+    // 同组结果可以继续到达。其他消息保持先后顺序，计时确认和聊天不走此队列。
+    if(tableDisplay_=="dice")return msg!=131;
+    if(tableDisplay_=="result" && msg==displayResult_) {
+        const int playerIndex=msg==2?2:1;
+        const bool selection=msg!=2 || (body.size()>1 && (body[1]==4 || (body[1]>=6 && body[1]<=9)));
+        if(selection && body.size()>playerIndex && quint8(body[playerIndex])==displayPlayer_)return false;
+    }
+    return true;
 }
 void DuelSession::deckFacesReady() {
     // 翻面用渲染帧推进。只补足最后一张完全翻正后的时间，不叠加第二次等待。
@@ -666,7 +681,7 @@ void DuelSession::deckFacesReady() {
 }
 void DuelSession::startPresentationTimer(int duration,bool moving) {
     deckReadMs_=0;
-    // 计时与询问可能分包。计时后不加固定等待，亮牌交帧由 waitsForHand 单独保护。
+    // 计时与询问可能分包。计时后不加固定等待，亮牌和掷骰交帧由 waitsForDisplay 单独保护。
     if(duration<=0 || ownClockRunning())return;
     // 练习和观战保留实体落地的交帧保护。联机不能让渲染延迟延长等待。
     waitingForLanding_=moving && animationBusy_ && !livePlayer();
@@ -688,7 +703,7 @@ void DuelSession::drainPresentation() {
                 deckReadMs_=0;
             }
             const auto& front=pendingPresentation_.constFirst();
-            if(waitsForHand(front.first==1 && !front.second.isEmpty() ? quint8(front.second[0]) : -1))break;
+            if(waitsForDisplay(front.first,front.second))break;
             if(presentationEnabled_ && !skipWatchPresentation() && presentMoveBatch()) {
                 if(ownClockRunning())continue;
                 break;
@@ -1653,21 +1668,22 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
         if(state_.chainCount>1 || drawSingleChain)events.append(QVariantMap{{"kind","chainSolve"},{"number",number},{"duration",interactive?110:125}});
     } else if(msg==81 || msg==83 || msg==101 || msg==102) {
         int count=1;if(msg==81) {r.u8();count=r.u8();}else if(msg==83)count=r.u8();else r.u16();
-        int fieldReady=0,pileTargets=0;
+        int fieldReady=0,nextTarget=0;
         QHash<int,int> pileReady;
         for(int i=0;i<count;++i) {
             const int p=r.u8(),l=r.u8(),s=r.u8(),sub=(msg==81||msg==83)?r.u8():0;
             const auto card=cardAt(state_,p,l,s,sub),pos=state_.locationOf(card.value("instance").toInt());
             int duration=msg==101||msg==102?667:500,delay=msg==83?i*500:0;
-            const bool simultaneous=msg==83 && interactive && (l==4 || l==8 || l==16 || l==32);
-            if(msg==83 && quickAnimation) {
+            const bool tableTarget=msg==83 && interactive && (l==4 || l==8 || l==16 || l==32);
+            const bool slide=tableTarget && (l==16 || l==32);
+            if(msg==83 && interactive) {
+                // 同一个效果只用一条时间线，跨牌堆也要等上一张完全收回。
+                delay=nextTarget;
+                duration=tableTarget?(slide?560:400):150;
+                nextTarget+=duration;
+            } else if(msg==83 && quickAnimation) {
                 delay=qMin(120,i*30);
-                if(simultaneous) {
-                    // 整组共用同一个起止时间。牌堆里多张对象在牌桌上方并列展示。
-                    duration=400;
-                    delay=0;
-                    if(l==16 || l==32)++pileTargets;
-                } else if(l==4 || l==8) {
+                if(l==4 || l==8) {
                     delay=qMax(delay,fieldReady);
                     fieldReady=delay+duration;
                 } else if(l==16 || l==32) {
@@ -1680,21 +1696,10 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             }
             QVariantMap hint{{"kind",msg==83?"target":"highlight"},{"from",pos},{"to",pos},{"card",card},{"fromCard",card},
                 {"duration",duration},{"delay",delay}};
-            if(simultaneous)hint["simultaneous"]=true;
-            if(msg==83 && livePlayer())hint["hold"]=simultaneous?120:l==2?60:duration-16;
+            if(tableTarget)hint["tableTarget"]=true;
+            if(slide)hint["travel"]=80;
+            if(msg==83 && livePlayer())hint["hold"]=tableTarget?120:l==2?60:duration-16;
             events.append(hint);
-        }
-        if(pileTargets)for(auto& value:events) {
-            auto hint=value.toMap();
-            const auto zone=hint["from"].toMap()["location"].toInt();
-            if(zone!=16 && zone!=32)continue;
-            if(pileTargets>1)hint["pileGroup"]=true;
-            else {
-                // 单张仍在原堆横移，移出、收回各 80 毫秒，停稳后读满 400 毫秒。
-                hint["travel"]=80;
-                hint["duration"]=hint["duration"].toInt()+160;
-            }
-            value=hint;
         }
     } else if(msg==133) {
         const int result=r.u8(),a=result&3,b=(result>>2)&3;
@@ -1845,7 +1850,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 if(livePlayer())event["hold"]=100;
             } else event["duration"]=500;
         }
-        // 公开卡面留出读牌时间。多对象错峰亮框，不再按张累加整段时长。
+        // 公开卡面留出读牌时间。
         else if(kind=="showCard" && !event.value("handActivation").toBool()) {
             event["duration"]=interactive?650:qMin(500,event["duration"].toInt());
             if(livePlayer())event["hold"]=140;
@@ -2122,7 +2127,7 @@ bool DuelSession::prompt(const QByteArray& body,PromptMode mode) {
         if(msg!=2 || body.size()!=7 || body[1]!=3 || quint8(body[2])!=selectingPlayer_
             || wire::Reader(body.mid(3)).u32()!=summonDraft_.hint)summonDraft_={};
     }
-    if(!((msg>=10&&msg<=26)||msg==132||(msg>=140&&msg<=143))) return false;
+    if(!isDuelPrompt(msg)) return false;
     if(observer()) throw Error("观战连接收到了需要对战玩家响应的请求");
     const auto previous=nextSynchro_;
     const auto draft=summonDraft_;

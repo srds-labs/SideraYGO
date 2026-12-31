@@ -1775,30 +1775,38 @@ ApplicationWindow {
         }
         // 动画结束时落地帧尚未交给窗口。等这一帧显示后再让消息队列刷新场面。
         // 录像和离屏导出由各自的播放时钟推进。
-        // 发动、额外展示各自等最后一帧，不能被计时包或无关的飞牌、骰子提前放行。
-        readonly property var handDisplay: window.session.inDuel && !window.session.replayMode && !window.session.observer
-            ? flights.find(f=>f.activationReveal || (f.style==="activate" && (f.motion==="showCard" || f.motion==="localCue")))
-            : null
-        property bool pendingHandFrame: false
-        onHandDisplayChanged: {
-            pendingHandFrame = !handDisplay && window.session.inDuel && window.visible
-                && window.visibility!==Window.Minimized
-            if (!pendingHandFrame)window.session.setHandDisplayBusy(!!handDisplay,!!handDisplay?.activationReveal)
+        // 只等需要看清的演出。发牌、LP 滚动等不会延长等待，实际交帧后才接续询问。
+        readonly property string tableDisplay: {
+            if(!window.session.inDuel || window.session.replayMode || window.session.observer)return ""
+            if(diceFlights.length)return "dice"
+            if(gestureResult)return "gesture"
+            if(targetHints.length)return "target"
+            if(flights.some(f=>f.activationReveal || f.motion==="showCard"))return "card"
+            if(tableBanner.playing && tableBanner.resultKind)return "result"
+            if(tableBanner.playing && tableBanner.phase)return "phase"
+            return activationCues.length ? "source" : ""
         }
-        function finishHandFrame() {
-            if(!pendingHandFrame)return
-            pendingHandFrame=false
-            window.session.setHandDisplayBusy(false,false)
+        property bool pendingDisplayFrame: false
+        onTableDisplayChanged: {
+            pendingDisplayFrame=!tableDisplay && window.session.inDuel && window.visible
+                && window.visibility!==Window.Minimized
+            if(!pendingDisplayFrame)
+                window.session.setTableDisplay(tableDisplay,tableBanner.resultKind,tableBanner.resultPlayer)
+        }
+        function finishDisplayFrame() {
+            if(!pendingDisplayFrame)return
+            pendingDisplayFrame=false
+            window.session.setTableDisplay("",0,-1)
         }
         Connections {
-            target: duelAnimations.pendingHandFrame ? window : null
-            function onFrameSwapped() { duelAnimations.finishHandFrame() }
+            target: duelAnimations.pendingDisplayFrame ? window : null
+            function onFrameSwapped() { duelAnimations.finishDisplayFrame() }
             function onVisibilityChanged() {
-                if(!window.visible || window.visibility===Window.Minimized)duelAnimations.finishHandFrame()
+                if(!window.visible || window.visibility===Window.Minimized)duelAnimations.finishDisplayFrame()
             }
         }
-        // 窗口被遮挡时可能不交帧。只在动画已经结束、实体牌已经归位后兜底。
-        Timer { running: duelAnimations.pendingHandFrame; interval: 150; onTriggered: duelAnimations.finishHandFrame() }
+        // 窗口被遮挡时可能不交帧。只在动画已经结束后兜底。
+        Timer { running: duelAnimations.pendingDisplayFrame; interval: 150; onTriggered: duelAnimations.finishDisplayFrame() }
         property bool pendingLandingFrame: false
         onTransitionBusyChanged: {
             pendingLandingFrame = !transitionBusy && window.session.inDuel && !window.session.replayMode
@@ -2327,10 +2335,9 @@ ApplicationWindow {
         objectName: "openingDuel"
         session: window.session
         effectResult: duelAnimations.gestureResult
-        readonly property bool raised: !!effectResult && !handlesRequest && duelAnimations.answering
-        opacity: window.closingPractice || (effectResult || effectPending) && duelAnimations.centerOccupied && !handlesRequest && !raised ? 0 : 1
+        opacity: window.closingPractice || (effectResult || effectPending) && duelAnimations.centerOccupied && !handlesRequest ? 0 : 1
         x: workspace.fieldCenter.x-width/2
-        y: (raised ? duelAnimations.resultY : workspace.fieldCenter.y)-height/2
+        y: workspace.fieldCenter.y-height/2
         z: 102
     }
     ResponseDialog {
