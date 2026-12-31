@@ -3025,7 +3025,7 @@ Item {
                 tryVerify(()=>!!layer.handActivation)
                 const marker=item("chainMarker-1"), hand=item(data.own?"ownHandRow":"opponentHandRow")
                 compare(layer.handActivation.card.code,6609736)
-                compare(layer.handActivation.duration,500)
+                compare(layer.handActivation.duration,400)
                 if (data.own) verify(marker.visible && marker.y>item("duelStage").height/2)
                 else verify(!marker.visible || marker.link.traceInstance===cards()[0].instance)
                 if(!data.own)compare(hand.activationPoint(cards()[1].instance,layer,6609736),null)
@@ -3037,9 +3037,9 @@ Item {
                 const reveal=layer.flights.find(f=>f.activationReveal)
                 const travel=findChild(reveal,"cardFlightTravel")
                 travel.pause()
-                compare(reveal.duration,data.own?440:720)
+                compare(reveal.duration,data.own?540:620)
                 compare(reveal.revealBack,!data.own)
-                const flightMs=data.own?70:110, dwellMs=data.own?300:500
+                const flightMs=data.own?70:110, dwellMs=400
                 fuzzyCompare(reveal.revealTravel*reveal.duration,flightMs,0.1)
                 reveal.progress=(flightMs-5)/reveal.duration
                 verify(reveal.displayLift<1)

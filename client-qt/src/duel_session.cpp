@@ -1565,7 +1565,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 show["from"]=state_.locationOf(card.value("instance").toInt());
                 const bool own=p==state_.perspectivePlayer;
                 // 双方手牌只统一大图时长，普通询问仍按各自的放行时间接续。
-                show["duration"]=interactive?500:430;
+                show["duration"]=interactive?400:430;
                 if(interactive && own) {
                     if(livePlayer())show["hold"]=140;
                 } else show["hold"]=livePlayer()?(own?100:160):335;
@@ -1695,11 +1695,11 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             const bool knownOwnHand=l==2 && p==state_.perspectivePlayer && code && from.value("code").toUInt()==(code&0x7fffffff);
             if(source && count==1) {
                 const auto hand=state_.locationOf(id);
-                // 实战中自己已知的牌只需亮明，旁观和回放仍留足读牌时间。
+                // 已知的我方手牌飞行更快，双方在中央的停留时间一致。
                 const bool brief=knownOwnHand && !replayMode_ && !observer();
                 // 只计算这张手牌在中央停稳的时间，飞入、收回和上一张发动卡另计。
                 const int travel=brief?70:110;
-                const int dwell=p==state_.perspectivePlayer?300:500;
+                constexpr int dwell=400;
                 const int duration=interactive?dwell+2*travel:(brief?320:680);
                 events.append(QVariantMap{{"kind","reveal"},{"style","activationReveal"},{"duration",duration},{"brief",brief},
                     {"travel",interactive?travel:0},
