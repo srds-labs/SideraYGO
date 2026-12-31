@@ -1316,6 +1316,7 @@ end
             QVERIFY(seats[i]->players()[i].toMap()["self"].toBool());
             DeckList deck;
             for(int j=0;j<40+i;++j)deck.zones[0].append(cards[i]);
+            for(int j=0;j<i*5;++j)deck.zones[1].append(23995346);
             QVERIFY(seats[i]->submitDeckData(deck.data()));
             seats[i]->setReady(true);
             QTRY_VERIFY(seats[i]->ready());
@@ -1343,6 +1344,7 @@ end
                             QCOMPARE(s->activeSeat(0),i);
                             QCOMPARE(s->info()["ownName"].toString(),QString("p%1").arg(i));
                             QCOMPARE(s->state().ownDeckSize()+s->state().handSize(s->state().perspectivePlayer),40+i);
+                            QCOMPARE(s->state().zoneSize(s->state().perspectivePlayer,64),i*5);
                             played.insert(i);choice=k;break;
                         }
                         if(text.startsWith(QStringLiteral("不连锁")))choice=k;

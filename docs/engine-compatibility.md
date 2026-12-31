@@ -25,6 +25,10 @@ Windows 端以当前用户的 DPAPI 分别保护 QSettings 中的个人收藏 `n
 
 双打 YRP1 / YRP2 同时校验头标记 REPLAY_TAG 和决斗参数 DUEL_TAG_MODE。原版按先后攻交换整队后，昵称按 0、1、2、3 写入，牌表按 0、1、3、2 写入。开局由 0 和 3 持有场上手牌，1 和 2 的牌表通过 new_tag_card 载入。第二回合开始时后攻队先换到 2。回放按 MSG_TAG_SWAP 更新出场成员，跳转至回合起点时一并应用紧邻的换人。接管重建和另存复用同一顺序。录像库左列先攻、右列后攻，同队两人均可查看起手和牌表，胜负按队标记。断线重连和根据个人牌表推算余牌尚未接入。回归覆盖 `EngineTest::localTagRoom`、`NetworkTest::tagSwapReplacesOnlyPrivateZones`、`NetworkTest::tagTimeConfirmationFollowsIncomingSwap` 和 `ConnectionFeedback` 中的收藏及四席大厅用例。
 
+旧目录仍原样保留的「编年史」在读取时改用 `duels.link:2333`，不主动写回设置。已移除、改名、更改地址或端口、添加参数的预设和个人收藏保持原样。
+
+双打计时确认与操作席位分开。收到 MSG_WAITING 后紧跟本队计时，候场队员也回复 CTOS_TIME_CONFIRM，只有操作席提前放行演出。开局前和无计时房的 srvpro 双方零秒心跳由每个参战席各确认一次，不改变倒计时，观战席不回包。回归见 `tagHeartbeatSurvivesPartnerTurn` 和 `tagPartnerClockWhilePresentationQueued`。
+
 ### 重复的连锁候选
 
 `MSG_SELECT_CHAIN` 为同一效果保留多次触发，但候选中没有事件卡组、数值和原因。客户端只在同一询问中出现逐字节相同的可选发动项时读取当前脚本。仅对能定位到本卡唯一直接注册的延迟诱发或快速效果做判断。发动条件可以检查事件，费用、取对象和处理引用事件参数时必须保留选择。脚本缺失、复制效果、回调不明确和必发项均保留。客户端不执行脚本，也不根据描述文字推断等价。

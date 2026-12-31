@@ -297,7 +297,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     gameNumber_=0;matchWins_[0]=matchWins_[1]=matchDraws_=0;
     resultPending_=duelEnded_=drainingDisconnect_=false;
     siding_=sideSubmitted_=false;deck_={};matchDeck_={};pendingDeck_={};createPacket_.clear();
-    waiting_=serverTips_=false;pendingTips_.clear();
+    waiting_=tagWaitingForClock_=serverTips_=false;pendingTips_.clear();
     eventText_.clear();selectionHint_=0;summoning_=false;chainCode_=0;
     for(int i=0;i<4;++i) {names_[i].clear(); readiness_[i]=false;}
     port_=quint16(port);roomInfo_.clear();initialDeck_.clear();
@@ -562,6 +562,8 @@ void DuelSession::receive() {
             }
             // 以收包顺序记录，不能取可能还在播放上一动作的 state_。
             if(op==1 && data.size()>1) {
+                // MSG_WAITING 发给未操作的席位。计时包不排队，不能等动画播放后再读 waiting_。
+                if(tagDuel())tagWaitingForClock_=quint8(data[1])==3;
                 if(quint8(data[1])==4) {
                     // 部分房间等整场打完才按顺序补发所有录像，空聊天的小局也要占位。
                     if(replayRounds_.size()>=100)throw Error("待接收录像过多");
@@ -1024,11 +1026,22 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         if(state_.winner>=0 && !resultPending_){leave();return;}
         break;
     case 0x18: {int player=r.u8();r.u8();const int remaining=r.u16();r.end();
-        if(player>1)throw Error("计时玩家编号无效");timePlayer_=player;timeLeft_[player]=remaining;clockTimer_.start();
+        if(player>1)throw Error("计时玩家编号无效");
+        const bool ownTeam=tagDuel() && livePlayer() && player==(roomTeam()^(chatSeatSwap_>>1));
+        const bool waiting=std::exchange(tagWaitingForClock_,false);
+        // srvpro 在开局前或无计时房向每席依次发送双方的零秒心跳。每人只回本队一次。
+        if(tagDuel() && !remaining && (!timeLimit_ || tagClockSeat_<0)) {
+            if(ownTeam)send(0x15);
+            return;
+        }
+        timePlayer_=player;timeLeft_[player]=remaining;clockTimer_.start();
         if(ownClockRunning()) {
             // 不推迟确认，不重排规则消息。在本次收包末尾继续处理已入队的场面和询问。
             presentationTimer_.stop();
             waitingForLanding_=false;
+            send(0x15);
+        } else if(ownTeam && waiting) {
+            // 队友操作时也要确认自己的连接，保留候场动画和队友的操作权。
             send(0x15);
         }
         if(watch_.clock.isValid()) {

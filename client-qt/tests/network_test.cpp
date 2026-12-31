@@ -302,6 +302,74 @@ private slots:
         QTRY_COMPARE(s.activeSeat(0),3);
         QCOMPARE(sent.size(),1);
     }
+    void tagHeartbeatSurvivesPartnerTurn() {
+        // srvpro 在无计时房向四个玩家各发两条零秒探测，每人须回一次确认。
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        QByteArray info(20,0);info[5]=2;
+        const auto heartbeat=wire::packet(0x18,QByteArray::fromHex("00000000"))
+            +wire::packet(0x18,QByteArray::fromHex("01000000"));
+        for(int seat:{0,1,2,3,7}) {
+            DuelSession s;
+            QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+            QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+            peer->write(wire::packet(0x12,info)+wire::packet(0x13,QByteArray(1,char(seat)))+wire::packet(0x15)
+                        +wire::packet(1,start(seat==7?0x10:seat/2)));
+            QTRY_VERIFY(s.state().started);
+            QSignalSpy sent(&s,&DuelSession::packetSent);
+            for(int turn=1;turn<=5;++turn) {
+                const int player=(turn-1)%2;
+                QByteArray next=wire::packet(1,QByteArray::fromHex(player?"2801":"2800"));
+                if(turn>1)next+=wire::packet(1,QByteArray::fromHex(player?"a1012300000000000000":"a1002300000000000000"));
+                peer->write(next+heartbeat+chatPacket(8,QString::number(turn)));
+                QTRY_COMPARE(s.chatNotice(),QString::number(turn));
+                QCOMPARE(sent.size(),seat==7?0:1);
+                if(seat!=7)QCOMPARE(sent.takeFirst().first().toInt(),0x15);
+                QCOMPARE(s.info()["timePlayer"].toInt(),-1);
+                QCOMPARE(s.state().turn,turn);
+                QVERIFY(s.active() && s.joined());
+            }
+        }
+    }
+    void tagPartnerClockWhilePresentationQueued() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        QByteArray info(20,0);info[5]=2;info[18]=120;
+        peer->write(wire::packet(0x12,info)+wire::packet(0x13,QByteArray(1,2))+wire::packet(0x15));
+        QTRY_VERIFY(s.inDuel());
+        QSignalSpy sent(&s,&DuelSession::packetSent);
+        peer->write(wire::packet(0x18,QByteArray::fromHex("00000000"))
+                    +wire::packet(0x18,QByteArray::fromHex("01000000"))+chatPacket(8,"ready"));
+        QTRY_COMPARE(s.chatNotice(),QString("ready"));
+        QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.takeFirst().first().toInt(),0x15);
+        QCOMPARE(s.info()["ownTime"].toInt(),120);
+        peer->write(wire::packet(1,start(0)));
+        QTRY_VERIFY(s.state().started);
+        QCOMPARE(s.activeSeat(0),2);
+        s.setPresentationEnabled(true);
+        s.setHandDisplayBusy(true,true);
+        const auto waiting=wire::packet(1,QByteArray(1,3));
+        const auto swap=wire::packet(1,QByteArray::fromHex("a1002300000000000000"));
+        const auto time=wire::packet(0x18,QByteArray::fromHex("00007800"));
+        peer->write(swap+waiting+time+chatPacket(8,"partner"));
+        QTRY_COMPARE(s.chatNotice(),QString("partner"));
+        QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.takeFirst().first().toInt(),0x15);
+        QCOMPARE(s.activeSeat(0),2);
+        s.setHandDisplayBusy(false,false);
+        QTRY_COMPARE(s.activeSeat(0),3);
+        QVERIFY(s.request().isEmpty());
+        peer->write(waiting+wire::packet(0x18,QByteArray::fromHex("01007800"))+chatPacket(8,"opponent"));
+        QTRY_COMPARE(s.chatNotice(),QString("opponent"));
+        QVERIFY(sent.isEmpty());
+        peer->write(swap+time);
+        QTRY_COMPARE(s.activeSeat(0),2);
+        QCOMPARE(sent.size(),1);
+        QCOMPARE(sent.first().first().toInt(),0x15);
+        QVERIFY(s.active() && s.joined());
+    }
     void tagSwapReplacesOnlyPrivateZones() {
         DuelState state;
         state.apply(start(0));state.apply(draw(1,600));

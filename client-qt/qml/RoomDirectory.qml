@@ -17,7 +17,7 @@ Rectangle {
         {id:"mygo-nc",group:"mygo",name:"不检查卡组",host:"mygo.superpre.pro",port:888,parameter:"M,NC"},
         {id:"mygo-ai",group:"mygo",name:"AI对局",host:"mygo.superpre.pro",port:888,parameter:"AI"},
         {id:"mygo-tag",group:"mygo",name:"双打",host:"mygo.superpre.pro",port:888,parameter:"T"},
-        {id:"history",name:"编年史",host:"duel.link",port:2333},
+        {id:"history",name:"编年史",host:"duels.link",port:2333},
         {id:"draft",name:"轮抽",host:"2pick.moecube.com",port:765}
     ]
     property var presets: defaults
@@ -42,7 +42,9 @@ Rectangle {
         const data=client.roomBookmarks()
         readable=!!data.rooms
         pickedIndex=-1
-        presets=data.presets ?? defaults
+        // 编辑其他预设也会存下整份旧目录。只纠正原样保留的编年史，不动个人收藏。
+        presets=data.presets?.map(r=>r.id==="history" && r.name==="编年史" && r.host==="duel.link"
+                                   && r.port===2333 && !r.parameter ? defaults.find(d=>d.id===r.id) : r) ?? defaults
         rooms=data.rooms || []
         saveError=""
         search.text=""

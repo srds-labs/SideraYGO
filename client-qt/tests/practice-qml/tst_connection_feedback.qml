@@ -131,7 +131,7 @@ Item {
                 ["不检查卡组","mygo.superpre.pro","888","M,NC"],
                 ["AI对局","mygo.superpre.pro","888","AI"],
                 ["双打","mygo.superpre.pro","888","T"],
-                ["编年史","duel.link","2333",""],
+                ["编年史","duels.link","2333",""],
                 ["轮抽","2pick.moecube.com","765",""]
             ]
             tryCompare(list,"count",6)
@@ -141,6 +141,10 @@ Item {
                 const button=findChild(list.itemAtIndex(i),"roomRow"+i)
                 compare(button.Accessible.name,expected[i][0])
                 mouseClick(button)
+                if (captureDirectory && i===4) {
+                    wait(250)
+                    grabImage(ui.contentItem).save(captureDirectory+"/history.png")
+                }
                 compare(field("serverAddress").text,expected[i][1])
                 compare(field("roomPort").text,expected[i][2])
                 compare(param.text,expected[i][3])
@@ -162,6 +166,38 @@ Item {
             compare(field("bookmarkRoom").symbol,"star")
             verify(field("bookmarkRoom").enabled)
             compare(client.roomBookmarks().rooms.length,0)
+        }
+        function test_legacyHistoryPreset() {
+            const dialog=findChild(ui,"connectionDialog")
+            const field=name=>findChild(dialog.contentItem,name)
+            const directory=field("roomDirectory")
+            const old={id:"history",name:"编年史",host:"duel.link",port:2333}
+            try {
+                verify(client.saveRoomPresets([old]))
+                verify(client.saveRoomBookmarks([{name:"个人收藏",host:old.host,port:old.port}]))
+                dialog.open();tryCompare(dialog,"opened",true)
+                const list=field("roomList")
+                tryCompare(list,"count",2)
+                mouseClick(findChild(list.itemAtIndex(0),"roomRow0"))
+                compare(field("serverAddress").text,"duels.link")
+                compare(field("roomPort").text,"2333")
+                compare(directory.rooms[0].host,old.host)
+                for(const change of [{name:"自建服"},{host:"example.org"},{port:2334},{parameter:"T"}]) {
+                    const edited=Object.assign({},old,change)
+                    verify(client.saveRoomPresets([edited]))
+                    directory.reload()
+                    compare(directory.presets[0].host,edited.host)
+                }
+                verify(client.saveRoomPresets([]))
+                directory.reload()
+                compare(directory.presets.length,0)
+                directory.restoreDefaults()
+                compare(directory.presets.find(r=>r.id==="history").host,"duels.link")
+                verify(!client.session.active)
+            } finally {
+                client.saveRoomPresets(directory.defaults)
+                client.saveRoomBookmarks([])
+            }
         }
         function test_manageDefaultRooms() {
             ui.requestActivate()
