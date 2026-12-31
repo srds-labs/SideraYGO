@@ -329,7 +329,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 练习和联机的抽卡、准备、主要阶段 1、战斗、主要阶段 2、结束播报各用 400 毫秒。联机回合首阶段保留 180 毫秒，后续阶段 140 毫秒后可接续非询问消息。询问须等当前播报结束。伤害步骤和伤害计算不重新播报，录像仍按原阶段时长与倍速播放。用 `phasePrecedesQuickResponse` 和 `TimedInput::test_sequentialTargetsAndResults` 检查。
 
-练习和联机中，同一效果的对象按消息顺序逐张展示。场上每张闪动 400 毫秒，已展示对象的关联框继续保留。墓地和除外区每张从原牌堆移出 80 毫秒，停稳 400 毫秒，再用 80 毫秒收回。跨区域也等上一张收回再显示下一张，里侧和推测的卡不显示正面。最后一张播完并交帧后再出询问，扣时也不提前。用 `targetsFollowMessageOrderAcrossZones`、`TimedInput::test_revealBeforeChain` 和 `TimedInput::test_sequentialTargetsAndResults` 核对。
+练习和联机中，同一效果的对象按消息顺序逐张展示。场上每张 400 毫秒，洋红边框亮起，四角向内收拢后淡回静态关联框。卡面、底色和攻守保持不变。墓地和除外区每张从原牌堆移出 80 毫秒，停稳 400 毫秒，再用 80 毫秒收回。跨区域也等上一张收回再显示下一张，里侧和推测的卡不显示正面。最后一张播完并交帧后再出询问，扣时也不提前。用 `targetsFollowMessageOrderAcrossZones`、`test_targetFlashByLocation`、`test_stationaryFieldHint`、`TimedInput::test_revealBeforeChain` 和 `TimedInput::test_sequentialTargetsAndResults` 核对。
 
 对方翻开主卡组顶多张牌后，最后一张翻正再计时。2–3 张停留 400 毫秒，4–5 张 500 毫秒，6 张以上 600 毫秒。联机我方扣时可提前接续，翻开的牌进入选卡或排序时直接供点选。回放与观战保留原有 650 毫秒读牌时间。用 `tableResultReadingTimes`、`TimedInput::test_cardChoicePurpose` 和 `TimedInput::test_answerDuringPresentation` 核对。
 

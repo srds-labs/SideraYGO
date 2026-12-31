@@ -32,10 +32,7 @@ AbstractButton {
     property var fieldHint: null
     property var targetHint: fieldHint?.motion === "target" ? fieldHint : null
     readonly property bool showingTarget: targetHint?.departed === true
-    readonly property bool flashingFace: showingTarget && [4, 8].includes(targetHint?.sourceLocation?.location)
-    // 只让卡面和底色一起明暗变化，框、数值和连锁标记保持可读。
-    readonly property real faceOpacity: flashingFace
-        ? 1 - (targetHint.tableTarget ? 0.45 : 250 / 255) * (1 - Math.abs((targetHint.progress * 6) % 2 - 1)) : 1
+    readonly property bool fieldTarget: showingTarget && [4, 8].includes(targetHint?.sourceLocation?.location)
     // 目标常显，来源只在悬停其目标时显示。兼任来源和目标的卡不向下传递高亮。
     readonly property bool isRelationTarget: enabled && !!cardData.instance && !!cardData.targetSources?.length
     readonly property bool relationFocused: enabled && !!cardData.instance && client.hoveredInstance > 0
@@ -149,7 +146,7 @@ AbstractButton {
         }
     }
     background: Rectangle {
-        opacity: surface.image.preparing ? 0 : tile.faceOpacity
+        opacity: surface.image.preparing ? 0 : 1
         radius: tile.stardustBack ? width * 0.04 : 2
         color: tile.emptySlot ? "#151e29" : (tile.concealed ? "#202c3a" : "#283240")
         border.width: 1
@@ -158,7 +155,6 @@ AbstractButton {
     contentItem: CardFace {
         id: surface
         asyncPreview: tile.asyncPreview
-        opacity: tile.faceOpacity
         cardData: tile.cardData
         compact: tile.compact
         showName: tile.showName
@@ -265,7 +261,77 @@ AbstractButton {
         active: tile.visible && (tile.effectActive || (tile.activatable && !tile.chosen))
         sourceComponent: CardActivity { effectActive: tile.effectActive; waveSurface: tile.waveSurface }
     }
-    // 蓝色流光和选择框都在卡外。洋红色角光始终贴着同一条内缘，只有主动悬停才收放。
+    // 只在轮到的场上卡片上加载。框和四角各自绘制一次，随后只移动四角并淡出。
+    Loader {
+        objectName: "targetFocus"
+        anchors.fill: parent
+        z: 3
+        enabled: false
+        active: tile.fieldTarget
+        sourceComponent: Item {
+            id: fx
+            readonly property real u: tile.markerScale
+            readonly property real progress: tile.targetHint?.progress ?? 1
+            readonly property real reach: (9*Math.pow(Math.max(0,1-progress/0.47),2.4)+3)*u
+            readonly property real fade: Math.min(1,(1-progress)/0.34)
+            Canvas {
+                id: rim
+                anchors.fill: parent
+                anchors.margins: -14*fx.u
+                antialiasing: true
+                opacity: fx.fade
+                onPaint: {
+                    const c=getContext("2d")
+                    c.reset()
+                    if(fx.u<=0)return
+                    c.scale(fx.u,fx.u)
+                    c.translate(14,14)
+                    const w=fx.width/fx.u, h=fx.height/fx.u
+                    c.lineJoin="round";c.lineCap="round"
+                    function line(color,alpha,thick) {
+                        c.lineWidth=thick;c.strokeStyle=Qt.alpha(color,alpha);c.stroke()
+                    }
+                    c.beginPath()
+                    c.roundedRect(1,1,w-2,h-2,4,4)
+                    line(Theme.relation,0.13,14)
+                    line(Theme.relation,0.29,9)
+                    line(Theme.relation,0.92,5.2)
+                    line("#fff5fc",0.98,2.1)
+                }
+            }
+            Repeater {
+                model: 4
+                delegate: Canvas {
+                    required property int index
+                    width: 49*fx.u;height:51*fx.u
+                    objectName: "targetCorner-"+index
+                    x: index%2 ? fx.width-width+13*fx.u+fx.reach : -13*fx.u-fx.reach
+                    y: index>=2 ? fx.height-height+13*fx.u+fx.reach : -13*fx.u-fx.reach
+                    antialiasing:true
+                    opacity:fx.fade
+                    onPaint: {
+                        const c=getContext("2d")
+                        c.reset()
+                        if(fx.u<=0)return
+                        c.scale(fx.u,fx.u)
+                        c.translate(index%2?36:13,index>=2?38:13)
+                        c.scale(index%2?-1:1,index>=2?-1:1)
+                        c.lineJoin="round";c.lineCap="round"
+                        c.beginPath()
+                        c.moveTo(0,26);c.lineTo(0,4);c.quadraticCurveTo(0,0,4,0);c.lineTo(22,0)
+                        function stroke(color,alpha,size) {
+                            c.lineWidth=size;c.strokeStyle=Qt.alpha(color,alpha);c.stroke()
+                        }
+                        stroke(Theme.relationShadow,0.8,11)
+                        stroke(Theme.relation,0.23,17)
+                        stroke(Theme.relation,1,8)
+                        stroke("#fff9fe",1,3.5)
+                    }
+                }
+            }
+        }
+    }
+    // 收拢结束后保留静态关系框，只有主动悬停才收放。
     Loader {
         objectName: "cardRelationOutline"
         anchors.fill: parent
@@ -275,8 +341,7 @@ AbstractButton {
         readonly property real pulse: tile.relationFocused ? (Window.window?.relationPulse ?? 0) : 0
         // 只动边框，不改变卡图、蓝色发动流光或点击区域。
         scale: 1 - 0.10 * pulse
-        // 轮到这张卡时才亮框。场上闪卡面，其他区域沿用边框提示。
-        opacity: tile.flashingFace ? 1 : tile.targetHint ? (tile.showingTarget ? tile.targetHint.pulse : 0)
+        opacity: tile.fieldTarget ? 1 : tile.targetHint ? (tile.showingTarget ? tile.targetHint.pulse : 0)
             : tile.trace && !tile.tracedTarget ? 0.28 : 1
         sourceComponent: Canvas {
             antialiasing: true

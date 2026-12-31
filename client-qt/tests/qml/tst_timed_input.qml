@@ -134,7 +134,9 @@ Item {
                 for(const tile of tiles) {
                     tryVerify(()=>tile.showingTarget)
                     compare(tiles.filter(c=>c.showingTarget).length,1)
-                    verify(tile.faceOpacity>=0.55)
+                    compare(tile.contentItem.opacity,1)
+                    compare(tiles.filter(c=>findChild(c,"targetFocus").active).length,1)
+                    verify(!!findChild(tile,"targetCorner-3"))
                     verify(!decline.visible && s.request.serial===undefined)
                 }
                 tryVerify(()=>decline.visible && decline.enabled,2000)

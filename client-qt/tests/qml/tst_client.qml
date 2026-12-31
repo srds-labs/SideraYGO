@@ -5195,17 +5195,33 @@ Item {
             tryVerify(()=>hint.departed && mark.item)
             const cycles=onField?3:1
             const inset=mark.item.inset
+            const focus=findChild(tile,"targetFocus")
+            compare(focus.active,onField)
+            const corners=onField?[0,1,2,3].map(i=>findChild(focus,"targetCorner-"+i)):[]
+            let initial
             for(let step=0;step<=cycles*2;step++) {
                 hint.progress=step/(cycles*2)
                 fuzzyCompare(mark.opacity,!onField && step%2?0.15:1,0.001)
                 compare(mark.scale,1)
                 compare(mark.item.inset,inset)
                 compare(tile.opacity,1)
-                const face=onField && step%2?5/255:1
-                fuzzyCompare(tile.contentItem.opacity,face,0.001)
-                fuzzyCompare(tile.background.opacity,face,0.001)
+                compare(tile.contentItem.opacity,1)
+                compare(tile.background.opacity,1)
+                if(onField) {
+                    if(step===0)initial=corners.map(c=>Qt.point(c.x,c.y))
+                    for(let i=0;i<4;i++) {
+                        const c=corners[i]
+                        if(step===3) {
+                            verify(i%2?c.x<initial[i].x:c.x>initial[i].x)
+                            verify(i>=2?c.y<initial[i].y:c.y>initial[i].y)
+                        }
+                        if(step<=3)compare(c.opacity,1)
+                        if(step===6)compare(c.opacity,0)
+                    }
+                }
             }
             animation.clear()
+            verify(!focus.active)
             if(slide)verify(!tile.visible)
             compare(resting.contentItem.opacity,1)
             const settled=findChild(resting,"cardRelationOutline")
@@ -5255,7 +5271,7 @@ Item {
             const pos={location:4,player:data.opponent?1:0,sequence:0,position:1}
             animation.play({kind:data.kind,from:pos,to:pos,card:card,fromCard:card,duration:1000})
             tryVerify(()=>animation.flights[0].departed)
-            if(data.kind==="target")tryVerify(()=>tile.faceOpacity<0.5)
+            if(data.kind==="target")tryVerify(()=>!!findChild(tile,"targetCorner-3"))
             waitForRendering(animation,100)
             compare(findChild(tile,"negationFilter").item,tone)
             const during=grabImage(ui.contentItem)
@@ -5266,7 +5282,7 @@ Item {
                 let changed=false
                 for(let y=cy-5;y<cy+5;y++) for(let x=cx-9;x<cx+9;x++)
                     if(before.pixel(x,y)!==during.pixel(x,y))changed=true
-                compare(changed,data.kind==="target" && id==="card-990",id+" 只有取对象时的卡面应该闪烁")
+                verify(!changed,id+" 取对象和效果提示期间卡面与攻守保持不变")
             }
             verify(data.kind==="target"?tile.showingTarget:tile.effectActive)
             animation.clear()
