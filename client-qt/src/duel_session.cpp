@@ -1694,9 +1694,10 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 const auto hand=state_.locationOf(id);
                 // 实战中自己已知的牌只需亮明，旁观和回放仍留足读牌时间。
                 const bool brief=knownOwnHand && !replayMode_ && !observer();
-                // 连同手牌发动，双方分别用 500 / 1000 ms。移入和收回各占一段，中央留给读牌。
+                // 只计算这张手牌在中央停稳的时间，飞入、收回和上一张发动卡另计。
                 const int travel=brief?70:110;
-                const int duration=interactive?(brief?300:600):(brief?320:680);
+                const int dwell=p==state_.perspectivePlayer?500:1000;
+                const int duration=interactive?dwell+2*travel:(brief?320:680);
                 events.append(QVariantMap{{"kind","reveal"},{"style","activationReveal"},{"duration",duration},{"brief",brief},
                     {"travel",interactive?travel:0},
                     {"from",hand},{"to",hand},{"fromCard",from},{"card",card}});

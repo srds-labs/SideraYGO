@@ -3036,13 +3036,20 @@ Item {
                 const reveal=layer.flights.find(f=>f.activationReveal)
                 const travel=findChild(reveal,"cardFlightTravel")
                 travel.pause()
-                compare(reveal.duration,data.own?300:600)
+                compare(reveal.duration,data.own?640:1220)
                 compare(reveal.revealBack,!data.own)
-                fuzzyCompare(reveal.revealTravel*reveal.duration,data.own?70:110,0.1)
-                reveal.progress=0.1
+                const flightMs=data.own?70:110, dwellMs=data.own?500:1000
+                fuzzyCompare(reveal.revealTravel*reveal.duration,flightMs,0.1)
+                reveal.progress=(flightMs-5)/reveal.duration
                 verify(reveal.displayLift<1)
-                reveal.progress=0.25
-                compare(reveal.displayLift,1)
+                for(const ms of [flightMs+1,flightMs+dwellMs-1]) {
+                    reveal.progress=ms/reveal.duration
+                    compare(reveal.displayLift,1)
+                    verify(reveal.showingFinal)
+                    compare(reveal.shownBack,0)
+                }
+                reveal.progress=(flightMs+dwellMs+5)/reveal.duration
+                verify(reveal.displayLift<1)
                 reveal.progress=0.5
                 verify(reveal.showingFinal)
                 compare(reveal.presentedCard.cardData.code,shown)

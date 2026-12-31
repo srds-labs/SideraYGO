@@ -321,7 +321,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 手牌发动时，已公开的实例在手牌行抬起。练习和联机中，我方发动大图用 200 毫秒，对方用 400 毫秒。若随后还要展示另一张手牌，先播完发动卡并交帧，再开始下一张。普通发动后没有额外展示时，仍允许输入和后续演出提前接续。用 `test_zHandActivationYieldsCenter` 检查选择展示卡、普通询问与连续发动。
 
-在 `MSG_CHAINING` 到 `MSG_CHAINED` 之间，发动方重复公开发动卡自身时不重播。单独展示另一张手牌时，我方已知牌移入和收回各用 70 毫秒，停稳 160 毫秒。对方或未知牌移入和收回各用 110 毫秒，停稳 380 毫秒。通常两张手牌合计我方 500 毫秒、对方 1000 毫秒，不含交帧和后续取对象。观战和原速回放仍用 680 毫秒。只有发动卡入链，回手后的连锁询问列出两张卡名，原手牌按实例亮框。洗牌或离区后只保留展示的名字，推测位置不亮框。用 `activationRevealUsesInstancesAndDeclarationWindow` 和 `test_zHandActivationAndReveal` 检查同名实例、洗手、录像倍速和翻面。
+在 `MSG_CHAINING` 到 `MSG_CHAINED` 之间，发动方重复公开发动卡自身时不重播。单独展示另一张手牌时，从卡面在中央停稳开始计时。我方停留 500 毫秒，对方停留 1000 毫秒。飞入和收回另计，我方已知牌各用 70 毫秒，其他牌各用 110 毫秒。发动卡时长不变。观战和原速回放仍用 680 毫秒。只有发动卡入链，回手后的连锁询问列出两张卡名，原手牌按实例亮框。洗牌或离区后只保留展示的名字，推测位置不亮框。用 `activationRevealUsesInstancesAndDeclarationWindow` 和 `test_zHandActivationAndReveal` 检查同名实例、洗手、录像倍速和翻面。
 
 收到我方计时包仍立即确认，计时照常进行。展示另一张手牌时，即使我方已扣时，也须等这张牌完整回手并交帧后再推进场面和询问。聊天与计时确认不排队。普通操作保留提前放行，手动确认公开卡仍须点选。用 `TimedInput::test_revealBeforeChain` 暂停发动和回手动画，核对双方正常播放、发动中扣时与展示中扣时。用 `ownClockPreemptsQueuedAnimations` 和 `TimedInput::test_answerDuringPresentation` 验证其他动画不延迟操作。
 
