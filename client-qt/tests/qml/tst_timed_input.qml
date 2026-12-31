@@ -67,7 +67,8 @@ Item {
             }
         }
         function test_revealBeforeChain_data() {
-            return [{tag:"我方展示",side:"00"},{tag:"对方展示",side:"01"}]
+            return [{tag:"我方展示时扣时",side:"00",clock:"hand"},{tag:"对方发动时扣时",side:"01",clock:"source"},
+                    {tag:"我方正常展示",side:"00"},{tag:"对方正常展示",side:"01"}]
         }
         function test_revealBeforeChain(data) {
             client.enableHome()
@@ -93,18 +94,35 @@ Item {
                 testDriver.enablePracticeAnimations()
                 send("46"+le(23434538)+side+"020000"+side+"0200"+le(23434538*16)+"01")
                 tryVerify(()=>!!layer.handActivation)
+                const decline=item("chainDecline"), source=item("chainQuestionSource")
+                const timeline=findChild(layer.handActivation,"showCardTimeline")
+                compare(layer.handActivation.duration,side==="00"?720:880)
+                timeline.pause()
                 send("1f000101"+le(10045474)+side+"0201")
+                if(data.clock==="source")testDriver.roomPacket(0x18,"00000500")
+                wait(240)
+                verify(layer.handActivation && !layer.handActivation.raised)
+                verify(!layer.flights.some(f=>f.activationReveal))
+                verify(!decline.visible && s.request.serial===undefined)
+                timeline.resume()
                 tryVerify(()=>layer.flights.some(f=>f.activationReveal))
+                verify(!layer.handActivation)
                 const reveal=layer.flights.find(f=>f.activationReveal)
-                findChild(reveal,"cardFlightTravel").pause()
-                reveal.progress=0.5
-                // 模拟显示大图的中途就开始扣时。可响应的是另一张手牌。
+                const travel=findChild(reveal,"cardFlightTravel")
+                compare(reveal.duration,side==="00"?1020:1220)
+                tryVerify(()=>reveal.displayLift===1)
+                travel.pause()
                 send("5303000401000004020000040300")
                 send("4701")
-                testDriver.roomPacket(0x18,"00000500")
+                if(data.clock==="hand")testDriver.roomPacket(0x18,"00000500")
                 send("10000101"+"00".repeat(10)+le(14558127)+"00020200"+le(0))
-                const decline=item("chainDecline"), source=item("chainQuestionSource")
-                tryVerify(()=>decline.visible && decline.enabled,500)
+                if(data.clock)tryVerify(()=>s.info.timePlayer===0)
+                // 暂停到标称时长之后，确认由真正的回手帧放行。
+                wait(reveal.duration+80)
+                verify(reveal.showingFinal && !decline.visible && s.request.serial===undefined)
+                compare(layer.targetHints.length,0)
+                travel.resume()
+                tryVerify(()=>decline.visible && decline.enabled,2000)
                 verify(!layer.flights.some(f=>f.activationReveal))
                 verify(!layer.handActivation)
                 compare(layer.targetHints.length,3)

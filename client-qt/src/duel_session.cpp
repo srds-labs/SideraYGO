@@ -608,6 +608,7 @@ void DuelSession::receive() {
             }
             const bool move=presentationEnabled_ && op==1 && data.size()>1 && data[1]==50;
             const bool queued=move || (presentationEnabled_ && presentationTimer_.isActive())
+                || waitsForHand(op==1 && data.size()>1 ? quint8(data[1]) : -1)
                 || request_.value("localOnly").toBool() || !pendingPresentation_.isEmpty();
             if(ordered && queued) {
                 if(pendingPresentation_.size()>=4096) throw Error("待播放决斗消息过多");
@@ -619,8 +620,19 @@ void DuelSession::receive() {
         if(incoming_.size()>65537) throw Error("网络缓冲区超过限制");
     } catch(const Error& e) {fail(QString::fromUtf8(e.what()));}
 }
+void DuelSession::setHandDisplayBusy(bool busy,bool revealing) {
+    showingSource_=busy && !revealing;
+    showingHand_=busy && revealing;
+    // 交帧回调中不直接重入 QML。旧局已退出时队列已清空。
+    if(!busy && !pendingPresentation_.isEmpty())
+        QTimer::singleShot(0,this,&DuelSession::drainPresentation);
+}
+bool DuelSession::waitsForHand(int message) const {
+    // 发动卡仅拦住随后的公开，普通响应仍可直接操作。展示另一张牌时等它回手。
+    return presentationEnabled_ && (showingHand_ || (showingSource_ && message==31));
+}
 void DuelSession::startPresentationTimer(int duration,bool moving) {
-    // 计时与询问可能分包。直到我方答复前，后到的动作也不得重新拦住输入。
+    // 计时与询问可能分包。计时后不加固定等待，亮牌交帧由 waitsForHand 单独保护。
     if(duration<=0 || ownClockRunning())return;
     // 练习和观战保留实体落地的交帧保护。联机不能让渲染延迟延长等待。
     waitingForLanding_=moving && animationBusy_ && !livePlayer();
@@ -631,6 +643,8 @@ void DuelSession::drainPresentation() {
     try {
         QVariantList landingCues;
         while(active_ && !presentationTimer_.isActive() && (drainingDisconnect_ || !request_.value("localOnly").toBool()) && !pendingPresentation_.isEmpty()) {
+            const auto& front=pendingPresentation_.constFirst();
+            if(waitsForHand(front.first==1 && !front.second.isEmpty() ? quint8(front.second[0]) : -1))break;
             if(presentationEnabled_ && !skipWatchPresentation() && presentMoveBatch()) {
                 if(ownClockRunning())continue;
                 break;
@@ -1550,7 +1564,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 show["handActivation"]=true;
                 show["from"]=state_.locationOf(card.value("instance").toInt());
                 const bool own=p==state_.perspectivePlayer;
-                show["duration"]=interactive?(own?360:620):430;
+                show["duration"]=interactive?(own?720:880):430;
                 show["hold"]=livePlayer()?(own?100:160):335;
             }
             events.append(show);
@@ -1680,9 +1694,10 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
                 const auto hand=state_.locationOf(id);
                 // 实战中自己已知的牌只需亮明，旁观和回放仍留足读牌时间。
                 const bool brief=knownOwnHand && !replayMode_ && !observer();
-                const int duration=interactive?(brief?280:620):(brief?320:680);
+                // 保留完整的静止读牌段，两端各用 160 ms 移入、收回。
+                const int duration=interactive?(brief?1020:1220):(brief?320:680);
                 events.append(QVariantMap{{"kind","reveal"},{"style","activationReveal"},{"duration",duration},{"brief",brief},
-                    {"travel",interactive?(brief?80:120):0},
+                    {"travel",interactive?160:0},
                     {"from",hand},{"to",hand},{"fromCard",from},{"card",card}});
                 continue;
             }
