@@ -31,24 +31,41 @@ Item {
     readonly property int bottomInset: 6
     readonly property int zoneGap: 6
 
-    // 组卡与换备随窗口调整，排行和自定义起手固定十列卡宽、四行主卡。
-    readonly property int spanCount: {
-        if (readOnly || opening || !Window.window) return 10
-        const aspect = Window.window.width / Math.max(1, Window.window.height)
-        return aspect < 0.69 ? 5 : aspect < 0.93 ? 6 : aspect < 1.17 ? 7 : aspect < 1.46 ? 8 : 10
-    }
-    readonly property int mainRows: Math.ceil(40 / spanCount)
-    readonly property int otherRows: spanCount === 10 ? 1 : spanCount >= 7 ? 2 : 3
-    readonly property int totalRows: mainRows + 2 * otherRows
-    // 各区行数不随张数变化，超量时只压缩横向步长。
-    readonly property int rowGaps: totalRows - 3
+    // 先扣掉统计栏和分区留白，再比较每种排法能完整显示的卡宽。
+    // 用标准的 40 / 15 / 15 预留行数，移卡时只改变区内步长。
     readonly property int sectionInsets: 3 * (heading + bottomInset) + 2 * zoneGap
     readonly property int available: height - sectionInsets
-    readonly property int maximumCard: Math.floor(Math.floor((available - rowGaps * gap) / totalRows) * 177 / 254)
-    readonly property int widthLimit: Math.floor((width - rail - 2 * inset - (spanCount - 1) * gap) / spanCount)
-    readonly property int tileWidth: Math.max(10, Math.min(maximumCard, widthLimit))
-    // 只读牌表横向先受限时，按实际卡高收紧分区，避免把多余空间分摊到行间。
-    implicitHeight: readOnly ? totalRows * Math.ceil(widthLimit * 254 / 177) + rowGaps * gap + sectionInsets : 0
+    function widthFor(columns) {
+        return Math.floor((width - rail - 2 * inset - (columns - 1) * gap) / columns)
+    }
+    function heightLimitFor(rows) {
+        return Math.floor(Math.floor((available - (rows - 3) * gap) / rows) * 177 / 254)
+    }
+    readonly property var layoutPlan: {
+        // 排行按十列宽度计算自身高度，自定义起手也沿用固定的四行。
+        if (readOnly || opening) return { columns: 10, other: 1 }
+        let bestWidth = 0
+        let best = { columns: 10, other: 1 }
+        // 40 张主卡不叠放。额外和副卡各 15 张时，至少露出约三分之二的卡面。
+        for (const columns of [10, 8, 7, 6, 5, 4]) {
+            const main = Math.ceil(40 / columns)
+            const other = columns === 10 ? 1 : columns >= 6 ? 2 : 3
+            const size = Math.min(widthFor(columns), heightLimitFor(main + 2 * other))
+            if (size <= bestWidth) continue
+            bestWidth = size
+            // 卡宽不变就尽量多排一行，避免副卡相互遮挡。
+            const spread = Math.ceil(15 / columns)
+            best = { columns, other: heightLimitFor(main + 2 * spread) >= size ? spread : other }
+        }
+        return best
+    }
+    readonly property int spanCount: layoutPlan.columns
+    readonly property int mainRows: Math.ceil(40 / spanCount)
+    readonly property int otherRows: layoutPlan.other
+    readonly property int totalRows: mainRows + 2 * otherRows
+    readonly property int rowGaps: totalRows - 3
+    readonly property int tileWidth: Math.max(10, Math.min(heightLimitFor(totalRows), widthFor(spanCount)))
+    implicitHeight: readOnly ? totalRows * Math.ceil(widthFor(10) * 254 / 177) + rowGaps * gap + sectionInsets : 0
     readonly property int tileHeight: Math.round(tileWidth * 254 / 177)
     readonly property int rowGap: Math.max(gap, Math.min(opening ? 9 : 14,
         Math.floor((available - totalRows * tileHeight) / rowGaps)))
