@@ -69,6 +69,13 @@ FocusScope {
     property string title: (fromReplay && !String(editor.file) ? replayTitle : editor.title) + (editor.dirty ? " *" : "")
     readonly property bool opened: visible
     property alias contentItem: editorContent
+    // 等待对手时编辑器已经收起，仍按当前牌桌尺寸确定公开卡的上限。
+    function sideTileWidth(w, h) {
+        const gridWidth = w - 2 * editorContent.sideMargin(w, h)
+        const gridHeight = h - 2 * (editorContent.anchors.margins + editorContent.spacing)
+            - sideHeader.Layout.minimumHeight - submitSide.implicitHeight
+        return deckAreas.sideTileWidth(gridWidth, gridHeight)
+    }
     signal closed()
     signal seriesRequested(string name, int code)
     visible:false;z:30
@@ -279,8 +286,9 @@ FocusScope {
         anchors.fill: parent
         anchors.margins: 12
         // 超宽牌桌上让数量、卡片和操作栏仍靠在一起。
-        readonly property real maximumWidth: dialog.editor.siding ? dialog.height * 1.16 : 2000
-        anchors.leftMargin: Math.max(12, Math.round((dialog.width - maximumWidth) / 2))
+        function sideMargin(w, h) { return Math.max(12, Math.round((w - h * 1.16) / 2)) }
+        anchors.leftMargin: dialog.editor.siding ? sideMargin(dialog.width, dialog.height)
+            : Math.max(12, Math.round((dialog.width - 2000) / 2))
         anchors.rightMargin: anchors.leftMargin
         spacing: 10
 
@@ -510,6 +518,7 @@ FocusScope {
         }
         RowLayout {
             Layout.fillWidth: true
+            id: sideHeader
             visible: dialog.editor.siding
             spacing: 16
             Layout.minimumHeight: 26; Layout.maximumHeight: 26
@@ -735,6 +744,7 @@ FocusScope {
             DeckAction { objectName: "sortSideButton"; symbol: "sort"; text: "排序"; enabled: !dialog.session.sideSubmitted; onClicked: dialog.editor.sort() }
             Item { Layout.fillWidth: true }
             DeckAction {
+                id: submitSide
                 objectName: "submitSideButton"
                 symbol: "confirm"; text: "换备完成"
                 enabled: dialog.editor.sideValid && !dialog.session.sideSubmitted

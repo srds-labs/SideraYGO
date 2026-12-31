@@ -22,9 +22,12 @@ Item {
     readonly property var sections: !hasSlots ? [] : readOnly ? previewSections : opening ? opening.sections : editor.sections
     readonly property int gap: opening && height >= 760 ? 5 : 4
     readonly property int inset: 7
+    function sideRail(w) {
+        return Math.round(Math.max(72, Math.min(88, 72 + (w - 600) * 0.1)))
+    }
     readonly property int rail: {
         if (opening) return width < 620 ? 72 : 88
-        if (editor?.siding) return Math.round(Math.max(72, Math.min(88, 72 + (width - 600) * 0.1)))
+        if (editor?.siding) return sideRail(width)
         return Math.round(Math.max(64, Math.min(88, 64 + (width - 688) * 0.075)))
     }
     readonly property int heading: 6
@@ -35,37 +38,41 @@ Item {
     // 用标准的 40 / 15 / 15 预留行数，移卡时只改变区内步长。
     readonly property int sectionInsets: 3 * (heading + bottomInset) + 2 * zoneGap
     readonly property int available: height - sectionInsets
-    function widthFor(columns) {
-        return Math.floor((width - rail - 2 * inset - (columns - 1) * gap) / columns)
+    function widthFor(columns, span) {
+        return Math.floor((span - 2 * inset - (columns - 1) * gap) / columns)
     }
-    function heightLimitFor(rows) {
-        return Math.floor(Math.floor((available - (rows - 3) * gap) / rows) * 177 / 254)
+    function heightLimitFor(rows, room) {
+        return Math.floor(Math.floor((room - (rows - 3) * gap) / rows) * 177 / 254)
     }
-    readonly property var layoutPlan: {
-        // 排行按十列宽度计算自身高度，自定义起手也沿用固定的四行。
-        if (readOnly || opening) return { columns: 10, other: 1 }
-        let bestWidth = 0
-        let best = { columns: 10, other: 1 }
+    function adaptiveLayout(span, room) {
+        let best = { columns: 10, other: 1, tile: 10 }
         // 40 张主卡不叠放。额外和副卡各 15 张时，至少露出约三分之二的卡面。
         for (const columns of [10, 8, 7, 6, 5, 4]) {
             const main = Math.ceil(40 / columns)
             const other = columns === 10 ? 1 : columns >= 6 ? 2 : 3
-            const size = Math.min(widthFor(columns), heightLimitFor(main + 2 * other))
-            if (size <= bestWidth) continue
-            bestWidth = size
+            const size = Math.min(widthFor(columns, span), heightLimitFor(main + 2 * other, room))
+            if (size <= best.tile) continue
             // 卡宽不变就尽量多排一行，避免副卡相互遮挡。
             const spread = Math.ceil(15 / columns)
-            best = { columns, other: heightLimitFor(main + 2 * spread) >= size ? spread : other }
+            best = { columns, tile: size, other: heightLimitFor(main + 2 * spread, room) >= size ? spread : other }
         }
         return best
     }
+    function sideTileWidth(w, h) {
+        return adaptiveLayout(w - sideRail(w), h - sectionInsets).tile
+    }
+    // 排行按十列宽度计算自身高度，自定义起手也沿用固定的四行。
+    readonly property var layoutPlan: readOnly || opening
+        ? { columns: 10, other: 1 }
+        : adaptiveLayout(width - rail, available)
     readonly property int spanCount: layoutPlan.columns
     readonly property int mainRows: Math.ceil(40 / spanCount)
     readonly property int otherRows: layoutPlan.other
     readonly property int totalRows: mainRows + 2 * otherRows
     readonly property int rowGaps: totalRows - 3
-    readonly property int tileWidth: Math.max(10, Math.min(heightLimitFor(totalRows), widthFor(spanCount)))
-    implicitHeight: readOnly ? totalRows * Math.ceil(widthFor(10) * 254 / 177) + rowGaps * gap + sectionInsets : 0
+    readonly property int tileWidth: layoutPlan.tile ?? Math.max(10,
+        Math.min(heightLimitFor(totalRows, available), widthFor(spanCount, width - rail)))
+    implicitHeight: readOnly ? totalRows * Math.ceil(widthFor(10, width - rail) * 254 / 177) + rowGaps * gap + sectionInsets : 0
     readonly property int tileHeight: Math.round(tileWidth * 254 / 177)
     readonly property int rowGap: Math.max(gap, Math.min(opening ? 9 : 14,
         Math.floor((available - totalRows * tileHeight) / rowGaps)))
