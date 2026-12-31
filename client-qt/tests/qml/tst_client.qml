@@ -999,7 +999,10 @@ Item {
             for(const count of [40,41,42,43,47,60]) {
                 while(client.deckEditor.data.main.length<count)verify(client.deckEditor.add(89631139,0))
                 dialog.open()
-                for(const [width,height,span,mainRows,sideRows] of [[1100,760,8,5,2],[1440,940,10,4,1],[1920,1080,10,4,1]]) {
+                for(const [width,height,span,mainRows,sideRows] of [
+                    [1100,760,10,4,2],[1440,940,10,4,2],[1440,1080,8,5,2],
+                    [1440,1920,6,7,2],[1440,2560,5,8,3],[1920,1080,10,4,1]
+                ]) {
                     ui.width=width;ui.height=height
                     waitForRendering(ui.contentItem)
                     verify(!item("chatPanel").visible && !item("centerOverlay").visible)
@@ -1018,7 +1021,8 @@ Item {
                         const corner=last.mapToItem(grid,last.width,last.height)
                         verify(corner.x<=grid.width+0.01 && corner.y<=grid.height+0.01 && grid.contentHeight<=grid.height+1,"卡组应完整可见")
                         compare(card(total-1).x,card((total-1)%columns).x,"末排与首排对齐")
-                        const lastRow=columns*(rows-1)
+                        // 竖屏预留的行可能未用满，检查最后一张所在行的起点。
+                        const lastRow=columns*Math.floor((total-1)/columns)
                         compare(card(lastRow).x,0)
                         compare(card(total-1).y,card(lastRow).y)
                         if(columns===span)verify(card(1).x-first.width>=3 && card(1).x-first.width<=5)
@@ -11444,7 +11448,24 @@ Item {
                 mouseClick(card(zone,i),5,5,Qt.LeftButton,Qt.ShiftModifier)
                 waitForRendering(ui.contentItem)
             }
-            for(const [width,height,compact] of [[1100,760,true],[2560,1377,false]]) {
+            // 同宽窗口逐步拉高，按屏幕上的实际卡宽比较，包含界面缩放。
+            let landscapeWidth = 0
+            for (const [height,columns,otherRows] of [[810,10,1],[1000,10,1],[1080,10,2],[1440,8,2],[1920,7,2],[2560,6,2]]) {
+                ui.width=1440;ui.height=height;waitForRendering(ui.contentItem)
+                const first=card(0,0)
+                const visibleWidth=first.mapToItem(ui.contentItem,first.width,0).x-first.mapToItem(ui.contentItem,0,0).x
+                if (height===810) landscapeWidth=visibleWidth
+                verify(landscapeWidth>0 && visibleWidth>=landscapeWidth,"换备卡图不应小于同宽 16:9 窗口")
+                compare(item("editorZone-0").columns,columns)
+                for (const zone of [1,2]) {
+                    const grid=item("editorZone-"+zone)
+                    compare(grid.rows,otherRows)
+                    verify(grid.step>=first.width*0.65,"额外和副卡保留足够的可点击区域")
+                    const last=card(zone,14)
+                    verify(last.mapToItem(grid,last.width,last.height).y<=grid.height+0.01)
+                }
+            }
+            for(const [width,height,compact] of [[1100,760,false],[1440,1440,true],[2560,1377,false]]) {
                 ui.width=width;ui.height=height;waitForRendering(ui.contentItem)
                 const bounds=positions(),main=item("editorZone-0"),extra=item("editorZone-1"),side=item("editorZone-2")
                 const [sx,sy,sw,sh]=boundsOf(sort,dialog),[rx,ry,rw,rh]=boundsOf(reset,dialog)
@@ -11476,7 +11497,7 @@ Item {
                 compare(client.deckEditor.data.extra[15],23995346)
                 verify(extra.contentHeight<=extra.height);compare(positions(),bounds)
                 wait(150)
-                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/side-pending-"+size[0]+".png")
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/side-pending-"+width+".png")
                 mouseClick(card(1,0),5,5,Qt.RightButton)
                 waitForRendering(ui.contentItem)
                 shift(0,0);tryCompare(submit,"enabled",true)
