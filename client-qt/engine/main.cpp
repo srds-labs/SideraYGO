@@ -28,7 +28,7 @@ int main(int argc,char** argv) {
         const auto work=option("--work");if(work.isEmpty() || !QDir().mkpath(work) || !QDir::setCurrent(work))throw std::runtime_error("无法创建本机房间工作目录");
         WSADATA sockets{};if(WSAStartup(MAKEWORD(2,2),&sockets))throw std::runtime_error("网络初始化失败");
         evthread_use_windows_threads();
-        if(!ygo::NetServer::StartServer(port))throw std::runtime_error("本机端口已被占用，无法创建房间");
+        if(!ygo::NetServer::StartServer(port,args.contains("--loopback")))throw std::runtime_error("本机端口已被占用，无法创建房间");
         std::printf("READY\n");std::fflush(stdout);
         // 父客户端关闭写端即结束后台服务，不遗留无人管理的房间进程。
         std::thread([]{while(std::getchar()!=EOF){} std::_Exit(0);}).detach();

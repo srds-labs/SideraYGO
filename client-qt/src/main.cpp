@@ -1,4 +1,7 @@
 #include "client_controller.h"
+#ifdef Q_OS_WIN
+#include "practice_pipe.h"
+#endif
 #include "card_tone_provider.h"
 #include "card_picture_provider.h"
 #include "app_identity.h"
@@ -30,6 +33,21 @@
 #include <memory>
 
 int main(int argc, char* argv[]) {
+#ifdef Q_OS_WIN
+    bool nativeMcp=false,showMcp=false,attachMcp=false;
+    for(int i=1;i<argc;++i) {
+        if(!std::strcmp(argv[i],"--mcp"))nativeMcp=true;
+        if(!std::strcmp(argv[i],"--show"))showMcp=true;
+        if(!std::strcmp(argv[i],"--attach"))attachMcp=true;
+    }
+    if(attachMcp)return nativeMcp?sidera::LocalPractice::relay():2;
+    if(nativeMcp && !showMcp) {
+        qputenv("QT_QPA_PLATFORM","offscreen");
+        qputenv("QT_QUICK_BACKEND","software");
+    }
+#else
+    constexpr bool nativeMcp=false;
+#endif
     const bool renderVideo=argc>1 && std::strcmp(argv[1],"--render-replay")==0;
     if(renderVideo) {
         qputenv("QT_QPA_PLATFORM","offscreen");
@@ -57,6 +75,14 @@ int main(int argc, char* argv[]) {
     QQuickStyle::setStyle("Basic");
     if(renderVideo)return sidera::renderReplayVideo(app.arguments());
     QCommandLineParser parser;
+#ifdef Q_OS_WIN
+    parser.addOption({"mcp-profile",QStringLiteral("MCP 隔离测试的卡组和录像目录，需同时指定 --data-root"),"directory"});
+    parser.addOption({"agent-pipe", QStringLiteral("MCP 本地练习子进程")});
+    parser.addOption({"mcp", QStringLiteral("内置 MCP 标准输入输出服务")});
+    parser.addOption({"show", QStringLiteral("显示 MCP 练习窗口")});
+    parser.addOption({"allow-mcp", QStringLiteral("本次运行允许本地 AI 连接练习窗口")});
+    parser.addOption({"allow-room-mcp", QStringLiteral("配合 --allow-mcp，仅本次运行允许 AI 操作自定义联机房间")});
+#endif
     parser.setApplicationDescription(QStringLiteral("Sidera YGO — SRDS"));
     parser.addOptions({{"help", QStringLiteral("显示帮助")},
                        {"resource-home", QStringLiteral("Sidera 自有资源和玩家数据目录"), "directory"},
@@ -88,6 +114,29 @@ int main(int argc, char* argv[]) {
         qWarning("连接需要指定服务器，且不能同时运行示例场面测试"); return 2;
     }
     QString root = parser.value("data-root");
+    const bool agent = nativeMcp || app.arguments().contains("--agent-pipe");
+    QString mcpHome, testProfile;
+#ifdef Q_OS_WIN
+    if(parser.isSet("mcp-profile")) {
+        if(root.isEmpty() || parser.value("mcp-profile").isEmpty() || parser.isSet("join")
+           || (!agent && (!parser.isSet("allow-mcp") || !parser.isSet("offline"))))return 2;
+        testProfile=QDir(parser.value("mcp-profile")).absolutePath();
+    }
+#endif
+    if(nativeMcp) {
+        if(parser.isSet("agent-pipe") || parser.isSet("join") || parser.isSet("connection-check")
+            || parser.isSet("update-resources") || parser.isSet("repair-resources"))return 2;
+        if(root.isEmpty()) {
+            mcpHome=sidera::resourceHomeForRuntime(QCoreApplication::applicationDirPath());
+            try {
+                root=sidera::activeResourceRoot(mcpHome);
+                if(root.isEmpty() || sidera::activeSuperPreRoot(mcpHome).isEmpty()) {
+                    qWarning("Start Sidera normally to install resources first.");return 2;
+                }
+                sidera::validateResourceLocation(mcpHome+"/user/deck");
+            } catch(const std::exception& e){qWarning("%s",e.what());return 2;}
+        }
+    } else if(agent && (root.isEmpty() || !parser.isSet("offline") || parser.isSet("join"))) return 2;
     QString managedHome;
     std::unique_ptr<QLockFile> resourceSession;
     std::unique_ptr<sidera::ResourceUpdate> backgroundResources, replayCompatibility;
@@ -123,7 +172,7 @@ int main(int argc, char* argv[]) {
     }
     if(root.isEmpty())root=QCoreApplication::applicationDirPath();
     std::unique_ptr<QTemporaryDir> smokeProfile;
-    if(parser.isSet("smoke-test") || parser.isSet("home-smoke-test")){
+    if(agent || !testProfile.isEmpty() || parser.isSet("smoke-test") || parser.isSet("home-smoke-test")){
         // 无人值守验收不读取/迁移正式账号，也不更改用户的卡组选择。
         smokeProfile=std::make_unique<QTemporaryDir>();if(!smokeProfile->isValid())return 2;
         QCoreApplication::setOrganizationName("SRDS.Tests");QCoreApplication::setApplicationName("SideraSmoke");
@@ -154,8 +203,15 @@ int main(int argc, char* argv[]) {
         const auto cache=managedHome.isEmpty()?QStandardPaths::writableLocation(QStandardPaths::CacheLocation):managedHome;
         controller.cardDisplay()->initialize(cache+"/card-display",parser.isSet("offline"));
     }
+    if(!testProfile.isEmpty())controller.setManagedUserRoot(testProfile,sidera::MyCardLibrary{});
     controller.duelSession().setPresentationEnabled(true);
-    if(managedHome.isEmpty())controller.loadData(QUrl::fromLocalFile(root));
+    if(!mcpHome.isEmpty()) {
+        controller.setManagedUserRoot(smokeProfile->path());
+        if(!controller.loadResources(QUrl::fromLocalFile(root),sidera::activeSuperPreRoot(mcpHome),
+                                     sidera::replayScriptRoot(mcpHome)))return 2;
+    } else if(managedHome.isEmpty()) {
+        if(!controller.loadData(QUrl::fromLocalFile(root)) && agent)return 2;
+    }
     else {
         try {
             if(!controller.loadResources(QUrl::fromLocalFile(root),sidera::activeSuperPreRoot(managedHome),
@@ -168,6 +224,27 @@ int main(int argc, char* argv[]) {
             return startupFailure(QStringLiteral("无法访问游戏资源，请检查资源目录后重试。"));
         }
     }
+#ifdef Q_OS_WIN
+    QQmlPropertyMap localMcp;
+    localMcp.insert("available",false);
+    std::unique_ptr<sidera::PracticePipe> practicePipe;
+    if(agent) {
+        QString decks;
+        if(nativeMcp)decks=mcpHome.isEmpty()?controller.deckDirectory().toLocalFile():mcpHome+"/user/deck";
+        practicePipe=std::make_unique<sidera::PracticePipe>(controller,decks);
+        if(QGuiApplication::platformName()=="offscreen") {
+            controller.duelSession().setPresentationEnabled(false);
+            return app.exec();
+        }
+    } else if(parser.isSet("smoke-test") && parser.isSet("allow-mcp")) {
+        practicePipe=std::make_unique<sidera::PracticePipe>(controller,smokeProfile->path()+"/deck",&localMcp);
+    } else if((!testProfile.isEmpty() || (!managedHome.isEmpty() && !smokeProfile)) && !parser.isSet("connection-check")) {
+        practicePipe=std::make_unique<sidera::PracticePipe>(controller,controller.deckDirectory().toLocalFile(),
+            &localMcp,parser.isSet("allow-mcp"));
+        if(parser.isSet("allow-mcp") && parser.isSet("allow-room-mcp") && localMcp.value("enabled").toBool())
+            localMcp.insert("network",true);
+    }
+#endif
     // 在 QML 窗口创建前准备首页，首帧不再短暂显示示例对局。
     if(!smokeProfile && !parser.isSet("offline") && !parser.isSet("connection-check"))controller.enableLadder();
     if(!parser.isSet("smoke-test"))controller.enableHome();
@@ -198,6 +275,9 @@ int main(int argc, char* argv[]) {
     bool qmlWarning = false;
     QObject::connect(&engine, &QQmlEngine::warnings, &app, [&qmlWarning](const QList<QQmlError>&) { qmlWarning = true; });
     engine.rootContext()->setContextProperty("client", &controller);
+#ifdef Q_OS_WIN
+    engine.rootContext()->setContextProperty("localMcp",&localMcp);
+#endif
     const bool useDisplaySettings = !smokeProfile && !parser.isSet("connection-check") && !parser.isSet("window-size");
     const auto initialVisibility = useDisplaySettings && QSettings().value("display/fullScreen").toBool()
         ? QWindow::FullScreen : QWindow::Maximized;
@@ -311,6 +391,23 @@ int main(int argc, char* argv[]) {
     if(parser.isSet("smoke-test")) {
         QTimer::singleShot(1200, &app, [&] {
             bool ok = controller.cardCount() > 0 && !qmlWarning;
+#ifdef Q_OS_WIN
+            if(parser.isSet("allow-mcp")) {
+                auto *sky=window->property("background").value<QObject*>();
+                auto *toggle=window->findChild<QObject*>("localMcpSwitch");
+                auto *netToggle=window->findChild<QObject*>("networkMcpSwitch");
+                bool tested=sky && toggle && QMetaObject::invokeMethod(sky,"configureDuel")
+                    && !localMcp.value("enabled").toBool()
+                    && QMetaObject::invokeMethod(toggle,"click") && localMcp.value("enabled").toBool()
+                    && netToggle && !localMcp.value("network").toBool()
+                    && QMetaObject::invokeMethod(netToggle,"click") && localMcp.value("network").toBool()
+                    && QMetaObject::invokeMethod(toggle,"click") && !localMcp.value("enabled").toBool()
+                    && !localMcp.value("network").toBool();
+                if(sky)QMetaObject::invokeMethod(sky,"closeSettings");
+                qInfo("MCP settings switch: %s",tested?"PASS":"FAIL");
+                ok &= tested;
+            }
+#endif
             controller.beginSelection();
             ok &= !controller.canConfirm();
             controller.activateCard(11);

@@ -302,6 +302,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     for(int i=0;i<4;++i) {names_[i].clear(); readiness_[i]=false;}
     port_=quint16(port);roomInfo_.clear();initialDeck_.clear();
     address_=address.trimmed(); nickname_=nickname; password_=password; version_=version;
+    seatAssigned_=false;
     active_=true; joined_=inDuel_=host_=ready_=readyPending_=deckSent_=false; seat_=7; roomMode_=0; tagClockSeat_=-1; votedSurrender_=false; watchers_=0; wantObserver_=spectate;
     error_.clear(); status_=QStringLiteral("正在连接");
     timeout_.start(); socket_->connectToHost(address_,quint16(port)); emit stateChanged(); emit changed(); return true;
@@ -357,6 +358,8 @@ void DuelSession::clearReplyWait() {
 void DuelSession::send(quint8 op,const QByteArray& body) {
     if(practiceMode_) {if(op==1)emit practiceResponse(body,!request_.isEmpty() && !request_.value("autoMaterial").toBool());return;}
     if(socket_->state()!=QAbstractSocket::ConnectedState) return;
+    if(((op==1 || op==3 || op==4) && !request_.isEmpty()) || op==2 || op==0x22 || op==0x23 || op==0x25)
+        emit networkInput();
     const auto bytes=wire::packet(op,body);
     if(socket_->write(bytes)!=bytes.size()) {if(resumable())interruptDuel();else fail(QStringLiteral("发送失败")); return;}
     if(op==1)timePlayer_=-1;
@@ -951,6 +954,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             error_.clear();
         }
         host_=(type&0xf0)!=0;
+        seatAssigned_=true;
+        emit lobbyEligibilityChanged();
         if(tagSeatTarget()>=0) {
             seatChangeTimer_.stop();
             if(seat_!=targetSeat_) {
@@ -973,9 +978,18 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
             if(seat==seat_) {ready_=change==9;readyPending_=false;}
         } else if(change==8||change==11) {
             // 单打房间转为观战只广播 PLAYERCHANGE_OBSERVE，下一次人数广播再以服务器为准。
-            if(change==8)++watchers_;
+            if(change==8) {
+                ++watchers_;
+                // 本人座位确认可能稍后才到，先撤销玩家权限，避免在两包之间仍可操作。
+                if(seat==seat_ && inLobby() && !tagDuel()) {
+                    seat_=7;
+                    ready_=readyPending_=deckSent_=false;
+                    error_.clear();
+                }
+            }
             names_[seat].clear(); readiness_[seat]=false;
         } else if(change<4) {names_[change]=names_[seat]; names_[seat].clear(); readiness_[change]=readiness_[seat]=false;}
+        emit lobbyEligibilityChanged();
         break;
     }
     case 0x23: {
@@ -2120,6 +2134,8 @@ bool DuelSession::prompt(const QByteArray& body,PromptMode mode) {
                 if(msg==11 && group==1 && l==2 && p==selectingPlayer)
                     item.insert("handSummon",true);
                 item.insert("action",labels[group]);
+                static const QStringList agentActions{"summon","special","position","set_monster","set_spell","activate"};
+                item.insert("op",msg==11?agentActions[group]:QString(group?"attack":"activate"));
                 if(msg==11 && activate && !(rawCode&0x80000000))item.insert("activationCommand",true);
                 item.insert("operationEffect",activate && (rawCode&0x80000000)!=0);
                 if(l==2 && p==selectingPlayer && p==state_.perspectivePlayer) {

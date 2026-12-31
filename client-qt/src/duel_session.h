@@ -148,6 +148,10 @@ public:
     const DeckList& matchDeck() const {return matchDeck_;}
     Q_INVOKABLE bool sendChat(const QString& message);
     void markArenaDuel() {arenaDuel_=true;}
+    bool seatAssigned() const { return seatAssigned_; }
+    bool arenaDuel() const { return arenaDuel_; }
+    QUuid roomId() const { return replayMatch_; }
+    bool duelEnded() const { return duelEnded_; }
     void enableServerTips() {serverTips_=true;}
     Q_INVOKABLE bool answer(int serial, const QVariantList& choices);
     Q_INVOKABLE bool answerSynchro(int serial, const QVariantList& instances);
@@ -229,6 +233,8 @@ public:
     std::function<QString(quint32)> counterName;
     std::function<bool(quint32,const QVariantList&)> declarable;
 signals:
+    void networkInput();
+    void lobbyEligibilityChanged();
     void practiceResponse(const QByteArray& response,bool userAction);
     void changed();
     void infoChanged();
@@ -490,6 +496,7 @@ private:
     QList<ReplayRound> replayRounds_;
     QSet<QByteArray> replayReceipts_;
     int startedRounds_=0;
+    bool seatAssigned_=false;
     bool arenaDuel_=false;
     QUuid replayMatch_;
     int receivedReplays_=0;

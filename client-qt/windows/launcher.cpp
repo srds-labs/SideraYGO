@@ -26,8 +26,23 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR arguments,int) {
     SetEnvironmentVariableW(L"QT_QPA_PLATFORM",nullptr);SetEnvironmentVariableW(L"QT_QUICK_BACKEND",nullptr);
     auto command=L"\""+application+L"\" "+arguments;
     STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
-    if(!CreateProcessW(application.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,programDirectory.c_str(),&startup,&process)){
+    const std::wstring args(arguments);
+    const bool mcp=args==L"--mcp" || args.rfind(L"--mcp ",0)==0;
+    if(mcp) {
+        startup.dwFlags=STARTF_USESTDHANDLES;
+        startup.hStdInput=GetStdHandle(STD_INPUT_HANDLE);
+        startup.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE);
+        startup.hStdError=GetStdHandle(STD_ERROR_HANDLE);
+    }
+    if(!CreateProcessW(application.c_str(),command.data(),nullptr,nullptr,mcp,0,nullptr,programDirectory.c_str(),&startup,&process)){
+        if(mcp)return 3;
         MessageBoxW(nullptr,L"无法启动 Sidera YGO，请重新生成完整运行包。",L"Sidera YGO",MB_OK|MB_ICONERROR);return 3;
     }
-    CloseHandle(process.hThread);CloseHandle(process.hProcess);return 0;
+    CloseHandle(process.hThread);
+    DWORD code=0;
+    if(mcp) {
+        WaitForSingleObject(process.hProcess,INFINITE);
+        GetExitCodeProcess(process.hProcess,&code);
+    }
+    CloseHandle(process.hProcess);return int(code);
 }
