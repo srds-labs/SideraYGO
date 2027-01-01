@@ -972,12 +972,19 @@ Item {
             const matches=findChild(list.contentItem,"watchMatches"), search=findChild(list.contentItem,"watchSearch")
             const games=Array.from({length:20},(_,i)=>({id:"r"+i,priority:i===16?1:0,
                 sides:[{name:"玩家"+i,rank:160+i,score:1400-i},{name:"对手"+i,rank:1001+i,score:1100+i}]}))
+            games[0].sides[1]={name:"对手0",score:1000}
             let requested=[]
             try {
                 list.feed={games:games,roomStatus:"",refreshRooms:()=>{},setVisibleRooms:ids=>{requested=ids.slice()}}
                 mouseClick(item("allGames"))
                 tryCompare(list,"opened",true)
                 verify(requested.includes("r5") && !requested.includes("r19"))
+                const first=matches.itemAtIndex(0)
+                const unranked=findChild(first,"watchListScore-0-1")
+                verify(unranked.visible)
+                compare(unranked.text,"1000")
+                compare(findChild(first,"watchListRank-0-1").text,"")
+                if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/watch-unranked.png")
                 const sixth=matches.itemAtIndex(5)
                 for (const i of [0,1]) {
                     const rank=findChild(sixth,"watchListRank-5-"+i)
@@ -1109,6 +1116,7 @@ Item {
             const games=Array.from({length:6},(_,i)=>({id:"r"+i,priority:i,sides:[
                 {name:"北极星"+i,score:1650-i,rank:125+i,wr:i===0?0:67.4},{name:"银河"+i}
             ]}))
+            games[0].sides[1].score=1000
             players[1].player="银河旅人和他的星际旅伴"
             players[1].deck="60魔女术耀圣混沌伟贤刻魔奥义光道FTK"
             players[1].art=[46986414]
@@ -1154,6 +1162,8 @@ Item {
                     verify(item("watchScoreHeading").visible)
                     compare(item("watchScoreHeading").text,"D.P")
                     verify(!findChild(panel,"watchUnit2-0"))
+                    compare(item("watchScore0-1").text,"1000")
+                    compare(item("watchRank0-1").text,"—")
                     compare(item("watchScore2-1").text,"—")
                     verify(item("watchGame4").visible)
                     verify(!findChild(ladder,"watchGame5"))

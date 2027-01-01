@@ -251,7 +251,8 @@ private slots:
         QCOMPARE(side(4,0)["score"].toInt(),1397);
         QVERIFY(side(4,0).contains("wr"));
         QCOMPARE(side(4,0)["wr"].toDouble(),0.);
-        QVERIFY(!side(0,1).contains("score"));
+        QCOMPARE(side(0,1)["score"].toInt(),1000);
+        QVERIFY(!side(0,1).contains("rank"));
         QVERIFY(!side(1,1).contains("wr"));
         QCOMPARE(ladder.missingRatings().size(),6);
 
@@ -265,6 +266,18 @@ private slots:
         QVERIFY(!side(1,0).contains("rank"));
         QCOMPARE(side(1,1)["rank"].toInt(),289);
         QVERIFY(!ladder.missingRatings().contains("A3"));
+
+        ladder.setArenaRating("Other",{{"arena_rank",0}});
+        ladder.setArenaRating("A1",{{"arena_rank",0},{"pt",0}});
+        ladder.setArenaRating("B1",{{"arena_rank",0},{"pt",1125}});
+        ladder.setArenaRating("A2",{{"arena_rank",300},{"pt",0}});
+        ladder.setArenaRating("B2",{});
+        QTRY_COMPARE(side(1,0)["score"].toInt(),1000);
+        QCOMPARE(side(2,0)["score"].toInt(),1000);
+        QCOMPARE(side(2,1)["score"].toInt(),1125);
+        QVERIFY(!side(2,1).contains("rank"));
+        QCOMPARE(side(3,0)["score"],QVariant(0));
+        QVERIFY(!side(3,1).contains("score"));
     }
     void savedLoginSurvivesRestartAndLogoutClearsIt() {
 #ifndef Q_OS_WIN

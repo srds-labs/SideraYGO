@@ -76,10 +76,12 @@ QString roomId(const QJsonValue& value) {
     return id.size()>11 || id.contains(QChar(0)) ? QString() : id;
 }
 QVariantMap arenaRating(const QJsonObject& record,int rank) {
-    const auto points=record["pt"].toDouble(-1);
-    // 未参加过竞技的账号也可能返回 1000 分，不能用默认值代替真实排名。
-    if(rank<=0 || points<0 || points>100000)return {};
-    QVariantMap fields{{"rank",rank},{"score",qRound(points)}};
+    const auto pt=record["pt"];
+    const bool unscored=rank==0 && (pt.isNull() || pt.isUndefined() || pt.toDouble(-1)==0);
+    const auto points=unscored?1000.:pt.toDouble(-1);
+    if(points<0 || points>100000)return {};
+    QVariantMap fields{{"score",qRound(points)}};
+    if(rank>0)fields.insert("rank",rank);
     const int wins=record["athletic_win"].toInt(-1);
     const int losses=record["athletic_lose"].toInt(-1);
     const int draws=record["athletic_draw"].toInt(-1);
@@ -242,7 +244,7 @@ void Ladder::indexRoomNames() {
 }
 
 void Ladder::setArenaRating(const QString& name,const QJsonObject& data) {
-    const auto fields=arenaRating(data,data["arena_rank"].toInt());
+    const auto fields=arenaRating(data,data["arena_rank"].toInt(-1));
     ratings_.insert(name,new Rating{fields,QDeadlineTimer(fields.isEmpty()?60000:300000)});
     // 只按玩家名合并，回包时原来所在的房间可能已换人。
     if(!publishTimer_.isActive())publishTimer_.start(100);
