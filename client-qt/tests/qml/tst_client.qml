@@ -5437,6 +5437,12 @@ Item {
             field.fieldHints=[{instance:994,motion:"highlight",progress:0.3}]
             const flash=findChild(tile(994),"cardFlash")
             tryVerify(()=>flash.item?.opacity===1)
+            const outer=findChild(flash.item,"cardFlashOuterRim")
+            verify(outer && outer.width>flash.item.width && outer.height>flash.item.height)
+            compare(flash.item.color.a,0)
+            compare(outer.color.a,0)
+            compare(flash.item.border.color,Qt.color("#a7efff"))
+            compare(outer.border.color,Qt.color(Theme.own))
             verify(!current(994).active)
             field.fieldHints=[{instance:994,motion:"highlight",progress:0.9}]
             verify(flash.item.opacity>0 && flash.item.opacity<0.2)

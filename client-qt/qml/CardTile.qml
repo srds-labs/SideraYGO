@@ -266,10 +266,19 @@ AbstractButton {
         sourceComponent: Rectangle {
             readonly property real t: tile.flashProgress
             opacity: Math.max(0,Math.min(1,t/0.18,(1-t)/0.62))
-            color: Qt.alpha(Theme.gold,0.3)
-            border.color: "#fff2bf"
-            border.width: Math.max(1,2.5*tile.markerScale)
+            color: "transparent"
+            border.color: "#a7efff"
+            border.width: Math.max(1,3*tile.markerScale)
             radius: 3*tile.markerScale
+            Rectangle {
+                objectName: "cardFlashOuterRim"
+                anchors.fill: parent
+                anchors.margins: -3*tile.markerScale
+                color: "transparent"
+                border.color: Theme.own
+                border.width: Math.max(1,1.5*tile.markerScale)
+                radius: 5*tile.markerScale
+            }
         }
     }
     Loader {

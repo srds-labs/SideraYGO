@@ -337,7 +337,7 @@ LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 
 
 联机和练习的「决斗开始」入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。联机发起手牌可与横幅同时进行，首阶段和询问等横幅退场并交帧。用 `test_openingThroughDealAndFirstPhase` 和 `test_startRibbonSharesDealOnly` 检查。回合数和归属保留在场边。
 
-随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。实战两类提示都在卡片原位亮一次，持续 220 毫秒。随机选中的多张牌同时亮起，交帧后才移动。指示物数量立即更新，亮起本身不阻塞后续动作。用 `test_openingThroughDealAndFirstPhase` 和 `test_onlyCurrentChainSourceHasBlueRim` 核对。
+随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。实战两类提示都只在卡片边缘亮一次冰蓝双描边，持续 220 毫秒，内外两层均为透明填充。随机选中的多张牌同时亮起，交帧后才移动。指示物数量立即更新，亮起本身不阻塞后续动作。用 `test_openingThroughDealAndFirstPhase` 和 `test_onlyCurrentChainSourceHasBlueRim` 核对。
 
 同一次投出的硬币或骰子按原顺序并排显示，重复的结果也保留。连续投掷按次播放，每次停稳 400 毫秒。骰子用 300 毫秒落定，再在停稳后淡出 80 毫秒。投币结果和对方的短选择结果各自入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。选择文本含「已选择：」超过 22 字时停稳 600 毫秒，入场和退场不变。停留从最后一颗落定或文字完全亮起的帧算起，跨帧差额从淡出段补足。
 
