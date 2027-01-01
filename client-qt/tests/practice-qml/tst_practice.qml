@@ -3193,7 +3193,7 @@ Item {
                 tryVerify(()=>entry.visible && entry.scale===1)
                 compare(entry.link.instance,first)
                 verify(findChild(item("cardPile-0-16"),"card-"+first).effectActive)
-                verify(!findChild(item("spread-0-16"),"spreadCard-"+first))
+                verify(item("cardPile-0-16").visible)
                 compare(item("cardPile-0-16").topCard.instance,first)
                 compare(client.scene.ownGrave[0].instance,first)
                 const center=markers.poseFor({player:0,location:16,sequence:0}).center
@@ -3269,7 +3269,7 @@ Item {
                 const arrival=le(53129443)
                 send("32"+arrival+"000000000010020100000000")
                 tryVerify(()=>item("cardPile-0-16").topCard.code===53129443)
-                compare(item("spread-0-16").order.join(),[originalTop,first,client.scene.ownGrave[2].instance].join())
+                compare(item("pile-0-16").cards.map(c=>c.instance),[originalTop,first,client.scene.ownGrave[2].instance])
                 if(captureDirectory) {
                     waitForRendering(ui.contentItem)
                     grabImage(ui.contentItem).save(captureDirectory+"/grave-arrival-live.png")

@@ -768,7 +768,7 @@ end
             }
             if(event["kind"]=="banner") {
                 const bool opening=event["text"]==QStringLiteral("决斗开始");
-                expectedBannerDurations.append(opening?420:event["style"]=="phase"?phaseMs:500);
+                expectedBannerDurations.append(opening?680:event["style"]=="phase"?phaseMs:500);
                 bannerDurations.append(event["duration"].toInt());bannerTimes.append(clock.elapsed());bannerTexts.append(event["text"].toString());
             }
             if(event["kind"]=="banner" && session.state().phase && event["text"]==session.info()["phaseName"]){

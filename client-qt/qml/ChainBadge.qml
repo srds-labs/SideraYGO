@@ -1,6 +1,6 @@
 import QtQuick
 
-// 牌桌和展开的牌堆共享环号排布、流光相位和悬停详情。
+// 牌桌和中央浏览列表共享环号排布、流光相位和悬停详情。
 Item {
     id: badge
     required property var markers

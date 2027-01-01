@@ -319,27 +319,6 @@ Item {
         // 单卡询问只给出是/否，第一项就是底栏「发动效果」所提交的响应。
         return [{index:0,instance,action:"发动效果"}]
     }
-    function spreadActions(instance) {
-        if(effectSource(instance))return effectActions(instance)
-        return actionRequest ? optionsFor(instance).filter(o=>!o.decline && !o.operationEffect) : []
-    }
-    function spreadChoice(player,location,instance) {
-        if(!cardRequest || !instance)return null
-        const matches=options.filter(o=>o.instance===instance && o.relativePlayer===player && o.location===location)
-        return matches.length===1 ? matches[0] : null
-    }
-    function activateSpread(player,location,instance,anchor) {
-        const choice=spreadChoice(player,location,instance)
-        if(choice) {
-            chainExpanded=false
-            pileTray.close()
-            toggle(choice.index,anchor)
-            return
-        }
-        const actions=spreadActions(instance)
-        if(actions.length) activateOptions(actions,anchor,{player,location,instance})
-        else browseZone(player,location,instance)
-    }
     function activateOptions(choices, anchor, pile=null, direct=false) {
         if(!choices.length) return
         if(chainAsking) acceptChain(request.serial, true)
@@ -407,15 +386,15 @@ Item {
         if (location === 1) return canViewDeckOrder || (player === 0 && client.canInspectDeck)
         return [16,32,64].includes(location) && (classic || pileCards(player, location).length > 0)
     }
-    function browseZone(player, location, instance = 0) {
+    function browseZone(player, location) {
         chainExpanded=false
-        if (pileTray.opened && pileTray.player === player && pileTray.location === location && !instance) {
+        if (pileTray.opened && pileTray.player === player && pileTray.location === location) {
             if (pileTray.extra || pileTray.mainDeck) pileTray.close()
             return
         }
         pileTray.player = player
         pileTray.location = location
-        pileTray.open(instance)
+        pileTray.open()
     }
     function activateZone(relativePlayer, location) {
         const cards = pileCards(relativePlayer, location)
@@ -763,8 +742,7 @@ Item {
                 if(top<4 || top+height>parent.height-4)continue
                 const obstructed=interaction.options.some(o=>{
                     if(![4,8,16,32,64].includes(o.location) || o.instance===tile.cardData.instance)return false
-                    const pose=field.pointFor({player:o.relativePlayer,location:o.location,sequence:o.sequence,
-                        spreadCard:{instance:o.instance}},parent)
+                    const pose=field.pointFor({player:o.relativePlayer,location:o.location,sequence:o.sequence},parent)
                     if(!pose)return false
                     const xs=pose.corners.map(c=>c.x),ys=pose.corners.map(c=>c.y)
                     return Math.max(...xs)>left && Math.min(...xs)<left+width

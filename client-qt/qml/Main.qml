@@ -1751,7 +1751,6 @@ ApplicationWindow {
     }
     DuelAnimations {
         id: duelAnimations; objectName: "duelAnimations"
-        compactPiles: duelField.spreadProgress===0
         workQueue: window.frameWorkQueue
         deckReveal: deckWave
         attackDeclaration: window.session.active && !intermission.idle ? window.session.info.attackDeclaration || null : null
@@ -1782,7 +1781,7 @@ ApplicationWindow {
             if(gestureResult)return "gesture"
             if(targetHints.length)return "target"
             if(flights.some(f=>f.activationReveal || f.motion==="showCard"))return "card"
-            if(tableBanner.playing && tableBanner.resultKind)return "result"
+            if(tableBanner.playing && tableBanner.resultKind)return tableBanner.opening ? "opening" : "result"
             if(tableBanner.playing && tableBanner.phase)return "phase"
             return activationCues.length ? "source" : ""
         }

@@ -137,7 +137,7 @@ F2 调出或收起独立控制窗。默认在 G2 换备，可以用 40 或 60 �
 
 - `test_parallelTunerChoicesStayLocal` 分别用攻击和守备完成同调召唤。测试资源中有 `pics/90953320.jpg` 时可对照同一卡图的竖放与横放，截图为 `summon-position.png`、`summon-attack.png` 和 `summon-defense.png`。
 - `test_centeredPositionFollowsZone` 检查双方怪兽区和共享额外区的中央攻守选择、缩放、卡图与文字点击及跨区取消，交换选项顺序后仍提交原始索引。`test_zoneDoubleClickDoesNotChoosePosition` 模拟选区后立刻返回询问，验证双击只选格、下一次单击可直接落牌。`test_positionCoverAndRequestChange` 检查里侧卡背、按下后请求变化及独立询问。`test_positionChoiceAvailability` 检查临时看牌后恢复、落点被占和同方向选表里。`test_positionDockPreviewsChosenZone` 和 `test_faceDownPositionUsesCover` 检查三、四项选择的落点预览和卡背。
-- 场上、手牌与中央多选共用请求序号和原始选项索引。达到下限后仍可右键撤回，逐张往返的请求只撤回服务器仍允许取消的实例。场上直选保留卡旁确认。中央选卡和翻牌选卡只在可以提前结束时显示右侧「确认选择」，允许空选时提供「不选」。选满或选尽候选后自动提交。用 `test_trayConfirmsOnlyBeforeLimit`、`test_traySingleClickAndOptionalSkip` 和 `test_trayIterativeMaterialsFinishAtLimit` 检查张数边界、单选和逐张选材。`test_spreadDirectChoiceAcrossZones` 检查同名卡、混合区域、返回列表和逐次选材时的索引重排。
+- 场上、手牌与中央多选共用请求序号和原始选项索引。达到下限后仍可右键撤回，逐张往返的请求只撤回服务器仍允许取消的实例。场上直选保留卡旁确认。中央选卡和翻牌选卡只在可以提前结束时显示右侧「确认选择」，允许空选时提供「不选」。选满或选尽候选后自动提交。用 `test_trayConfirmsOnlyBeforeLimit`、`test_traySingleClickAndOptionalSkip` 和 `test_trayIterativeMaterialsFinishAtLimit` 检查张数边界、单选和逐张选材。`test_trayChoiceAcrossZones` 检查同名卡、混合区域、返回列表和逐次选材时的索引重排。
 - 普通选卡请求仅在全部候选来自我方主卡组、卡号已知且位置可区分时按卡号合并，按组卡器默认顺序排列。每组保留原始响应索引和组内顺序。角标分母是请求中该卡号的可选张数，不能据此推断未列出的副本。每次点击依次取一个未选序号，可多选同名卡。用 `test_deckSearchPicksMultipleCopies` 和 `test_zLiveLayoutAndGraveRefresh` 检查，截图为 `deck-choice.png` 和 `grave-choice.png`。
 - 中键锁定左栏当时的详情，悬停仍更新场上关系。再次中键、点击图钉、回到首页或重置录像解除。见 `test_middlePinsDuelDetail`。再次点击当前时点按钮回到默认时点，自动略过部分普通可选窗口。「可用」在有可发动效果时询问。见 `test_timingButtonsIgnoreLetterKeys`。
 
@@ -169,11 +169,11 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 用 `test_windowSizeProfile` 检查分组倍率与小窗下限。用 `test_windowScalesChatPromptsAndPopups` 检查等比放大再缩小后的聊天气泡、输入框、底栏询问、阶段和时点、卡文、玩家面板和底栏，并点击弹窗按钮。设置 `YGO_TEST_CAPTURE_DIR` 后可对照 `scale-1280.png`、`scale-1920.png`、`scale-2560.png`。用 `test_layout` 另查最小、标准、最大化和超宽窗口。
 
-左栏显示卡片详情，右栏依次放玩家信息、操作、记录或牌堆浏览和聊天。`test_layout` 检查两侧宽度以及卡垫、手牌和选卡区的边界。`test_duelReaderSeparatesIntro` 检查前置说明、编号效果和段距，`test_duelFactsHierarchy` 比较卡名、基础资料和正文的实际字号，`test_duelDetailsKeepPositions` 检查切卡时卡图和卡名起点固定，分隔线跟随实际资料高度，短资料让出空间给正文。
+左栏显示卡片详情，右栏依次放玩家信息、操作、对局记录和聊天。`test_layout` 检查两侧宽度以及卡垫、手牌和选卡区的边界。`test_duelReaderSeparatesIntro` 检查前置说明、编号效果和段距，`test_duelFactsHierarchy` 比较卡名、基础资料和正文的实际字号，`test_duelDetailsKeepPositions` 检查切卡时卡图和卡名起点固定，分隔线跟随实际资料高度，短资料让出空间给正文。
 
-点击墓地或除外牌堆，在右栏记录位置浏览。用 `test_graveBrowserKeepsChatDraft` 检查长列表和聊天草稿，`test_tabKeepsPilesStacked` 检查 Tab 不展开牌堆、不移动焦点。`test_classicBoard` 验证连锁询问不关闭右栏或重置滚动位置。`PileSpread` 的独立测试通过组件属性模拟铺牌，正常对局没有桌面展开入口。
+点击墓地、除外区或额外卡组，在牌桌中央浏览，右栏保留对局记录。用 `test_graveBrowserKeepsChatDraft` 检查长列表和聊天草稿，`test_tabKeepsPilesStacked` 检查 Tab 只临时显示张数、不移动焦点，`test_graveBrowserActions` 检查从列表发动和卡片离开后的菜单收起。
 
-墓地发动时，牌桌把发动卡移到当时的堆顶。每环的 `graveTop` 记录这个位置，原有卡离墓时下移，后来入墓的卡直接叠在上面。底栏和对局数据保留真实顺序。用 `graveTopTracksCardsPresentAtActivation` 检查各环位置，用 `test_graveArrivalDuringResolution` 和 `test_zGraveChainTrace` 检查新卡落下和移走后的堆顶及展开顺序。用 `test_graveChainDisplayOrder` 检查双方、多环、重复来源、逐环归位和离墓起点，用 `graveChainDoesNotPromoteReturningCard` 检查同一实例再入墓不继承旧环的置顶。
+墓地发动时，牌桌把发动卡移到当时的堆顶。每环的 `graveTop` 记录这个位置，原有卡离墓时下移，后来入墓的卡直接叠在上面。对局数据保留真实顺序。用 `graveTopTracksCardsPresentAtActivation` 检查各环位置，用 `test_graveArrivalDuringResolution` 和 `test_zGraveChainTrace` 检查新卡落下和移走后的堆顶及堆叠顺序。用 `test_graveChainDisplayOrder` 检查双方、多环、重复来源、逐环归位和离墓起点，用 `graveChainDoesNotPromoteReturningCard` 检查同一实例再入墓不继承旧环的置顶。
 
 `DuelInteraction` 分开管理底栏选卡和临时浏览，两者共用 `DuelTray`，只向服务器提交原始选项索引。`test_trayPreservesPendingChoices` 检查横向滚动、临时浏览后返回、移除指示物和公开确认。`test_extraDeckFitsWithChain` 检查预留连锁后额外 15 张仍分两排完整显示，效果选卡保留单行叠放。`test_zzSearchShowsSharedSummonUse` 在曲奇饼猫按①特殊召唤后检索双方同名卡，核对已用效果的归属和编号。
 
@@ -285,7 +285,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 用 `deck_reveal_ui/DeckReveal::test_sharedPile` 核对 5、20、40 张同批翻开与回收，每次几何更新只定位一次牌堆。用 `ui/QuickClientInteraction::test_pileBatchPublishesOncePerFrame` 模拟一帧落十张，检查出发计数、投影、清场和里侧卡。用 `practice_ui/PracticeHome::test_realBatchMoves` 跑割草、强欲而贪欲之壶和手札抹杀。
 
-同批移动只在牌堆收拢、归属、区域和厚度相同时复用堆顶投影。飞牌层空闲时逐帧准备 12 个卡面，按需增加，回收时最多保留 32 个。每次解绑都要清空卡号、正面、预读地址和特效。用 `ui/AnimationWork::test_compactPileProjection` 和 `test_coverAfterReuse` 检查展开后重新定位、清场和明牌转暗牌。
+同批移动只在牌堆归属、区域和厚度相同时复用堆顶投影。飞牌层空闲时逐帧准备 12 个卡面，按需增加，回收时最多保留 32 个。每次解绑都要清空卡号、正面、预读地址和特效。用 `ui/AnimationWork::test_compactPileProjection` 和 `test_coverAfterReuse` 检查窗口缩放后重新定位、清场和明牌转暗牌。
 
 窗口的 `frameWorkQueue` 用于可延迟的显示工作。同一对象只留最新请求，回调须核对当前内容、可见性和目标。每帧最多 4 次，前帧超过 22 毫秒时最多 1 次，累计约 2 毫秒后让出。单次回调不能被抢占，大任务仍要主动切小块。不要把规则、输入、计时、牌序和落地确认放进队列。导出视频不依赖下一次窗口交帧。
 
@@ -317,7 +317,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 `DuelSession::visualEvents` 中的 `duration` 控制播放长度，实战消息默认等待该时长加上 `delay`。原地的 `localCue` 使用 `hold=0`，不占用卡片的移动状态，也不抑制操作提示。录像仍按所选倍速缩放时长与错峰间隔。特殊召唤的局部光纹按可见卡片的类型选择，不能据此推断实际召唤手续或怪兽在卡组中的地位。
 
-星光从卡图朝向底栏的下沿出发。场上发动按投影和表示形式定位，双方墓地发动从场地上对应墓地牌堆的下沿偏外侧起飞，展开后或在底栏标出实际发动的实例。除外区与额外卡组按实体堆位置定位。展开时改从对应实例的投影下沿起飞。手牌发动保留中央展示，星光从实际手牌下沿出发。对方未公开手牌及找不到可见实例的中央展示改用大图下沿，普通展示不会生成连锁。星光沿左右外侧向下收弧，中间位置近似直落，抵达底栏时才显出本环。`ChainStrip` 按连锁编号和卡片实例匹配，未找到可见起点时保留底栏自身的入场动效。快速处理完毕的连锁仅保留不可交互的收尾画面，新组连锁与录像跳转会清除旧轨迹。轨迹不进入飞牌队列，不占用操作和录像的等待时间。`test_zGraveChainTrace` 检查同名墓地卡、手牌发动、落点与连锁按钮，`test_chainTrailBendsOutwardAndSurvivesFastResolution` 检查两侧方向和即时处理，`test_activationTrailTracksItsLinkAndResets` 检查后续环入列时的重排、录像倍速和重置。
+星光从卡图朝向底栏的下沿出发。场上发动按投影和表示形式定位，双方墓地发动从场地上对应墓地牌堆的下沿偏外侧起飞。除外区与额外卡组按实体堆位置定位。手牌发动保留中央展示，星光从实际手牌下沿出发。对方未公开手牌及找不到可见实例的中央展示改用大图下沿，普通展示不会生成连锁。星光沿左右外侧向下收弧，中间位置近似直落，抵达底栏时才显出本环。`ChainStrip` 按连锁编号和卡片实例匹配，未找到可见起点时保留底栏自身的入场动效。快速处理完毕的连锁仅保留不可交互的收尾画面，新组连锁与录像跳转会清除旧轨迹。轨迹不进入飞牌队列，不占用操作和录像的等待时间。`test_zGraveChainTrace` 检查同名墓地卡、手牌发动、落点与连锁按钮，`test_chainTrailBendsOutwardAndSurvivesFastResolution` 检查两侧方向和即时处理，`test_activationTrailTracksItsLinkAndResets` 检查后续环入列时的重排、录像倍速和重置。
 
 手牌发动时，已公开的实例在手牌行抬起。练习和联机中，双方手牌发动大图统一为 400 毫秒，其他普通中央大图仍为 650 毫秒。保持原位播完、退场并交帧后，再展示另一张手牌或弹出询问。场上原地光效仍可和操作并行。用 `test_zHandActivationFinishesBeforeInput` 检查选择展示卡、普通询问与连续发动。
 
@@ -334,6 +334,10 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 对方翻开主卡组顶多张牌后，最后一张翻正再计时。2–3 张停留 400 毫秒，4–5 张 500 毫秒，6 张以上 600 毫秒。联机我方扣时可提前接续，翻开的牌进入选卡或排序时直接供点选。回放与观战保留原有 650 毫秒读牌时间。用 `tableResultReadingTimes`、`TimedInput::test_cardChoicePurpose` 和 `TimedInput::test_answerDuringPresentation` 核对。
 
 LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 1.3 秒。350 毫秒内同一方同类连续变化可以合计，换人、支付与伤害切换、其他演出或询问会中断合计。逐笔结算和记录不变。用 `test_continuousLifeRoll` 核对。
+
+联机和练习的「决斗开始」入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。联机发起手牌可与横幅同时进行，首阶段和询问等横幅退场并交帧。用 `test_openingThroughDealAndFirstPhase` 和 `test_startRibbonSharesDealOnly` 检查。回合数和归属跟随首个实际阶段，跳过抽卡时也只播一次。
+
+随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。检查时分别观察被选中的牌移向哪里、卡片上的指示物数量如何变化。
 
 同一次投出的硬币或骰子按原顺序并排显示，重复的结果也保留。连续投掷按次播放，每次停稳 400 毫秒。骰子用 300 毫秒落定，再在停稳后淡出 80 毫秒。投币结果和对方的短选择结果各自入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。选择文本含「已选择：」超过 22 字时停稳 600 毫秒，入场和退场不变。停留从最后一颗落定或文字完全亮起的帧算起，跨帧差额从淡出段补足。
 

@@ -662,6 +662,8 @@ bool DuelSession::waitsForDisplay(quint8 op,const QByteArray& body) const {
     if(!presentationEnabled_ || tableDisplay_.isEmpty())return false;
     const int msg=op==1 && !body.isEmpty()?quint8(body[0]):-1;
     // 场上原地光效只挡后续亮牌。阶段之间可以接续，但询问不能截断播报。
+    // 发起手牌和更新回合可与开局横幅并行，下一条中央提示或询问等它退场。
+    if(tableDisplay_=="opening")return msg!=90 && msg!=40;
     if(tableDisplay_=="source")return msg==31;
     if(tableDisplay_=="phase")return isDuelPrompt(msg) || msg==1 || op==3 || op==4;
     // 每条结果独立播完。连续的相同结果也不能截断上一条，计时确认和聊天不走此队列。
@@ -1621,7 +1623,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             // 实战和练习由结算框接管，只清除场上演出，不让隐藏横幅阻塞换备和整场结束包。
             if(!replayMode_)banner["duration"]=0;
         }
-        // 联机开局时让起手和操作请求与「决斗开始」同时推进。
+        // 联机开局由界面保护横幅，允许同时发牌。
         if(msg==4 && !practiceMode_ && !replayMode_ && !observer())banner["hold"]=0;
         events.append(banner);
     } else if(msg==60 || msg==62 || msg==64 || msg==70) {
@@ -1840,8 +1842,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
         auto event=value.toMap();const auto kind=event.value("kind").toString();
         if(kind=="banner" && !event.contains("style")) {
             const auto text=event.value("text").toString();
-            if(interactive && msg==4)event["duration"]=420;
-            else if(interactive && (msg==2 || msg==130 || msg==131)) {
+            if(interactive && (msg==4 || msg==2 || msg==130 || msg==131)) {
                 // 入场 100、退场 180 另计。长选择留 600 毫秒，投币仍按整组计时。
                 const int readMs=text.size()<=22 ? 400 : msg==2 ? 600 : msg==131 ? 1020 : 400;
                 event["duration"]=100+readMs+180;

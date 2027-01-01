@@ -159,6 +159,40 @@ Item {
                 s.chainMode=oldMode
             }
         }
+        function test_openingThroughDealAndFirstPhase() {
+            client.enableHome()
+            const s=client.session,oldMode=s.chainMode
+            const send=hex=>testDriver.roomPacket(1,hex)
+            const item=name=>findChild(ui.contentItem,name)
+            const layer=item("duelAnimations"),banner=item("duelBanner")
+            testDriver.startSideLobby()
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.roomPacket(0x12,"00".repeat(18)+"b400")
+                tryVerify(()=>s.info.timeLimit===180)
+                verify(s.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                s.chainMode=3
+                testDriver.enablePracticeAnimations()
+                send("040005401f0000401f000028000f0028000f00")
+                send("5a0005"+"a3a95705".repeat(5))
+                send("5a0105"+"00000000".repeat(5))
+                send("2800");send("290100")
+                send("10000101"+"00".repeat(10)+"a3a957050002000000000000")
+                tryCompare(banner,"opacity",1)
+                compare(layer.tableDisplay,"opening")
+                compare(banner.text,"决斗开始")
+                compare(banner.readTime,400)
+                tryVerify(()=>client.scene.ownHand.length===5 && client.scene.opponentHand.length===5)
+                compare(layer.tableDisplay,"opening")
+                verify(s.request.serial===undefined)
+                tryCompare(layer,"tableDisplay","phase")
+                compare(banner.text,"抽卡阶段")
+                verify(s.request.serial===undefined)
+                tryVerify(()=>item("chainDecline").visible)
+                verify(!banner.playing)
+            } finally {s.leave();s.chainMode=oldMode}
+        }
         function test_sequentialTargetsAndResults() {
             client.enableHome()
             const s=client.session,oldMode=s.chainMode

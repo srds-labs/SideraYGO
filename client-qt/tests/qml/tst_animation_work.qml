@@ -13,7 +13,6 @@ Item {
         id: animationComponent
         App.DuelAnimations {
             width: 800; height: 600
-            compactPiles: true
             locate: location=>({x:location.location===1?200:380,y:180,width:80,rotation:0})
         }
     }
@@ -115,7 +114,7 @@ Item {
             layer.flights[0].moveClock.elapsed=64
             compare(calls,2)
             compare(layer.flights.filter(f=>f.presentedCard).length,17)
-            layer.compactPiles=false
+            layer.width+=100
             verify(calls>2)
             layer.clear()
         }

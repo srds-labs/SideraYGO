@@ -11,7 +11,6 @@ Item {
     property var locate: function(location) { return null }
     property DeckReveal deckReveal
     property real entryProgress: 1
-    property bool compactPiles: false
     property FrameWorkQueue workQueue
     // mapToItem 不跟踪祖先的镜头变换。进场抽牌在每一帧按当前牌堆和手牌栏重新投影。
     function entryPoint(location, initial) {
@@ -21,18 +20,13 @@ Item {
             return current ? Geometry.normalized(current) : initial
         })
     }
-    // 延迟出发、飞行途中收放 Tab 和连续进墓时，按实例重新定位，不锁死在首帧堆顶。
-    function motionPoint(spot,card,initial,kind) {
-        const pile=[16,32,64].includes(spot.location) && !collecting
-        const location=pile ? Object.assign({},spot,{spreadCard:card}) : spot
+    // 同批移动共享首帧投影，窗口尺寸变化时才重新定位。
+    function motionPoint(spot,initial,kind) {
         const w=width,h=height
         return Qt.binding(()=>{
-            // 保留批次共享的首帧投影。只有窗口尺寸改变或展开牌堆时重新定位。
-            const cw=animationSurface.width,ch=animationSurface.height
-            const resized=cw!==w || ch!==h
-            if (!resized && (!pile || (animationSurface.compactPiles && !initial.spread)))return initial
-            const current=animationSurface.locate(location,kind)
-            return current && (resized || current.spread || initial.spread) ? Geometry.normalized(current) : initial
+            if (animationSurface.width===w && animationSurface.height===h)return initial
+            const current=animationSurface.locate(spot,kind)
+            return current ? Geometry.normalized(current) : initial
         })
     }
     property Item noticeHost
@@ -46,7 +40,7 @@ Item {
     // 按屏幕方向取朝下的边，兼容对方倒置卡、横置守备和有厚度的墓地牌堆。
     function activationEdge(from,card) {
         const spot=card.defensePosition ? Object.assign({},from,{position:4}) : from
-        const corners=locate(Object.assign({},spot,{spreadCard:card}))?.corners
+        const corners=locate(spot)?.corners
         if(!corners)return null
         const [a,b]=corners.slice().sort((p,q)=>q.y-p.y)
         // 墓地起点沿下沿稍微偏向场外，仍与卡面相接。
@@ -393,8 +387,8 @@ Item {
         }
     }
     function endpoint(zone,kind,clock) {
-        // 收拢的牌堆同一批次共用一次投影。手牌、场格、展开时的不同序号仍逐张定位。
-        if(!clock || !compactPiles || ![1,16,32,64].includes(zone?.location))
+        // 同批、同高度的牌堆共用一次投影。手牌和场格逐张定位。
+        if(!clock || ![1,16,32,64].includes(zone?.location))
             return locate(zone,kind)
         const key=zone.player+"/"+zone.location+"/"+zone.count
         if(!clock.piles.has(key))clock.piles.set(key,locate(zone,kind))
@@ -474,7 +468,7 @@ Item {
         if(event.kind === "attack") {
             if(attackMotion)finish(attackMotion)
             const arrow = attackComponent.createObject(animationSurface, {
-                from:motionPoint(event.from,null,from,"attack"),to:motionPoint(event.to,null,to,"attack"),
+                from:motionPoint(event.from,from,"attack"),to:motionPoint(event.to,to,"attack"),
                 duration:event.duration || 200,
                 attacker:event.attacker || 0,defender:event.defender || 0,collision:!!event.collision})
             if(arrow) flights = flights.concat([arrow])
@@ -485,7 +479,7 @@ Item {
         // 批量刷新只保留有限的短动画，避免观战快进产生积压。
         while(flights.length >= 256) finish(flights[0])
         // 取对象只传时间进度，直接点亮实体卡，避免飞行副本覆盖攻守或牌堆。
-        if (event.kind==="target" || (event.kind==="highlight" && ([4,8].includes(event.from.location) || from.spread) && instance)) {
+        if (event.kind==="target" || (event.kind==="highlight" && [4,8].includes(event.from.location) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
                 instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,
                 tableTarget:!!event.tableTarget,travel:event.travel || 0,
@@ -506,8 +500,8 @@ Item {
         const tableMove=move && !collecting && !!from.slot && !!to.slot
         const entryDraw = entryProgress < 1 && move && event.from.location===1 && event.to.location===2
         const flight = createFlight({
-            from: entryDraw ? entryPoint(event.from, from) : motionPoint(event.from,event.fromCard,from),
-            to: entryDraw ? entryPoint(event.to, to) : motionPoint(event.to,event.card,to,event.kind), instance: instance,
+            from: entryDraw ? entryPoint(event.from, from) : motionPoint(event.from,from),
+            to: entryDraw ? entryPoint(event.to, to) : motionPoint(event.to,to,event.kind), instance: instance,
             sourceLocation:event.from, destinationLocation:event.to, moveClock:clock, fromReveal:!!shown,
             initialCard: displayCard(event.fromCard), destination: event.card,
             duration: event.duration || 167, delay: event.delay || 0, motion: event.kind,
@@ -912,15 +906,7 @@ Item {
                     const prior=moveClock?.sharedPose
                     if(prior && prior.from===from && prior.to===to && prior.progress===progress && prior.turn===turn
                         && prior.flip===flip && prior.departure===departure)return prior.placed
-                    let placed=from.placement(to,position,progress,turn,flip)
-                    if(from.spread || to.spread) {
-                        // 铺开的四角已经含卡片厚度和倾角，仅补弧线离桌高度，不能再叠加整垛高度。
-                        const projected=Geometry.interpolate(from,to,position)
-                        projected.camera=placed.camera
-                        const lift=(flip ? 88 : 40)*Math.sin(Math.PI*position)
-                        projected.clearance=Math.max(0,lift-177/2*Math.sin(Math.PI*turn))
-                        placed=projected
-                    }
+                    const placed=from.placement(to,position,progress,turn,flip)
                     if(departure==="destroy" && progress<0.25){
                         const jolt=Math.sin(progress*8*Math.PI)*3
                         placed.corners=placed.corners.map(c=>({x:c.x+jolt,y:c.y}))

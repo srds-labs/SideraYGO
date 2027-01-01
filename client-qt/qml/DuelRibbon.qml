@@ -29,9 +29,10 @@ Item {
         if(fade===0)fadeAfter=0
         else if(fade===1 && resultKind)fadeAfter=Date.now()+readTime
     }
-    property bool interruptible: false
+    property bool parallel: false
+    readonly property bool interruptible: phase || (parallel && !opening)
     readonly property bool playing: timeline.running
-    readonly property bool blocking: playing && !interruptible
+    readonly property bool blocking: playing && !phase && !parallel
     property real phaseUnit: 1
     x: center.x-width/2
     y: center.y-height/2
@@ -71,7 +72,7 @@ Item {
         result=event.style==="result"
         opening=!phase && !result && !!event.resetOverlays
         if (result && event.duration===0) return clear()
-        interruptible=phase || event.hold===0
+        parallel=event.hold===0
         light=false
         text=event.text
         subtitle=""

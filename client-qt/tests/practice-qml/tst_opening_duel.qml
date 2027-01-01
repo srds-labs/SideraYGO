@@ -207,13 +207,18 @@ Item {
                 verify(!panel.visible && !motion.transitionBusy)
             }
         }
-        function test_startRibbonYieldsImmediately() {
+        function test_startRibbonSharesDealOnly() {
             const motion=findChild(ui.contentItem,"duelAnimations")
             const banner=findChild(motion,"duelBanner")
-            motion.play({kind:"banner",text:"决斗开始",duration:667,hold:0,resetOverlays:true})
+            motion.play({kind:"banner",text:"决斗开始",duration:680,resultKind:4,hold:0,resetOverlays:true})
             verify(!motion.transitionBusy && !motion.presentationBusy)
             tryVerify(()=>banner.opacity>0)
             banner.occupied=true
+            tryCompare(banner,"opacity",1)
+            compare(banner.readTime,400)
+            wait(300)
+            compare(banner.opacity,1)
+            tryCompare(banner,"playing",false)
             compare(banner.opacity,0)
             banner.occupied=Qt.binding(()=>motion.centerOccupied)
         }

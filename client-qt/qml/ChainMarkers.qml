@@ -33,11 +33,11 @@ Item {
         if (zone.location === 2) return {center:(zone.player ? otherHand : hand).markerCenter(zone.sequence,chainLayer)}
         return field.pointFor(zone,chainLayer)
     }
-    // 叠放时按牌堆分组。铺开后改按实际卡位分组，同一张卡上的多环仍要错开。
-    function groupKey(link, spread) {
+    // 同一牌堆的环号共用堆顶，按环号错开。
+    function groupKey(link) {
         const z = link.traceZone
         if (!z) return ""
-        const shared = !spread && [16,32,64].includes(z.location)
+        const shared = [16,32,64].includes(z.location)
         return [z.player,z.location,shared ? -1 : z.sequence].join("/")
     }
     // 追加一环只创建一个新标记，避免原有环号重新入场或丢失悬停。
@@ -55,12 +55,12 @@ Item {
             markers: chainLayer
             link: chainLayer.links[index] || ({})
             readonly property var pose: {
-                const layout = [chainLayer.width,chainLayer.height,chainLayer.field.fitScale,chainLayer.field.spreadProgress,
+                const layout = [chainLayer.width,chainLayer.height,chainLayer.field.fitScale,
                                 chainLayer.hand.width,chainLayer.hand.height,chainLayer.hand.cards.length,chainLayer.otherHand.cards.length]
                 return chainLayer.poseFor(link.traceZone)
             }
-            readonly property string key: chainLayer.groupKey(link,pose?.spread)
-            peers: chainLayer.active.filter(l => chainLayer.groupKey(l,pose?.spread) === key)
+            readonly property string key: chainLayer.groupKey(link)
+            peers: chainLayer.active.filter(l => chainLayer.groupKey(l) === key)
             objectName: "chainMarker-"+(link.number || 0)
             visible: !!pose && rank >= 0
             center: pose ? Qt.point(pose.center.x,pose.center.y) : Qt.point(0,0)

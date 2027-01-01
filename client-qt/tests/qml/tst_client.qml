@@ -4,7 +4,6 @@ import QtTest
 import "../../qml" as App
 import "../../qml/CardGeometry.js" as Geometry
 import "../../qml/AttackEffects.js" as AttackEffects
-import "../../qml/PileLayout.js" as Piles
 import "../../qml/Theme.js" as Theme
 import "../../qml/EffectText.js" as EffectText
 
@@ -4376,8 +4375,7 @@ Item {
                 verify(!faces.asynchronous)
                 compare(faces.status,Image.Ready)
                 animations.clear()
-                compare(field.spreadProgress,0,"片段从首帧起收拢牌堆")
-                verify(!field.showPiles)
+                verify(item("cardPile-0-16").visible && item("cardPile-1-16").visible)
                 waitForRendering(field)
                 verify(item("fieldStatusPanel").visible && item("duelHistory").visible)
                 const rail=item("activityPanel")
@@ -4396,7 +4394,7 @@ Item {
                 }
                 if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/video-table.png")
                 ui.videoRendering=false
-                tryCompare(field,"spreadProgress",0)
+                verify(item("cardPile-0-16").visible)
                 verify(item("cardInformationPanel").visible && item("duelHistory").visible && item("replayPanel").visible)
                 verify(item("fieldStatusPanel").visible && item("centerOverlay").visible && item("duelDivider").visible)
             } finally {ui.videoRendering=false;s.leave()}
@@ -6407,7 +6405,7 @@ Item {
             field.pileMoves=Qt.binding(()=>animation.pileMoves)
             const grave=Array.from({length:20},(_,i)=>({instance:800+i,known:true,faceDown:false,code:89631139,location:16}))
             field.scene={ownGrave:grave,ownDeck:Array.from({length:20},(_,i)=>({instance:900+i,kind:"hidden",faceDown:true}))}
-            verify(!findChild(field,"spreadCard-800"),"未展开时不创建墓地卡面")
+            compare(findChild(field,"cardPile-0-16").topCard.instance,819)
             let changes=0
             animation.flightsChanged.connect(()=>++changes)
             for(let i=0;i<20;++i)animation.play({kind:"move",moreMoves:i<19,duration:167,delay:Math.floor(300*i/19),
@@ -6608,18 +6606,13 @@ Item {
             const other=Object.assign({},cards[0],{instance:916})
             const rival=Object.assign({},cards[1],{instance:917})
             field.scene={ownGrave:cards,opponentGrave:[other,rival]}
-            const fan=findChild(field,"spread-0-16"),pile=findChild(field,"cardPile-0-16")
+            const pile=findChild(field,"cardPile-0-16")
             const c1=link(1,913),c2=link(2,910),c3=link(3,912)
             function check(ids) {
-                compare(fan.order.join(),ids.join())
-                if (field.spreadProgress===0) {
-                    compare(pile.topCard.instance,ids[ids.length-1])
-                    compare(pile.count,ids.length)
-                } else {
-                    compare(pile.parent.topCard.instance,ids[ids.length-1])
-                    compare(pile.parent.displayedCount,ids.length)
-                    verify(!pile.visible)
-                }
+                compare(pile.parent.cards.map(c=>c.instance),ids)
+                compare(pile.topCard.instance,ids[ids.length-1])
+                compare(pile.count,ids.length)
+                verify(pile.visible)
             }
             field.chainLinks=[c1]
             check([910,911,912,914,915,913])
@@ -6627,16 +6620,13 @@ Item {
             check([911,914,915,913,910,912])
             compare(findChild(field,"cardPile-1-16").topCard.instance,916)
             compare(field.scene.ownGrave.map(c=>c.instance).join(),"910,911,912,913,914,915")
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
             field.chainLinks=[c1,c2,c3,link(4,913)]
             check([911,914,915,910,912,913])
             field.chainLinks=[c1,c2,Object.assign({},c3,{resolving:true})]
             check([911,914,915,913,910,912])
             field.chainLinks=[c1,c2,Object.assign({},c3,{solved:true})]
             check([911,912,914,915,913,910])
-            tryCompare(fan,"amount",1)
-            const origin=findChild(fan,"spreadCard-910").mapToItem(layer,0,0)
+            const origin=field.pointFor({player:0,location:16,sequence:0,position:1},layer).corners[0]
             field.scene={ownGrave:cards.slice(1),ownBanished:[cards[0]]}
             check([911,912,914,915,913])
             layer.play({kind:"move",from:{player:0,location:16,sequence:0,count:6,position:1},
@@ -6662,29 +6652,27 @@ Item {
             const link={number:1,instance:910,traceInstance:910,player:0,location:16,graveTop:1}
             field.scene={ownGrave:cards.slice(0,2)}
             field.chainLinks=[link]
-            const pile=findChild(field,"cardPile-0-16"),fan=findChild(field,"spread-0-16")
+            const pile=findChild(field,"cardPile-0-16")
             compare(pile.topCard.instance,910)
             field.scene={ownGrave:cards.slice(0,3)}
             compare(pile.topCard.instance,912)
-            compare(fan.order.join(),"911,910,912")
+            compare(pile.parent.cards.map(c=>c.instance).join(),"911,910,912")
             const next=Object.assign({},link,{number:2,instance:911,traceInstance:911,graveTop:2,resolving:true})
             field.chainLinks=[link,next]
-            compare(fan.order.join(),"910,912,911")
+            compare(pile.parent.cards.map(c=>c.instance).join(),"910,912,911")
             field.movingInstances=[913]
             field.scene={ownGrave:cards}
             compare(pile.topCard.instance,911)
             field.movingInstances=[]
             compare(pile.topCard.instance,913)
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
-            compare(fan.order.join(),"910,912,911,913")
+            compare(pile.parent.cards.map(c=>c.instance).join(),"910,912,911,913")
             if(captureDirectory)grabImage(view).save(captureDirectory+"/grave-arrival.png")
             field.chainLinks=[Object.assign({},link,{resolving:true}),Object.assign({},next,{solved:true,resolving:false})]
-            compare(fan.order.join(),"911,910,912,913")
+            compare(pile.parent.cards.map(c=>c.instance).join(),"911,910,912,913")
             field.chainLinks=[]
-            compare(fan.order.join(),"910,911,912,913")
+            compare(pile.parent.cards.map(c=>c.instance).join(),"910,911,912,913")
         }
-        function test_openPileMotion() {
+        function test_pileMotionAfterResize() {
             const view=createTemporaryObject(openingFixture,ui.contentItem,{width:1100,height:720})
             const field=view.field,layer=view.animation
             field.width=1100;field.height=620
@@ -6695,101 +6683,51 @@ Item {
             const zone=(l,i)=>({player:1,location:l,sequence:i,position:1})
             const grave=zone(16,18),card=cards[18]
             field.scene={opponentGrave:cards.slice(0,18)}
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
-            const fan=findChild(field,"spread-1-16")
             function play(kind,from,to) {
                 layer.play({kind,from,to,fromCard:card,card,duration:3000})
                 const flight=layer.flights[0]
                 if(!flight.fieldHint)findChild(flight,"cardFlightTravel").pause()
                 return flight
             }
-            function aligned(flight,tile) {
+            function aligned(flight,spot) {
+                const corners=field.pointFor(spot,layer).corners
                 const art=flight.presentedCard
-                for(const [x,y] of [[0,0],[1,0],[1,1],[0,1]]) {
-                    const a=art.mapToItem(layer,x*art.width,y*art.height)
-                    const b=tile.mapToItem(layer,x*tile.width,y*tile.height)
-                    verify(Math.hypot(a.x-b.x,a.y-b.y)<0.5,"飞牌和展开卡面四角须重合")
+                const points=[[0,0],[art.width,0],[art.width,art.height],[0,art.height]]
+                for (let i=0;i<4;i++) {
+                    const actual=art.mapToItem(layer,points[i][0],points[i][1])
+                    fuzzyCompare(actual.x,corners[i].x,0.5,"区域 "+spot.location+" 角 "+i)
+                    fuzzyCompare(actual.y,corners[i].y,0.5,"区域 "+spot.location+" 角 "+i)
                 }
             }
             field.scene={opponentGrave:cards}
             const arrival=play("move",zone(1,0),grave)
-            tryCompare(fan,"amount",1)
-            verify(fan.plan.slots.some(s=>s.row>0),"对方 19 张应利用空位换排")
-            let tile=findChild(fan,"spreadCard-868")
-            verify(!tile.visible && arrival.to.spread)
             arrival.progress=1
-            aligned(arrival,tile)
-            field.spreadHeld=false
-            tryCompare(field,"spreadProgress",0)
-            verify(!arrival.to.spread)
-            verify(!findChild(fan,"spreadCard-868"))
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
-            tile=findChild(fan,"spreadCard-868")
-            verify(tile && !tile.visible)
-            aligned(arrival,tile)
+            aligned(arrival,grave)
+            field.width=1200
+            view.width=1200
+            aligned(arrival,grave)
             layer.clear()
-            verify(tile.visible)
-            const target=play("target",grave,grave)
-            compare(tile.targetHint,target)
-            layer.clear()
-            play("highlight",grave,grave)
-            verify(tile.effectActive && tile.visible)
-            layer.clear()
-            const edge=layer.activationEdge(grave,card)
-            const corners=layer.locate(grave).corners
-            verify(Math.abs(edge.y-Math.max(...corners.map(c=>c.y)))<5)
-            // 连续入墓时第一张仍在途中。两张分别在自己的位置落地，原来的牌先让出位置。
-            const next=Object.assign({},card,{instance:869})
-            const one=play("move",zone(1,0),grave)
-            field.scene={opponentGrave:cards.concat(next)}
-            layer.play({kind:"move",from:zone(1,1),to:zone(16,19),fromCard:next,card:next,duration:3000})
-            const two=layer.flights[1]
-            findChild(two,"cardFlightTravel").pause()
-            tryCompare(fan,"amount",1)
-            one.progress=1;two.progress=1
-            tile=findChild(fan,"spreadCard-868")
-            const last=findChild(fan,"spreadCard-869")
-            verify(!last.visible && !tile.visible)
-            aligned(one,tile);aligned(two,last)
-            layer.finish(one)
-            verify(tile.visible && !last.visible)
-            layer.clear()
-            verify(last.visible)
-            field.scene={opponentGrave:cards}
-            tryCompare(fan,"amount",1)
-            tile=findChild(fan,"spreadCard-868")
-            for(const kind of ["peek","reveal"]) {
-                const peek=play(kind,grave,grave)
-                peek.progress=0
-                aligned(peek,tile)
-                peek.progress=1
-                aligned(peek,tile)
-                layer.clear()
-            }
-            const origin=tile.mapToItem(layer,0,0)
+            const origin=field.pointFor(grave,layer).corners[0]
             field.scene={opponentGrave:cards.slice(0,18),opponentBanished:cards.slice(0,2).concat(card)}
             const departure=play("move",Object.assign({count:19},grave),zone(32,2))
             departure.progress=0
             fuzzyCompare(departure.from.corners[0].x,origin.x,0.5)
             fuzzyCompare(departure.from.corners[0].y,origin.y,0.5)
             departure.progress=1
-            aligned(departure,findChild(findChild(field,"spread-1-32"),"spreadCard-868"))
+            aligned(departure,zone(32,2))
             layer.clear()
             layer.locate=spot=>spot.location===2 ? Geometry.rectangle(250,10,78,112,180) : field.pointFor(spot,layer)
             field.scene={opponentGrave:cards}
-            tryCompare(fan,"amount",1)
             const hand=zone(2,0)
             const back=play("move",grave,hand)
             back.progress=0
-            aligned(back,findChild(fan,"spreadCard-868"))
+            aligned(back,grave)
             back.progress=1
             fuzzyCompare(back.pose.center.x,layer.locate(hand).center.x,0.01)
             layer.clear()
             const discard=play("move",hand,grave)
             discard.progress=1
-            aligned(discard,findChild(fan,"spreadCard-868"))
+            aligned(discard,grave)
             layer.clear()
         }
         function test_gravePileKeepsExistingCardsDuringArrival() {
@@ -10322,7 +10260,7 @@ Item {
             stage.forceActiveFocus()
             testDriver.holdTab(stage,true)
             try {
-                compare(field.spreadProgress,0)
+                verify(item("cardPile-0-16").visible)
                 mouseClick(item("pile-0-16"))
                 const browser=item("pileTray")
                 tryCompare(browser,"opened",true)
@@ -10343,7 +10281,7 @@ Item {
                 verify(browser.opened)
                 compare(grid.contentX,50)
                 testDriver.holdTab(stage,false)
-                tryCompare(field,"spreadProgress",0)
+                verify(item("cardPile-0-16").visible)
                 verify(chat.visible)
                 compare(input.text,"保留草稿")
             } finally {
@@ -10353,23 +10291,21 @@ Item {
                 scene.when=false
             }
         }
-        function test_spreadDirectChoiceAcrossZones() {
+        function test_trayChoiceAcrossZones() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const field=board.field, control=board.control
             const card=id=>({instance:id,code:89631139,known:true,faceDown:false})
             field.scene={ownGrave:[card(981),card(982)],opponentBanished:[card(983)],opponentExtra:[card(984)]}
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
             const options=[[983,1,32],[982,0,16],[984,1,64]].map(([instance,relativePlayer,location],i)=>
                 ({instance,relativePlayer,location,index:i+5,code:89631139}))
             testSession.request={serial:7300,message:15,min:1,max:3,options}
             tryCompare(control.gallery,"opened",true)
-            const tile=id=>findChild(field,"spreadCard-"+id)
-            verify(!tile(981).selectable && tile(982).selectable)
+            const tile=id=>findChild(control.gallery,"galleryCard-"+options.find(o=>o.instance===id).index)
+            compare(control.options.map(o=>o.instance),[983,982,984])
             mouseClick(tile(982))
             compare(control.selected,[6])
             verify(!findChild(board,"nearConfirm").visible && findChild(control.gallery,"trayPrimary").enabled)
-            verify(tile(982).chosen && findChild(control.gallery,"galleryCard-6").chosen)
+            verify(tile(982).chosen)
             mouseClick(tile(983))
             compare(control.selected,[6,5])
             mouseClick(board,60,520,Qt.RightButton)
@@ -10381,7 +10317,9 @@ Item {
             compare(testSession.answerCount,1)
             testSession.request={serial:7301,message:26,min:1,max:1,options}
             tryCompare(control.gallery,"opened",true)
+            waitForRendering(board)
             mouseClick(tile(982))
+            compare(testSession.answeredSerial,7301)
             compare(testSession.answeredChoices,[6])
             testSession.request={serial:7302,message:26,finishable:true,cancelable:true,
                 options:[options[0],Object.assign({},options[1],{alreadySelected:true,index:2})]}
@@ -10390,40 +10328,33 @@ Item {
             compare(testSession.answeredSerial,7302)
             compare(testSession.answeredChoices,[2])
         }
-        function test_spreadActionRequiresMenuConfirmation() {
+        function test_graveBrowserActions() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
             const field=board.field, control=board.control, menu=control.menu
             const card={instance:987,code:89631139,known:true,faceDown:false}
             const other=Object.assign({},card,{instance:986})
             const option={instance:987,index:2,relativePlayer:0,location:16,action:"发动效果"}
             field.scene={ownGrave:[other,card]}
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
-            const tile=findChild(field,"spreadCard-987")
             for(const message of [11,16,12]) {
                 const serial=6800+message
                 testSession.request={serial,message,highlightInstance:987,options:message===12 ? [{label:"是"},{label:"否"}] : [option]}
+                control.browseZone(0,16)
+                tryCompare(control.pileView,"opened",true)
+                const tile=findChild(control.pileView,"card-987")
                 tryCompare(tile,"activatable",true)
-                verify(!findChild(field,"spreadCard-986").activatable)
+                verify(!findChild(control.pileView,"card-986").activatable)
                 const count=testSession.answerCount
                 mouseClick(tile)
-                tryCompare(menu,"opened",true)
-                compare(testSession.answerCount,count)
-                verify(!control.pileView.opened)
+                verify(!menu.visible)
+                compare(testSession.answerCount,count+1)
                 const index=message===12 ? 0 : 2
-                const action=findChild(menu.contentItem,"cardAction-"+index)
-                compare(action.actionText,"发动效果")
-                if(captureDirectory && message===11)grabImage(ui.contentItem).save(captureDirectory+"/spread-action.png")
-                if(message===12)field.spreadHeld=false
-                mouseClick(action)
                 tryCompare(testSession,"answeredSerial",serial)
                 compare(testSession.answeredChoices,[index])
-                tryCompare(menu,"visible",false)
             }
-            field.spreadHeld=true
-            tryCompare(field,"spreadProgress",1)
-            testSession.request={serial:7010,message:11,options:[option]}
-            mouseClick(tile)
+            testSession.request={serial:7010,message:11,options:[option,Object.assign({},option,{index:3,action:"特殊召唤"})]}
+            control.browseZone(0,16)
+            tryCompare(control.pileView,"opened",true)
+            mouseClick(findChild(control.pileView,"card-987"))
             tryCompare(menu,"opened",true)
             field.scene={ownGrave:[other]}
             tryCompare(menu,"visible",false)
@@ -10453,8 +10384,7 @@ Item {
                 testDriver.holdTab(input,true)
                 tryVerify(()=>badges.every(b=>b.visible && b.opacity===1))
                 compare(badges.map(b=>b.text),totals)
-                verify(input.activeFocus && !field.showPiles && !ui.appearance.showPileCounts)
-                compare(field.spreadProgress,0)
+                verify(input.activeFocus && !ui.appearance.showPileCounts)
                 if(captureDirectory) grabImage(ui.contentItem).save(captureDirectory+"/pile-count-tab.png")
                 testDriver.holdTab(input,false)
                 tryVerify(()=>badges.every(b=>!b.visible))
@@ -10492,13 +10422,11 @@ Item {
             testDriver.holdTab(stage,true)
             try {
                 wait(250)
-                compare(field.spreadProgress,0)
-                verify(!findChild(ui.contentItem,"spreadToggle") && !field.showPiles)
+                verify(!findChild(ui.contentItem,"spreadToggle"))
                 verify(stage.activeFocus)
                 verify(info.visible && history.visible && chat.visible && stage.clip)
                 compare(stable(),before)
                 for (const p of [0,1]) for (const l of [16,32]) {
-                    verify(!item("spread-"+p+"-"+l).visible)
                     verify(item("cardPile-"+p+"-"+l).visible)
                     verify(item("pileFloatingCount-"+p+"-"+l).visible)
                     mouseClick(item("pile-"+p+"-"+l))
@@ -10519,71 +10447,14 @@ Item {
                 testDriver.holdTab(stage,false)
                 item("pileTray").close()
             }
-            tryCompare(field,"spreadProgress",0)
+            verify(!item("pileTray").opened)
             verify(item("cardPile-0-16").visible)
             verify(info.visible && chat.visible && history.visible && stage.clip)
             compare(stable(),before)
             testDriver.holdTab(stage,true);wait(50);testDriver.holdTab(stage,false)
-            tryCompare(field,"spreadProgress",0)
-            verify(!field.spreadHeld && history.visible && chat.visible)
+            verify(item("cardPile-0-16").visible)
+            verify(history.visible && chat.visible)
             compare(stable(),before)
-        }
-        function test_opponentExtraLandsBesideStack() {
-            const field=item("duelField")
-            const depth=Geometry.stackDepth(40,113)/40
-            for (const size of test_layout_data()) {
-                ui.width=size.w;ui.height=size.h
-                waitForRendering(ui.contentItem)
-                for (const count of [1,3,8,15]) {
-                    const plan=Piles.layout(field,1,64,count,15-count,884,104)
-                    const start=Piles.frame(plan,0),clear=Piles.frame(plan,.36)
-                    const lowering=Piles.frame(plan,.45),landed=Piles.frame(plan,.54)
-                    const end=Piles.frame(plan,1)
-                    verify(clear[0].u>113*Geometry.sleeveAspectRatio())
-                    fuzzyCompare(clear[0].z,start[0].z,.001)
-                    fuzzyCompare(landed[0].z,depth,.001)
-                    if(count<15)verify(clear[0].z>lowering[0].z && lowering[0].z>landed[0].z)
-                    for (let i=0;i<count;++i) {
-                        compare(start[i].u,0)
-                        fuzzyCompare(landed[i].u,clear[0].u,.001)
-                        fuzzyCompare(landed[i].z,depth*(i+1),.001)
-                        compare(landed[i].a,0)
-                        verify(Math.abs(end[i].a)<=.046 && !end[i].b,"不能斜搭在里侧牌堆上")
-                        if(i)verify(end[i].u>end[i-1].u)
-                    }
-                    fuzzyCompare(end[0].u,landed[0].u,.001)
-                    fuzzyCompare(end[0].z,depth,.001)
-                }
-            }
-        }
-        function test_gravesClearDeck_data() { return test_layout_data() }
-        function test_gravesClearDeck(data) {
-            ui.width=data.w;ui.height=data.h
-            waitForRendering(ui.contentItem)
-            // 仅组件测试模拟旧铺牌空间。实战已将两侧空位还给牌桌。
-            const stage=item("duelStage")
-            const field=createTemporaryObject(boardFixture,ui.contentItem).field
-            field.width=stage.width-12
-            field.height=field.projectedHeight*Math.min(field.width/1160,stage.heightScale)
-            for (const player of [0,1]) for (const count of [6,18,40,60]) {
-                const x=player?116:884,y=player?232:488
-                const plan=Piles.layout(field,player,16,count,0,x,y)
-                if (count===60) verify(plan.slots.some(s=>s.row>0),"高张数应换排并绕开主卡组")
-                const deck=field.pointFor({player,location:1},field.tableSurface)
-                const near=player ? Math.max(...deck.corners.map(c=>c.y)) : Math.min(...deck.corners.map(c=>c.y))
-                const far=Math.max(...deck.corners.map(c=>Math.abs(c.x-500)))
-                for(let t=0;t<=40;t++){
-                    const poses=Piles.frame(plan,t/40)
-                    compare(poses.length,count)
-                    for(const q of poses) {
-                        verify(q.z>0)
-                        verify(q.v<15 || q.u>113*65/93,"续排不能扫过主卡组底座")
-                        verify(q.corners.every(c=>Math.abs(c.x-500)>far || (player ? c.y>near : c.y<near)),
-                            data.tag+" 卡组发生遮挡 "+player+" / "+count+" / "+t)
-                    }
-                    if(t===40)verify(poses[1].a<0 && poses[1].z>poses[0].z)
-                }
-            }
         }
         function test_trayConfirmsOnlyBeforeLimit() {
             const board=createTemporaryObject(boardFixture,ui.contentItem), ctl=board.control
@@ -11304,7 +11175,7 @@ Item {
             for (const side of [0,1]) for (const location of [16,32]) {
                 const pile=item("pile-"+side+"-"+location)
                 verify(pile.browsable)
-                compare(item("spread-"+side+"-"+location).cards.length,pile.cards.length)
+                compare(item("cardPile-"+side+"-"+location).count,pile.cards.length)
             }
             compare(findChild(ui.contentItem,"bottomReserve"),null)
             fuzzyCompare(stage.height,workspace.height-24,1)
@@ -11963,7 +11834,7 @@ Item {
                 control.cancelOrFinish()
                 tryCompare(cue,"visible",true)
             } finally {control.pileView.close()}
-            compare(field.spreadProgress,0)
+            verify(item("cardPile-0-16").visible)
             tryCompare(item("timingEvent"),"text","特殊召唤成功时")
             compare(item("timingEvent").lineCount,1)
             verify(!item("timingEvent").truncated && item("timingEvent").contentWidth<=clock.width)
@@ -12147,7 +12018,7 @@ Item {
             mouseClick(findChild(control.gallery,"trayPrimary"))
             tryVerify(()=>client.session.request.serial===undefined)
             verify(!control.pileView.visible)
-            compare(item("duelField").spreadProgress,0)
+            verify(item("cardPile-0-16").visible)
             testDriver.sendFixtureMessage("0f0000010304a3a9570500010000a3a9570500010100a3a95705000102002248990000010300")
             tryVerify(()=>control.gallery.visible && control.options[0]?.location===1)
             const copies=findChild(control.gallery,"galleryCard-0")
@@ -12161,11 +12032,10 @@ Item {
             tryVerify(()=>client.session.request.serial===undefined)
             testDriver.showExtraCardsFixture()
             tryVerify(()=>client.scene.ownExtra.every(c=>c.code===89631139))
-            const ownExtra=item("duelInteraction").pileView,opponentExtra=item("spread-1-64")
+            const ownExtra=item("duelInteraction").pileView
             mouseClick(item("pile-0-64"));tryCompare(ownExtra,"opened",true)
             compare(ownExtra.parent,item("centerOverlay"))
             compare(ownExtra.cards.length,15)
-            tryCompare(opponentExtra,"cards",[client.scene.opponentExtra[0]])
             verify(client.scene.opponentExtra[1].known && client.scene.opponentExtra[1].faceDown)
             verify(!client.scene.opponentExtra[2].known && !client.scene.opponentExtra[2].faceDown)
             const extraCard=findChild(ownExtra.contentItem,"extraDeckCard-0")
