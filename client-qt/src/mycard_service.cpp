@@ -1,4 +1,5 @@
 #include "mycard_service.h"
+#include "app_identity.h"
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QDateTime>
@@ -22,6 +23,42 @@
 #endif
 namespace sidera {
 namespace {
+// 不允许网络层在对端断开后回卷并重发已经提交的匹配请求。
+class MatchUpload final : public QIODevice {
+public:
+    explicit MatchUpload(const QByteArray& data):data_(data){open(ReadOnly|Unbuffered);}
+    bool isSequential() const override{return true;}
+    bool reset() override{return false;}
+    qint64 bytesAvailable() const override{return data_.size()+QIODevice::bytesAvailable();}
+protected:
+    qint64 readData(char* buffer,qint64 size) override {
+        const auto count=qMin<qint64>(size,data_.size());
+        std::copy_n(data_.constData(),count,buffer);
+        data_.remove(0,count);
+        return count;
+    }
+    qint64 writeData(const char*,qint64) override{return -1;}
+private:
+    QByteArray data_;
+};
+
+bool transientFailure(int http,QNetworkReply::NetworkError error) {
+    if(http)return http==408 || http==502 || http==503 || http==504;
+    switch(error) {
+    case QNetworkReply::TimeoutError:
+    case QNetworkReply::OperationCanceledError: // Qt 传输超时。主动取消已由 generation_ 排除。
+    case QNetworkReply::ConnectionRefusedError:
+    case QNetworkReply::RemoteHostClosedError:
+    case QNetworkReply::HostNotFoundError:
+    case QNetworkReply::TemporaryNetworkFailureError:
+    case QNetworkReply::NetworkSessionFailedError:
+    case QNetworkReply::ProxyTimeoutError:
+    case QNetworkReply::ProxyConnectionClosedError:
+        return true;
+    default:return false;
+    }
+}
+
 QString transportError(QNetworkReply::NetworkError error) {
     switch(error) {
     case QNetworkReply::HostNotFoundError:return QStringLiteral("找不到 MyCard 服务器，请检查网络或 DNS");
@@ -125,6 +162,7 @@ bool MyCardService::saveSession() const {
 }
 void MyCardService::clearSavedSession(){if(!sessionFile_.isEmpty())QFile::remove(sessionFile_);}
 void MyCardService::fail(const QString& error){
+    if(matching_){releaseMatchNetwork();deck_.clear();}
     if(authorizingWatch_){
         authorizingWatch_=false;
         watchStatus_=QStringLiteral("无法验证观战身份，请重试或重新登录");
@@ -136,11 +174,47 @@ void MyCardService::request(const QString& path,const QByteArray& body,const QBy
     req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
     if(!auth.isEmpty())req.setRawHeader("Authorization",auth);
     req.setTransferTimeout(longPoll?0:15000);
-    auto* reply=post?network_.post(req,body):network_.get(req);reply_=reply;const int ticket=generation_;
+    auto& network=matching_?*matchNetwork_:network_;
+    QNetworkReply* reply;
+    if(longPoll) {
+        req.setHeader(QNetworkRequest::ContentLengthHeader,body.size());
+        req.setAttribute(QNetworkRequest::DoNotBufferUploadDataAttribute,true);
+        auto* upload=new MatchUpload(body);
+        reply=network.post(req,upload);
+        upload->setParent(reply);
+    } else reply=post?network.post(req,body):network.get(req);
+    reply_=reply;const int ticket=generation_;
+    if(matching_) {
+        queueRequest_=longPoll;
+        requestSent_=false;
+        requestElapsed_.start();
+        logMatch("start");
+        connect(reply,&QNetworkReply::requestSent,this,[this,reply]{
+            if(reply_==reply){requestSent_=true;logMatch("sent");}
+        });
+        // 长轮询只限制建立连接的时间。发出后由服务器决定何时返回对手。
+        if(longPoll)QTimer::singleShot(15000,reply,[this,reply]{
+            if(reply_==reply && !requestSent_ && reply->isRunning())reply->abort();
+        });
+    }
     connect(reply,&QNetworkReply::readyRead,this,[reply]{if(reply->bytesAvailable()>1024*1024)reply->abort();});
     connect(reply,&QNetworkReply::finished,this,[this,reply,ticket,done,path]{
         reply->deleteLater();if(ticket!=generation_)return;reply_=nullptr;
         const int code=reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        if(matching_) {
+            // 验证是只读的。匹配 POST 一旦发出，即使没有响应也不能假定服务器没收到。
+            const bool failed=code!=200 || reply->error()!=QNetworkReply::NoError;
+            const bool retry=matchAttempt_==1 && (!queueRequest_ || (!requestSent_ && !code))
+                && reply->bytesAvailable()<=1024*1024 && transientFailure(code,reply->error());
+            logMatch(retry?"retry":failed?"failed":"response",code,int(reply->error()));
+            if(retry) {
+                releaseMatchNetwork();
+                QTimer::singleShot(500,this,[this,ticket]{
+                    if(ticket==generation_ && matching_)startMatchAttempt();
+                });
+                return;
+            }
+        }
         if(code!=200 || reply->error()!=QNetworkReply::NoError) {
             // 仅记录端点路径和错误编号，不记录请求体、认证头或服务器返回的账号数据。
             qWarning()<<"MyCard request failed"<<reply->url().path()<<"http"<<code<<"network"<<int(reply->error());
@@ -218,23 +292,66 @@ void MyCardService::watch(const QString& id,const QString& first,const QString& 
     });
 }
 
+void MyCardService::logMatch(const char* event,int http,int network) const {
+    if(sessionFile_.isEmpty())return;
+    // 只写固定字段，不拼接 URL、账号、请求头、牌表或响应正文。写入失败不影响匹配。
+    const auto directory=QFileInfo(sessionFile_).dir();
+    if(!directory.exists() && !directory.mkpath("."))return;
+    QFile log(directory.filePath("mycard-match.log"));
+    static const int build=runningBuild(QCoreApplication::applicationDirPath());
+    const auto line=QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs).toLatin1()
+        +" build="+QByteArray::number(build)+" match="+QByteArray::number(generation_)
+        +" attempt="+QByteArray::number(matchAttempt_)+" phase="+(queueRequest_?"queue":"auth")
+        +" event="+event+" elapsed_ms="+QByteArray::number(requestElapsed_.elapsed())
+        +" http="+QByteArray::number(http)+" network="+QByteArray::number(network)
+        +" sent="+(requestSent_?"1":"0")+'\n';
+    if(log.size()+line.size()>128*1024) {
+        const auto backup=log.fileName()+".1";
+        if(QFile::exists(backup) && !QFile::remove(backup))return;
+        if(!QFile::rename(log.fileName(),backup))return;
+    }
+    if(log.open(QIODevice::Append))log.write(line);
+}
+
+void MyCardService::releaseMatchNetwork() {
+    if(matchNetwork_)matchNetwork_->deleteLater();
+    matchNetwork_=nullptr;
+}
+
 bool MyCardService::match(const QVariantMap& data) {
     if(!loggedIn() || busy_ || joining_ || session_.active())return false;
     DeckList deck;QString error;
     if(!DeckList::fromData(data,deck,error) || !(error=deck.validate()).isEmpty() || deck.zones[0].size()<40){fail(QStringLiteral("竞技匹配需要有效的 40–60 张主卡组"));return false;}
-    deck_=data;++generation_;busy_=matching_=true;error_.clear();status_=QStringLiteral("正在匹配对手…");emit changed();
+    deck_=data;++generation_;busy_=matching_=true;error_.clear();status_=QStringLiteral("正在匹配对手…");
+    matchAttempt_=0;
+    startMatchAttempt();
+    emit changed();
+    return true;
+}
+
+void MyCardService::startMatchAttempt() {
+    // 每次尝试单独建连接池，避免沿用上一场或战绩查询的连接。
+    ++matchAttempt_;
+    matchNetwork_=new QNetworkAccessManager(this);
     authenticate(token_,[this]{
         const auto auth="Basic "+(username_+":"+secret_).toUtf8().toBase64();
         request("ygopro/match?arena=athletic&locale=zh-CN","null",auth,true,[this](const QJsonObject& result){
             const auto address=result["address"].toString(),password=result["password"].toString();const int port=result["port"].toInt();
             if(address.isEmpty() || port<1 || port>65535 || password.isEmpty()){fail(QStringLiteral("匹配成功，但房间信息不完整"));return;}
+            releaseMatchNetwork();
             busy_=matching_=false;status_=QStringLiteral("正在进入竞技房间…");joining_=true;
             if(!session_.join(address,port,username_,password)){joining_=false;fail(QStringLiteral("无法进入竞技房间"));}
             emit changed();
         },true);
-    });return true;
+    });
 }
-void MyCardService::cancel(){authorizingWatch_=false;watchStatus_.clear();++generation_;if(reply_){reply_->abort();reply_=nullptr;}busy_=matching_=false;deck_.clear();error_.clear();status_=QStringLiteral("已取消");emit changed();}
+void MyCardService::cancel(){
+    if(matching_)logMatch("cancel");
+    authorizingWatch_=false;watchStatus_.clear();++generation_;
+    if(reply_){reply_->abort();reply_=nullptr;}
+    releaseMatchNetwork();
+    busy_=matching_=false;deck_.clear();error_.clear();status_=QStringLiteral("已取消");emit changed();
+}
 void MyCardService::logout(){if(joining_)return;cancel();token_.clear();username_.clear();secret_.clear();clearSavedSession();status_.clear();error_.clear();clearMatchRating();clearHistory();emit changed();}
 
 void MyCardService::clearHistory(bool resetMonth) {

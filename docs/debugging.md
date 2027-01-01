@@ -155,6 +155,10 @@ F2 调出或收起独立控制窗。默认在 G2 换备，可以用 40 或 60 �
 
 用 `monthlyTrendMatchesWebsite` 和 `recentHistoryIsIndependentAndUsesOwnSide` 检查跨月、跨页计分、请求取消和退出登录。用 `test_accountMonthTrend` 检查切月、回到本月、悬停、键盘选点和重试，离屏截图为 `mycard-1100.png`、`mycard-2560.png` 和 `mycard-previous.png`。Windows 离屏截图时可在测试进程中设置 `QT_QPA_FONTDIR` 指向系统 Fonts 目录以显示中文。
 
+竞技匹配用 `mycard/matchRecovery` 模拟验证超时、拒绝连接、临时故障、取消和排队后断开。每次尝试使用独立连接池。首次验证遇到短暂故障，或排队请求尚未发出就连接失败时，等 500 毫秒重新验证一次。验证和排队建连均等 15 秒，排队请求发出后不限等待时间。取消会使待执行的重试失效。登录失效、账号冲突、已提交的排队请求均不自动重试。
+
+Windows 客户端只在本机写入 `%LOCALAPPDATA%\SRDS\SideraYGO\mycard-match.log`。单份上限 128 KiB，轮换时保留上一份 `.1`。按 UTC 时间和本次进程内的 `match` 编号查找，`attempt` 为尝试次数，`phase=auth` 为身份验证，`phase=queue` 为排队。结合事件、阶段耗时、HTTP 状态、Qt 网络错误编号和是否已发送定位问题。HTTP 为 0 表示尚未收到状态码。日志不含账号、凭据、牌表或响应正文，不自动上传。排查时只需对应时间段的日志，切勿分享同目录的登录文件。
+
 联机结算由 `DuelSession::resultPending` 保留到玩家确认。若连接关闭时队列里已有胜负或结束消息，先按原顺序处理完。等待确认时保留最后的场面，比赛局间的确认不离房。用 `disconnectedResultWaitsForConfirmation` 检查断线、动画积压和只有结束通知的情况，用 `matchSideDeckingKeepsConnectionAndValidatesEntireDeck` 核对换备与整场结束，用 `test_returnFromDuel` 检查弹窗、牌桌和退场时机，截图为 `duel-result-disconnected.png`。
 
 MyCard 整场结算单独读取最近一条竞技战绩，核对双方昵称和结束时间，按自己的座次取赛后与赛前 PT 之差。战绩尚未更新时有限重试，确认后停止。首页分数仍在离房后独立刷新。用 `loginCancelAndJoin` 检查同一对手的旧战绩、不同对手、换备、断线、零变化和提前确认。用 `test_confirmResultWhileRoomStillConnected` 核对正负号、颜色、等待和缺失状态以及确认按钮位置，离屏截图为 `duel-rating-loss.png`。

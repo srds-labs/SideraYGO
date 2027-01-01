@@ -100,6 +100,14 @@ private:
     int ratingAttempts_ = 0;
     void request(const QString& path,const QByteArray& body,const QByteArray& auth,bool post,std::function<void(const QJsonObject&)> done,bool longPoll=false);
     void fail(const QString& error);
+    void startMatchAttempt();
+    void releaseMatchNetwork();
+    void logMatch(const char* event,int http=0,int network=0) const;
+    QNetworkAccessManager* matchNetwork_=nullptr;
+    int matchAttempt_=0;
+    bool queueRequest_=false;
+    bool requestSent_=false;
+    QElapsedTimer requestElapsed_;
     void authenticate(const QString& candidate,std::function<void()> done);
     DuelSession& session_;
     QNetworkAccessManager network_;

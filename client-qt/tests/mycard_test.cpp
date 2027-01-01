@@ -509,6 +509,105 @@ private slots:
         account.login("fixture","fixture-password");QTRY_VERIFY(!account.busy());
         QCOMPARE(account.error(),QStringLiteral("MyCard 服务器拒绝连接，请稍后重试"));QVERIFY(!account.loggedIn());
     }
+    void matchRecovery_data() {
+        QTest::addColumn<QString>("scenario");
+        for(const auto name:{"timeout","temporary","persistent","cancel","unauthorized","conflict","unsent","sent","dropped"})
+            QTest::newRow(name)<<QString::fromLatin1(name);
+    }
+    void matchRecovery() {
+        QFETCH(QString,scenario);
+        QTemporaryDir dir;QVERIFY(dir.isValid());
+        QTcpServer http;QVERIFY(http.listen(QHostAddress::LocalHost));
+        const auto port=http.serverPort();
+        const auto endpoint=QUrl(QString("http://127.0.0.1:%1/").arg(port));
+        const auto logPath=dir.filePath("mycard-match.log");
+        if(scenario=="temporary") {
+            QFile full(logPath);QVERIFY(full.open(QIODevice::WriteOnly));
+            QVERIFY(full.resize(128*1024));
+        }
+        auto readLog=[&]{
+            QFile log(logPath);
+            return log.open(QIODevice::ReadOnly)?log.readAll():QByteArray();
+        };
+        int auth=0,posts=0;
+        QPointer<QTcpSocket> pending;
+        connect(&http,&QTcpServer::newConnection,this,[&]{
+            auto* peer=http.nextPendingConnection();
+            auto buffer=std::make_shared<QByteArray>();
+            connect(peer,&QTcpSocket::disconnected,peer,&QObject::deleteLater);
+            connect(peer,&QTcpSocket::readyRead,this,[&,peer,buffer]{
+                *buffer+=peer->readAll();
+                const int split=buffer->indexOf("\r\n\r\n");
+                if(split<0)return;
+                int size=0;
+                for(const auto& line:buffer->left(split).split('\n'))
+                    if(line.toLower().startsWith("content-length:"))size=line.mid(15).trimmed().toInt();
+                if(buffer->size()<split+4+size)return;
+                int code=200;
+                QByteArray body=R"({"username":"private-name","u16Secret":987654})";
+                if(buffer->startsWith("POST /accounts/signin "))body=R"({"token":"private-token"})";
+                else if(buffer->startsWith("GET /accounts/authUser ")) {
+                    ++auth; // 第一次为登录，之后才是匹配验证。
+                    if(auth==2 && scenario=="timeout")return;
+                    if(auth==2 && scenario=="unsent")http.close();
+                    if(auth==2 && scenario=="unauthorized")code=401;
+                    if(auth>=2 && (scenario=="persistent" || (auth==2 && (scenario=="temporary" || scenario=="cancel"))))code=503;
+                } else if(buffer->startsWith("POST /ygopro/match?")) {
+                    ++posts;
+                    QCOMPARE(buffer->mid(split+4),QByteArray("null"));
+                    if(scenario=="dropped"){peer->abort();return;}
+                    if(scenario=="conflict")code=409;
+                    else if(scenario=="sent")code=504;
+                    else {pending=peer;return;}
+                } else QFAIL("Unexpected endpoint");
+                peer->write("HTTP/1.1 "+QByteArray::number(code)+" Result\r\nConnection: close\r\nContent-Length: "
+                            +QByteArray::number(body.size())+"\r\n\r\n"+body);
+                peer->disconnectFromHost();
+            });
+        });
+        DuelSession session;MyCardService account(session,nullptr,endpoint,dir.filePath("session.bin"));
+        account.login("private-name","private-password");QTRY_VERIFY(account.loggedIn());
+        DeckList deck;deck.zones[0].fill(89631139,40);
+        QVERIFY(account.match(deck.data()));
+        if(scenario=="cancel" || scenario=="unsent") {
+            QTRY_VERIFY(readLog().contains("event=retry"));
+            QVERIFY(account.matching());QVERIFY(!account.match(deck.data()));
+            if(scenario=="cancel") {
+                account.cancel();QTest::qWait(850);
+                QCOMPARE(auth,2);QCOMPARE(posts,0);QVERIFY(account.error().isEmpty());
+                QVERIFY(account.match(deck.data()));
+            } else QVERIFY(http.listen(QHostAddress::LocalHost,port));
+        }
+        const bool posted=scenario=="sent" || scenario=="conflict" || scenario=="dropped";
+        if(scenario=="persistent" || scenario=="unauthorized" || posted) {
+            QTRY_VERIFY(!account.busy());QVERIFY(!account.error().isEmpty());
+            QCOMPARE(auth,scenario=="persistent"?3:2);
+            QCOMPARE(posts,posted?1:0);
+            QCOMPARE(account.loggedIn(),scenario!="unauthorized");
+            QCOMPARE(readLog().count("event=retry"),scenario=="persistent"?1:0);
+            QVERIFY(readLog().contains("event=failed"));
+        } else {
+            QTRY_VERIFY_WITH_TIMEOUT(pending,scenario=="timeout"?20000:4000);
+            QCOMPARE(auth,3);QCOMPARE(posts,1);
+            QVERIFY(account.matching());QVERIFY(account.error().isEmpty());
+            if(scenario=="timeout")QVERIFY(readLog().contains("http=0 network="));
+            if(scenario=="temporary") {
+                QCOMPARE(QFileInfo(logPath+".1").size(),128*1024);
+                QVERIFY(QFileInfo(logPath).size()<128*1024);
+                QVERIFY(readLog().contains("phase=queue event=sent"));
+                QTest::qWait(5200);
+                QVERIFY(account.matching());QCOMPARE(posts,1);
+                QVERIFY(readLog().contains("http=503"));
+            }
+            account.cancel();QVERIFY(!account.busy());QVERIFY(account.error().isEmpty());
+            QVERIFY(readLog().contains("event=cancel"));
+        }
+        const auto log=readLog();
+        QVERIFY(log.contains("phase=auth"));QVERIFY(log.contains("elapsed_ms="));
+        QVERIFY(!log.contains("private-"));QVERIFY(!log.contains("987654"));
+        QVERIFY(!log.contains("Authorization"));QVERIFY(!log.contains("arena="));
+        QVERIFY(!log.contains(QByteArray("private-name:987654").toBase64()));
+    }
     void loginCancelAndJoin_data() {
         QTest::addColumn<bool>("play");
         QTest::addColumn<bool>("disconnectFirst");
@@ -538,7 +637,14 @@ private slots:
                 if(buffer->size()<split+4+length)return;
                 QJsonObject result;
                 if(header.startsWith("POST /accounts/signin "))result={{"token","test-token"}};
-                else if(header.startsWith("GET /accounts/authUser ")) {++authCalls;QVERIFY(header.contains("Bearer test-token"));result={{"username","tester"},{"u16Secret",1234}};}
+                else if(header.startsWith("GET /accounts/authUser ")) {
+                    ++authCalls;QVERIFY(header.contains("Bearer test-token"));
+                    if(early && authCalls==4) {
+                        peer->write("HTTP/1.1 503 Unavailable\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+                        peer->disconnectFromHost();return;
+                    }
+                    result={{"username","tester"},{"u16Secret",1234}};
+                }
                 else if(header.startsWith("POST /ygopro/match?")) {
                     ++matchCalls;QVERIFY(header.contains("arena=athletic"));QVERIFY(header.contains("Basic "+QByteArray("tester:1234").toBase64()));
                     if(hold){held=peer;return;}
@@ -620,6 +726,17 @@ private slots:
         QCOMPARE(finished.count(),1);
         session.leave();
         QCOMPARE(finished.count(),1);
+        if(early) {
+            // 第一场结算后留在同一进程，下一场首次验证失败，重连后只进一次队列。
+            hold=true;
+            QVERIFY(account.match(deck.data()));
+            QTRY_COMPARE(matchCalls,3);
+            QCOMPARE(authCalls,5);
+            QTest::qWait(16000);
+            QVERIFY(account.matching());QVERIFY(account.error().isEmpty());
+            QCOMPARE(matchCalls,3);QVERIFY(held && held->state()==QAbstractSocket::ConnectedState);
+            account.cancel();
+        }
         account.logout();QVERIFY(!account.loggedIn());
     }
 };
