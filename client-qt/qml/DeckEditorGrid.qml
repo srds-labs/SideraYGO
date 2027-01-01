@@ -7,19 +7,16 @@ Item {
     id: grid
     required property var editor
     required property Item dragLayer
-    // 排行只提供牌区数据，不接入可写草稿或拖动层。
-    property var previewSections: null
-    readonly property bool readOnly: previewSections !== null
     property var opening: null
     property var origins: []
     property real travel: 1
     signal inspect(var card)
 
-    readonly property bool exchanging: !!opening || !!editor?.siding
+    readonly property bool exchanging: !!opening || editor.siding
     property bool retainSlots: false
     property int warmSlots: 0
     readonly property bool hasSlots: retainSlots || visible || warmSlots > 0
-    readonly property var sections: !hasSlots ? [] : readOnly ? previewSections : opening ? opening.sections : editor.sections
+    readonly property var sections: !hasSlots ? [] : opening ? opening.sections : editor.sections
     readonly property int gap: opening && height >= 760 ? 5 : 4
     readonly property int inset: 7
     function sideRail(w) {
@@ -27,7 +24,7 @@ Item {
     }
     readonly property int rail: {
         if (opening) return width < 620 ? 72 : 88
-        if (editor?.siding) return sideRail(width)
+        if (editor.siding) return sideRail(width)
         return Math.round(Math.max(64, Math.min(88, 64 + (width - 688) * 0.075)))
     }
     readonly property int heading: 6
@@ -61,8 +58,8 @@ Item {
     function sideTileWidth(w, h) {
         return adaptiveLayout(w - sideRail(w), h - sectionInsets).tile
     }
-    // 排行按十列宽度计算自身高度，自定义起手也沿用固定的四行。
-    readonly property var layoutPlan: readOnly || opening
+    // 自定义起手固定按十列卡宽、四行主卡预留位置。
+    readonly property var layoutPlan: opening
         ? { columns: 10, other: 1 }
         : adaptiveLayout(width - rail, available)
     readonly property int spanCount: layoutPlan.columns
@@ -72,7 +69,6 @@ Item {
     readonly property int rowGaps: totalRows - 3
     readonly property int tileWidth: layoutPlan.tile ?? Math.max(10,
         Math.min(heightLimitFor(totalRows, available), widthFor(spanCount, width - rail)))
-    implicitHeight: readOnly ? totalRows * Math.ceil(widthFor(10, width - rail) * 254 / 177) + rowGaps * gap + sectionInsets : 0
     readonly property int tileHeight: Math.round(tileWidth * 254 / 177)
     readonly property int rowGap: Math.max(gap, Math.min(opening ? 9 : 14,
         Math.floor((available - totalRows * tileHeight) / rowGaps)))
@@ -94,7 +90,6 @@ Item {
     // 移除卡片时末位控件可能被销毁，在网格上下文里播放音效。
     function clickCard(zone, index, card, event) {
         inspect(card)
-        if (readOnly) return
         forceActiveFocus()
         const right = event.button === Qt.RightButton
         if (event.button === Qt.MiddleButton) {
@@ -161,7 +156,6 @@ Item {
             Component {
                 id: editorBand
                 DeckZoneBand {
-                    countName: (grid.readOnly ? "rankZoneCount" : "exchangeCount-") + section.index
                     zone: section.modelData
                     zoneIndex: section.index
                     zoneColor: section.accent
@@ -200,7 +194,7 @@ Item {
             }
             Flickable {
                 id: cards
-                objectName: grid.opening ? ["practiceOpeningMainGrid","practiceOpeningExtraGrid","practiceOpeningSideGrid"][section.index] : (grid.readOnly ? "rankZone-" : "editorZone-") + section.index
+                objectName: grid.opening ? ["practiceOpeningMainGrid","practiceOpeningExtraGrid","practiceOpeningSideGrid"][section.index] : "editorZone-" + section.index
                 readonly property int rows: section.index === 0 ? grid.mainRows : grid.otherRows
                 readonly property int columns: Math.max(grid.spanCount, Math.ceil(section.modelData.cards.length / rows))
                 readonly property real step: Geometry.deckStep(width, grid.tileWidth, columns)
@@ -221,7 +215,7 @@ Item {
                     model: slots
                     delegate: Item {
                         id: deckCard
-                        objectName: (grid.opening ? "openingTile-" : grid.readOnly ? "rankTile-" : "editorCard-") + section.index + "-" + index
+                        objectName: (grid.opening ? "openingTile-" : "editorCard-") + section.index + "-" + index
                         readonly property var modelData: section.modelData?.cards[index] ?? ({empty:true,code:0,limit:3})
                         required property int index
                         x: Math.round((index % cards.columns) * cards.step)
@@ -263,7 +257,7 @@ Item {
                             }
                             DeckLimitMarker {
                                 opacity: section.markerOpacity
-                                objectName: (grid.readOnly ? "rankLimit-" : "deckLimit-") + section.index + "-" + deckCard.index
+                                objectName: "deckLimit-" + section.index + "-" + deckCard.index
                                 x: 1; y: 1
                                 limit: grid.opening ? 3 : deckCard.modelData.limit
                             }
@@ -271,17 +265,15 @@ Item {
                         MouseArea {
                             id: mouse
                             objectName: grid.opening ? ["practiceOpeningCard-","practiceOpeningExtraCard-","practiceOpeningSideCard-"][section.index] + deckCard.index
-                                                     : (grid.readOnly ? "rankCard-" : "editorCardMouse-") + section.index + "-" + deckCard.index
+                                                     : "editorCardMouse-" + section.index + "-" + deckCard.index
                             // 命中层始终按原来的叠放顺序排列，卡面置顶后仍能顺畅扫到右邻。
                             parent: cards.contentItem
                             anchors.fill: deckCard
                             z: section.cardCount + 1 + deckCard.index
                             preventStealing: true
                             hoverEnabled: true
-                            cursorShape: grid.readOnly ? Qt.PointingHandCursor : Qt.ArrowCursor
-                            acceptedButtons: grid.readOnly ? Qt.LeftButton
-                                : Qt.LeftButton | Qt.RightButton | (grid.exchanging ? 0 : Qt.MiddleButton)
-                            drag.target: grid.readOnly || (pressedButtons & Qt.MiddleButton) ? null : proxy
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton | (grid.exchanging ? 0 : Qt.MiddleButton)
+                            drag.target: (pressedButtons & Qt.MiddleButton) ? null : proxy
                             drag.smoothed: false
                             property real grabX: width/2
                             property real grabY: height/2
@@ -290,11 +282,7 @@ Item {
                                 pressedCode = deckCard.modelData.code
                                 grabX = event.x; grabY = event.y
                             }
-                            onPositionChanged: event => {
-                                if (grid.readOnly && pressed && Math.hypot(event.x - grabX, event.y - grabY) > Qt.styleHints.startDragDistance)
-                                    pressedCode = 0
-                            }
-                            onEntered: if (!grid.readOnly) Window.window.previewOnHover(mouse, () => {
+                            onEntered: Window.window.previewOnHover(mouse, () => {
                                 // 换备和重置会在悬停计时结束前替换卡片。
                                 if (grid && deckCard && deckCard.visible) grid.inspect(deckCard.modelData)
                             })
@@ -308,17 +296,13 @@ Item {
                 }
             }
             Label {
-                visible: !grid.readOnly && tiles.count === 0
+                visible: tiles.count === 0
                 anchors.centerIn: cards
                 text: grid.exchanging ? "可将卡片拖到这里" : "拖入卡片"
                 color: Theme.muted
             }
             DropArea {
-                id: drop
-                enabled: !grid.readOnly
-                objectName: grid.readOnly ? "" : "editorDrop-"+section.zoneIndex
-                anchors.fill: parent
-                keys: ["deckCard","searchCard"]
+                id: drop; objectName: "editorDrop-"+section.zoneIndex; anchors.fill: parent; keys: ["deckCard","searchCard"]
                 property int insertion: -1
                 function indexAt(x, y) {
                     const point = drop.mapToItem(cards.contentItem, x, y)
@@ -350,7 +334,7 @@ Item {
                 }
             }
             Rectangle {
-                objectName: grid.readOnly ? "" : "editorInsert-" + section.zoneIndex
+                objectName: "editorInsert-" + section.zoneIndex
                 visible: drop.containsDrag && drop.insertion >= 0 && drop.drag.source?.fromZone >= 0
                 readonly property bool atEnd: drop.insertion >= tiles.count && tiles.count > 0
                 readonly property int slot: atEnd ? tiles.count-1 : Math.max(0, drop.insertion)

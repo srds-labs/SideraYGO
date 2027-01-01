@@ -472,9 +472,9 @@ Item {
                 width: parent.width
                 spacing: (width < 180 * player.unit ? 3 : 8) * player.unit
                 Repeater {
-                    model: ["D.P " + (rating.available ? Math.round(rating.points) : "—"),
+                    model: ["D.P " + (rating.rank > 0 && rating.available ? Math.round(rating.points) : "—"),
                             "排名 " + (rating.rank > 0 ? rating.rank : "—"),
-                            "胜率 " + (rating.winRate >= 0 ? rating.winRate.toFixed(1) + "%" : "—")]
+                            "胜率 " + (rating.rank > 0 && rating.winRate >= 0 ? rating.winRate.toFixed(1) + "%" : "—")]
                     delegate: Text {
                         required property string modelData
                         required property int index
