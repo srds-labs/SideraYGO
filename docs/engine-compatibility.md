@@ -51,6 +51,14 @@ Windows 端以当前用户的 DPAPI 分别保护 QSettings 中的个人收藏 `n
 - 检索的卡名须由公开确认或此前公开的同一实例证明。装备、叠放素材、攻击宣言和成功特召都按实例核对。次数不明确时只写合计上限。跳过下次战斗阶段的限制保留到实际进入该阶段，限定下个自己回合的效果最晚在该回合结束时移除。跳过抽卡阶段按受限方的新回合扣次。
 - 验证用例包括 `network/restrictionInstanceAndSide`、`network/restrictionPublicIdentity`、`network/restrictionPhaseAndHelpers`、`network/restrictionTargetBranches`、`network/restrictionRaceCounter`、`network/sharedRestrictionCosts`、`network/publicRestrictionEvents`、`network/restrictionSummonEvidence`、`network/restrictionParameters`、`engine/practiceDeclaredRestriction`、`network/automaticRestrictions`、`network/attachedRestrictions`、`engine/practiceRestrictions`、`network/playerEffectDurationsAndPerspective` 和 `ui/QuickClientInteraction::test_playerEffectHover`。后者在 `YGO_TEST_CAPTURE_DIR` 下输出已有提示和补充推断后的同场景画面。
 
+#### 联机自肃待核实清单
+
+[待核实清单（CSV）](online-restrictions-pending.csv) 保存了 `173e194c` 全量复扫时暂不推断的 173 处 Lua 注册点，涉及 149 张卡。主表剩余 7 张卡的 8 处，另有 165 处外围线索，包含双方效果、动态受限方等，尚未逐一判定是否属于自肃。
+
+联机没有充分依据时不显示相应推断。清单仅供后续核查，客户端不读取它。同一张卡的其他已确认效果和服务端明确发出的提示照常显示。
+
+复查时先按卡号与脚本 SHA-256 核对版本。脚本有变化时，结合函数名、效果代码和重置条件重新定位注册点。补充通用规则后，分别验证生效和证据不足两种情况，再复扫并更新清单。
+
 ### 抽卡来源
 
 练习和录像从本地核心的抽卡处理器读取效果卡。只记录墓地或场上、除外、额外表侧的来源。临时缓存的抽卡帧可附带 `DSRC` 和小端 32 位卡号，客户端在验证和播放前剥离，旧缓存仍可读取。原始 YRP、网络协议和回放步号不变。
