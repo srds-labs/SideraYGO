@@ -4196,8 +4196,10 @@ end
         }
         wire::u8(field,0);
         peer->write(header+wire::packet(0x15)+wire::packet(1,stub)+turn+wire::packet(1,field)
-            +wire::packet(1,QByteArray::fromHex("070108000800000000000000"))+wire::packet(0x30));
+            +wire::packet(1,QByteArray::fromHex("070108000800000000000000"))
+            +wire::packet(1,QByteArray::fromHex("3802000000"))+wire::packet(0x30));
         QTRY_VERIFY(s.joined() && !s.reconnecting());
+        QCOMPARE(s.state().disabledField,2u);
         QCOMPARE(card(8)["code"].toInt(),101);
         QCOMPARE(card(2)["code"].toInt(),102);
         QVERIFY(card(8)["inferred"].toBool() && card(2)["inferred"].toBool());
@@ -4231,18 +4233,96 @@ end
         same.apply(confirmHand(0,1,102));
         QCOMPARE(code(same,2,1),102);QCOMPARE(code(same,2,0),0);
         auto changed=snapshot;changed.apply(draw(0,0));changed.resumeTurn(old);
-        QCOMPARE(code(changed,2,0),0);
+        QCOMPARE(code(changed,2,0),102);QCOMPARE(code(changed,2,2),0);QCOMPARE(code(changed,4,1),101);
+        auto smaller=snapshot;smaller.apply(move(0,2,0,0,16,0,1,102));smaller.resumeTurn(old);
+        QCOMPARE(code(smaller,2,0),0);QCOMPARE(code(smaller,4,1),101);
+        auto known=old;known.apply(confirmHand(0,1,103));
+        auto discard=snapshot;discard.apply(move(0,2,0,0,16,0,1,102));discard.resumeTurn(known);
+        QCOMPARE(code(discard,2,0),103);
+        auto missing=snapshot;missing.apply(move(0,2,0,0,1,0,8,0));missing.resumeTurn(known);
+        QCOMPARE(code(missing,2,0),0);QCOMPARE(code(missing,4,1),101);
         auto moved=snapshot;moved.apply(move(0,4,1,0,4,2,8,0));moved.resumeTurn(old);
-        QCOMPARE(code(moved,4,2),0);
+        QCOMPARE(code(moved,4,2),0);QCOMPARE(code(moved,2,0),102);
         auto revealed=snapshot;revealed.apply(confirmHand(0,0,103));revealed.resumeTurn(old);
         QCOMPARE(code(revealed,2,0),103);
-        QCOMPARE(code(revealed,4,1),0); // 同样的张数也不能忽略冲突的身份。
+        QCOMPARE(code(revealed,4,1),101); // 手牌身份变化不清除另一张盖卡。
+        auto other=snapshot;other.apply(confirmHand(0,1,102));other.resumeTurn(old);
+        QCOMPARE(code(other,2,1),102);QCOMPARE(code(other,2,0),0);
         auto again=snapshot;again.resumeTurn(same);
         QCOMPARE(code(again,4,1),101);QCOMPARE(code(again,2,0),0);QCOMPARE(code(again,2,1),102);
         auto next=snapshot;next.turnPlayer=1;next.resumeTurn(old);
-        QCOMPARE(code(next,4,1),0);QCOMPARE(code(next,2,0),0);
+        QCOMPARE(code(next,4,1),101);QCOMPARE(code(next,2,0),102);
         snapshot.setHandInference(false);snapshot.resumeTurn(old);
         QCOMPARE(code(snapshot,4,1),0);QCOMPARE(code(snapshot,2,0),0);
+    }
+    void reconnectRestoresOnlyMatchingEffects() {
+        DuelState old;
+        for(auto hex:{"040005401f0000401f000028000f0028000f00","2800","290400",
+                      "32562d0e05000000000004000100000000","32562d0e05000000000004010100000000",
+                      "46562d0e050004000100040061d5e25001","a0000400010663d5e250","4701","4901","4a"})
+            old.apply(QByteArray::fromHex(hex));
+        const auto hint=[](quint32 code){return QByteArray::fromHex("a50006")+wire::integer(code);};
+        constexpr auto duel=47605577*16+3,oneTurn=44451698*16+1;
+        old.apply(hint(duel));old.apply(hint(oneTurn));
+        Restriction rule;rule.expiry=Restriction::End;
+        old.inferredRestrictions.append({0,0,rule});
+        rule.expiry=Restriction::Field;
+        old.inferredRestrictions.append({0,0,rule,old.instanceAt(0,4,0)});
+        // 同名怪兽在两个格子，第一张转为表侧守备。刷新时攻击力以服务器为准。
+        const auto field=QByteArray::fromHex("a205401f0000010400010100")+QByteArray(13,0)
+            +QByteArray::fromHex("280000000f00401f0000")+QByteArray(15,0)+QByteArray::fromHex("280000000f0000");
+        auto fresh=old;fresh.apply(field);
+        fresh.apply(QByteArray::fromHex("070004001400000003010000562d0e0500040004d2040000"));
+        fresh.apply(QByteArray::fromHex("070004011000000003000000562d0e0500040101"));
+        const auto uses=[](const DuelState& s,int i){return s.effectUses(84815190,s.instanceAt(0,4,i),0);};
+        auto same=fresh;same.resumeTurn(old);
+        QCOMPARE(same.card(same.instanceAt(0,4,0))["attack"].toInt(),1234);
+        QCOMPARE(uses(same,0).size(),2);QVERIFY(uses(same,0).first().toMap()["sameInstance"].toBool());
+        QCOMPARE(uses(same,1).size(),1);QVERIFY(!uses(same,1).first().toMap()["sameInstance"].toBool());
+        QCOMPARE(same.playerHints[0].size(),2);
+        QCOMPARE(same.inferredRestrictions.size(),2);
+        QCOMPARE(same.inferredRestrictions.last().carrier,same.instanceAt(0,4,0));
+        same.apply(QByteArray::fromHex("a0000400040763d5e250"));
+        QCOMPARE(uses(same,0).size(),1);
+        auto changed=fresh;changed.apply(QByteArray::fromHex("070004000c00000001000000ff000000"));
+        changed.resumeTurn(old);
+        QCOMPARE(uses(changed,0).size(),1);QVERIFY(!uses(changed,0).first().toMap()["sameInstance"].toBool());
+        QCOMPARE(changed.inferredRestrictions.size(),1);
+        auto next=fresh;next.turnPlayer=1;next.resumeTurn(old);
+        QCOMPARE(uses(next,0).size(),1);QVERIFY(uses(next,0).first().toMap()["faceUpHint"].toBool());
+        QVERIFY(uses(next,1).isEmpty());
+        QCOMPARE(next.inferredRestrictions.size(),1);
+        QVERIFY(next.playerHints[0].contains(duel));QVERIFY(!next.playerHints[0].contains(oneTurn));
+    }
+    void reconnectKeepsLiveTargetsAndFieldMask() {
+        DuelState old;old.apply(start());old.apply(QByteArray::fromHex("2800"));
+        old.apply(move(0,0,0,0,4,0,1,101));old.apply(move(1,0,0,1,4,0,1,102));
+        old.apply(QByteArray::fromHex("3802000000"));
+        const auto link=QByteArray::fromHex("650000000004000100040050060000");
+        old.apply(QByteArray(1,70)+link+char(1));
+        old.apply(QByteArray::fromHex("530101040001"));old.apply(QByteArray::fromHex("4701"));
+        old.apply(QByteArray::fromHex("a50006")+wire::integer(38723936));
+        QByteArray field=QByteArray::fromHex("a205");
+        for(int p:{0,1})field+=QByteArray::fromHex("401f0000010100")+QByteArray(14,0)+QByteArray::fromHex("280000000f00");
+        const auto reload=[&](bool chain,int target) {
+            auto s=old;s.apply(field+char(chain)+(chain?link:QByteArray{}));
+            s.apply(QByteArray::fromHex("0700040010000000030000006500000000040001"));
+            s.apply(QByteArray::fromHex("070104001000000003000000")+wire::integer(target)+QByteArray::fromHex("01040001"));
+            return s;
+        };
+        auto same=reload(true,102);same.resumeTurn(old);
+        const auto targets=[](const DuelState& s){return s.info()["chainLinks"].toList().first().toMap()["targets"].toList();};
+        QCOMPARE(targets(same),QVariantList{same.instanceAt(1,4,0)});
+        QCOMPARE(same.disabledField,2u);
+        QVERIFY(same.info()["cannotCheckGrave"].toBool());
+        QCOMPARE(same.effectUses(101,same.instanceAt(0,4,0),0).size(),1);
+        auto changed=reload(true,103);changed.resumeTurn(old);
+        QVERIFY(targets(changed).isEmpty());QCOMPARE(changed.disabledField,0u);
+        auto ended=reload(false,102);ended.apply(QByteArray::fromHex("3800000000"));ended.resumeTurn(old,true);
+        QCOMPARE(ended.disabledField,0u);
+        QVERIFY(!ended.info()["cannotCheckGrave"].toBool());
+        const auto used=ended.effectUses(101,ended.instanceAt(0,4,0),0);
+        QCOMPARE(used.size(),1);QVERIFY(used.first().toMap()["sameInstance"].toBool());
     }
     void reconnectKeepsMatchAndAcceptsOnlyNewPrompt() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));

@@ -11488,7 +11488,10 @@ Item {
             }
         }
         // 最后运行真实消息驱动的布局检查，避免改变前面示例场面的测试条件。
-        function test_zzReconnectKnownCards() {
+        function test_zzReconnectKnownCards_data() {
+            return [{tag:"unchanged",draw:false},{tag:"draw",draw:true}]
+        }
+        function test_zzReconnectKnownCards(row) {
             const s=client.session, old=s.handMemory
             const send=hex=>testDriver.sendFixtureMessage(hex)
             testDriver.startSideLobby()
@@ -11502,6 +11505,12 @@ Item {
                 send("2800");send("290400")
                 send("5a010322489900a3a9570500000000")
                 send("3200000000010200000108020800000000")
+                if(row.draw) {
+                    // 我方怪兽使用单卡一次的效果，断线期间对方抽一张。
+                    send("32aef4cc02000000000004020100000000")
+                    send("46aef4cc0200040201000402e04acf2c01")
+                    send("4701");send("4801");send("4901");send("4a")
+                }
                 send("03")
                 const hand=()=>client.scene.opponentHand[0]
                 const back=()=>client.scene.opponentSpells[2]
@@ -11518,11 +11527,27 @@ Item {
                 testDriver.sideTransition(true)
                 send("040005401f0000401f0000"+"00".repeat(8))
                 send("2800");send("290400")
-                send("a205401f0000"+"00".repeat(15)+"280000000f00"
-                    +"401f0000"+"00".repeat(9)+"0108"+"00".repeat(5)+"250200000f0000")
-                send("060102"+"0800000000000000".repeat(2))
+                const own=row.draw?"0000010100"+"00".repeat(12):"00".repeat(15)
+                send("a205401f0000"+own+"280000000f00"
+                    +"401f0000"+"00".repeat(9)+"0108"+"00".repeat(5)+(row.draw?"2403":"2502")+"00000f0000")
+                if(row.draw)send("070004021000000003000000aef4cc0200040201")
+                send("060102"+"0800000000000000".repeat(row.draw?3:2))
                 testDriver.roomPacket(0x30,"")
                 tryVerify(()=>s.joined && !s.reconnecting)
+                if(row.draw) {
+                    const monster=item("card-"+client.scene.ownMonsters[2].instance)
+                    mouseMove(monster,monster.width/2,monster.height/2)
+                    tryVerify(()=>client.detail.code===46986414)
+                    if(captureDirectory) {
+                        wait(600)
+                        verify(testDriver.captureScene(ui.contentItem,captureDirectory+"/reconnect-effect.png"))
+                    }
+                    compare(client.detail.effectUses.length,1)
+                    verify(client.detail.effectUses[0].sameInstance)
+                    compare(item("cardInformationPanel").usedSpans.length,1)
+                    compare(client.scene.opponentHand.length,3)
+                    verify(!client.scene.opponentHand[2].code)
+                }
                 compare(back().code,10045474)
                 compare(hand().code,89631139)
                 verify(!client.scene.opponentHand[1].code)
@@ -11531,7 +11556,7 @@ Item {
                 tryVerify(()=>client.detail.code===10045474 && client.detail.inferred)
                 tryVerify(()=>card.hoverTip.visible)
                 verify(card.hoverTip.text.includes("位置为推测"))
-                if(captureDirectory) {
+                if(captureDirectory && !row.draw) {
                     for(const data of test_layout_data().slice(0,3)) {
                         ui.width=data.w;ui.height=data.h
                         waitForRendering(ui.contentItem)

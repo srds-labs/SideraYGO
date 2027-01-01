@@ -57,7 +57,7 @@ public:
                                            const std::function<quint32(quint32)>& race={},
                                            const std::function<quint32(quint32)>& attribute={}) const;
     void recordDeclaration(int player,int type,quint32 value);
-    void resumeTurn(const DuelState& previous);
+    void resumeTurn(const DuelState& previous,bool receivedFieldMask=false);
     bool isImpermanenceHint(int player, quint32 mask) const;
     bool selectChainOption(int player, quint32 option);
     void recordChainChoice(int player, const QString& label);
@@ -142,6 +142,10 @@ private:
     void recordPublic(int player, quint32 code, DuelCard* card);
     void forgetHand(int player);
     void resumeOpponentMemory(const DuelState& previous);
+    QMap<int,int> resumeCards(const DuelState& previous);
+    bool fieldUnchanged(const DuelState& previous) const;
+    void resumeRestrictions(const DuelState& previous,const QMap<int,int>& ids,const QSet<int>& continued);
+    void resumePlayerHints(const DuelState& previous,bool sameChain);
     int setPriority(quint32 code, int location, int sequence) const;
     void inferSet(int player, DuelCard& card, int location, int sequence);
     QVariantMap present(const DuelCard& card, int location) const;
@@ -219,7 +223,9 @@ private:
     void inferRestrictions(int link,Restriction::Trigger trigger);
     void countRestrictionSummon(bool special);
     int summoningPlayer_=-1;
-    void finishRestrictionTurn();
+    void finishRestrictionTurn(int endingTurn,int endingPlayer);
+    void startRestrictionTurn();
+    void updateRestrictionPhase();
     void resetFieldCounts(int instance);
     QMap<int,QSet<int>> chainTargets_, cardTargets_;
     QSet<int> pendingTargets_;

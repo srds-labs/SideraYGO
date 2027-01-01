@@ -112,8 +112,9 @@ void DuelSession::readReconnect() {
                     r.snapshot.turnPlayer=player;
                     r.snapshot.phase=phase;
                     r.field=true;
-                } else if(r.field && (msg==6 || msg==7 || msg==37 || msg==38)) {
+                } else if(r.field && (msg==6 || msg==7 || msg==37 || msg==38 || msg==56)) {
                     r.snapshot.apply(body);
+                    if(msg==56)r.receivedFieldMask=true;
                 } else throw wire::Error("场面消息异常");
             } else if(r.field && op==0x18) {
                 const int player=data.u8();
@@ -147,7 +148,7 @@ void DuelSession::acceptReconnect() {
     incoming_=std::move(r.incoming);
     const bool newTurn=state_.turnPlayer!=r.snapshot.turnPlayer || !state_.turn;
     const bool newPhase=state_.phase!=r.snapshot.phase;
-    r.snapshot.resumeTurn(state_);
+    r.snapshot.resumeTurn(state_,r.receivedFieldMask);
     state_=std::move(r.snapshot);
     // 快照缺少断线期间的效果与召唤记录，不能用旧场面的抽卡来源推断新消息。
     stopShadow();journal_.resetDrawEffects();

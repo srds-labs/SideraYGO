@@ -569,51 +569,167 @@ void DuelState::checkImpermanenceResolution(int link) {
 void DuelState::resumeOpponentMemory(const DuelState& previous) {
     if(!rememberOpponentHand || !inferHand_ || perspectivePlayer!=previous.perspectivePlayer)return;
     const int p=perspectivePlayer^1;
-    // 快照没有实例编号。先核对对方各区张数、场上格位和回传的身份，避免把离场的卡贴到新卡上。
-    for(int l:{1,2,16,32,64})
-        if(zoneSize(p,l)!=previous.zoneSize(p,l))return;
-    for(int l:{2,4,8}) {
-        const auto& before=previous.zone(p,l);
-        const auto& now=zone(p,l);
-        for(int i=0;i<now.size();++i) {
-            const auto& card=now[i];
-            if(bool(card.id)!=bool(previous.instanceAt(p,l,i)))return;
-            if(!card.id)continue;
-            const auto& old=before[i];
-            if(l!=2 && (card.position!=old.position || card.overlays.size()!=old.overlays.size()))return;
-            if(card.code && card.code!=old.handGuess.value_or(old.code))return;
-        }
+    // 断线期间已在其他位置亮出的同名卡要按份数扣除，不能在旧位置多显示一份。
+    QMap<quint32,int> remaining;
+    for(int l:{2,4,8,16,32,64}) {
+        for(const auto& c:previous.zone(p,l))
+            if(auto code=c.handGuess.value_or(c.code))++remaining[code];
+        for(const auto& c:std::as_const(*this).zone(p,l))
+            if(c.code)--remaining[c.code];
     }
-    // 即使场面一致，也无法排除断线期间洗手或重新盖放。只恢复显示用的推测，不写回真实卡号。
-    for(int l:{2,4,8}) {
+    // 固定格先于手牌。手牌减少时，仅当新公开的位置能解释全部离手卡时才收拢其余位置。
+    for(int l:{4,8,2}) {
         const auto& before=previous.zone(p,l);
         auto& now=zone(p,l);
-        for(int i=0;i<before.size();++i) {
-            auto& card=now[i];
+        QSet<int> left;
+        if(l==2 && now.size()<before.size()) {
+            // 仍公开在手里的卡也要算进留手份数。相同卡名只扣一次实际离开的份数。
+            auto kept=remaining;
+            for(const auto& c:std::as_const(now))if(c.code)++kept[c.code];
+            for(int i=0;i<before.size();++i) {
+                const auto code=before[i].handGuess.value_or(before[i].code);
+                if(code && --kept[code]<0)left.insert(i);
+            }
+            if(before.size()-left.size()!=now.size())continue;
+        }
+        for(int i=0,j=0;i<before.size() && j<now.size();++i) {
+            if(left.contains(i))continue;
+            auto& card=now[j++];
             const auto& old=before[i];
-            if(!card.id || card.code || !(card.position&0xa))continue;
-            if(l==2 || old.handGuess || old.code)card.handGuess=old.handGuess.value_or(old.code);
+            if(!old.id || !card.id || card.code || !(card.position&0xa))continue;
+            if(l!=2 && old.position!=card.position)continue;
+            const auto code=old.handGuess.value_or(old.code);
+            if(code && remaining.value(code)>0) {
+                card.handGuess=code;
+                --remaining[code];
+            } else if(l==2 || old.handGuess)card.handGuess=0;
         }
     }
 }
-void DuelState::resumeTurn(const DuelState& previous) {
-    // 服务端只回传回合方。只在明确换人时加一，重建后的新实例不沿用单卡标记。
+QMap<int,int> DuelState::resumeCards(const DuelState& previous) {
+    // 快照没有旧实例号。只为同一方、同一区域、同格且卡号吻合的卡建立对应关系。
+    // 不复用旧 id，避免旧询问、动画和悬停引用命中新牌。
+    QMap<int,int> ids;
+    for(int p:{0,1})for(int l:{2,4,8,16,32,64}) {
+        const auto& before=previous.zone(p,l);
+        auto& now=zone(p,l);
+        for(int i=0;i<qMin(before.size(),now.size());++i) {
+            const auto& old=before[i];
+            auto& c=now[i];
+            if(!c.code || c.code!=old.code || old.handGuess || c.handGuess)continue;
+            if(c.owner>=0 && old.owner>=0 && c.owner!=old.owner)continue;
+            if(l!=2 && bool(c.position&5)!=bool(old.position&5))continue;
+            ids.insert(old.id,c.id);
+            if(c.owner<0)c.owner=old.owner;
+            for(int view:{0,1})if(!c.historyCodes[view])c.historyCodes[view]=old.historyCodes[view];
+            c.previousZone=old.previousZone;c.previousPlayer=old.previousPlayer;
+            c.previousSlot=old.previousSlot;c.previousPosition=old.previousPosition;
+            if(l!=4 && l!=8)continue;
+            // 攻守、指示物、素材和装备等均用本次查询值，只补全事件才提供的资料。
+            c.summonTurn=old.summonTurn;c.summonKind=old.summonKind;c.summonedBy=old.summonedBy;
+            c.unchangedSinceSummon=old.unchangedSinceSummon && c.position==old.position;
+            c.flippedFromSet=old.flippedFromSet;
+            c.fromFaceUpExtra=old.fromFaceUpExtra;
+            if(c.position&5)for(const auto* key:{"descriptionHints","hintType","hintValue"})
+                if(old.values.contains(key) && !c.values.contains(key))c.values.insert(key,old.values.value(key));
+        }
+    }
+    return ids;
+}
+bool DuelState::fieldUnchanged(const DuelState& previous) const {
+    for(int p:{0,1})for(int l:{4,8}) {
+        const auto& before=previous.zone(p,l);
+        const auto& now=zone(p,l);
+        for(int i=0;i<now.size();++i) {
+            const auto& c=now[i];
+            if(bool(c.id)!=bool(previous.instanceAt(p,l,i)))return false;
+            if(!c.id)continue;
+            const auto& old=before[i];
+            if(c.position!=old.position || c.code!=old.code || c.overlays.size()!=old.overlays.size())return false;
+            if((c.values.value("status").toUInt()^old.values.value("status").toUInt())&1)return false;
+        }
+    }
+    return true;
+}
+void DuelState::resumeRestrictions(const DuelState& previous,const QMap<int,int>& ids,const QSet<int>& continued) {
+    const bool sameTurn=turn==previous.turn;
+    resumePlayerHints(previous,!continued.isEmpty());
+    activities_=previous.activities_;
+    for(auto entry:previous.inferredRestrictions) {
+        if(entry.carrier) {
+            entry.carrier=ids.value(entry.carrier);
+            if(!entry.carrier)continue;
+        }
+        if(entry.marked) {
+            entry.marked=ids.value(entry.marked);
+            if(!entry.marked)entry.values.markedCode=0;
+        }
+        if(!continued.contains(entry.link)) {
+            if(entry.rule.expiry==Restriction::Chain)continue;
+            entry.link=0;
+        }
+        inferredRestrictions.append(entry);
+    }
+    if(!sameTurn) {
+        if(previous.turn)finishRestrictionTurn(previous.turn,previous.turnPlayer);
+        startRestrictionTurn();
+    }
+    if(!sameTurn || phase!=previous.phase)updateRestrictionPhase();
+}
+void DuelState::resumeTurn(const DuelState& previous,bool receivedFieldMask) {
+    // 服务端只回传回合方。回合次数随换人清空，仍在场的表侧卡和跨回合限制单独处理。
     turn=qMax(1,previous.turn+(turnPlayer!=previous.turnPlayer));
-    if(turn!=previous.turn)return;
+    if(perspectivePlayer!=previous.perspectivePlayer)return;
     resumeOpponentMemory(previous);
-    turnEffects_=previous.turnEffects_;
+    const auto ids=resumeCards(previous);
+    const bool sameTurn=turn==previous.turn;
+    // 只认从第一环连续吻合的部分，防止新连锁使用同一环号时串入旧对象。
+    QSet<int> continued;
+    if(sameTurn)for(auto it=previous.chainLinks_.cbegin();it!=previous.chainLinks_.cend();++it) {
+        auto link=chainLinks_.constFind(it.key());
+        if(link==chainLinks_.cend())break;
+        const auto& old=it.value();
+        if(link->value("code")!=old.value("code") || link->value("description")!=old.value("description")
+           || link->value("player")!=old.value("player") || link->value("location")!=old.value("location")
+           || link->value("sequence")!=old.value("sequence"))break;
+        continued.insert(it.key());
+    }
+    resumeRestrictions(previous,ids,continued);
+    if(!sameTurn)return;
+    // 常规 RequestField 不补发区域封锁。没有来源编号，场上有卡更换时不再沿用旧封锁。
+    if(!receivedFieldMask && previous.disabledField && fieldUnchanged(previous))disabledField=previous.disabledField;
+    const auto archive=[&](QVariantMap use) {
+        // 原卡消失也保留按卡名计次的记录，只有成功对应的卡能命中单卡次数。
+        use["instance"]=ids.value(use.value("instance").toInt());
+        turnEffects_.append(use);
+    };
+    for(const auto& use:previous.turnEffects_)archive(use);
     impermanenceColumns_=previous.impermanenceColumns_;
     for(int p:{0,1})procedureOrigins_[p]=previous.procedureOrigins_[p];
     for(auto it=previous.chainLinks_.cbegin();it!=previous.chainLinks_.cend();++it) {
         const auto& old=it.value();
         auto link=chainLinks_.find(it.key());
-        if(link!=chainLinks_.end() && link->value("code")==old.value("code")
-           && link->value("description")==old.value("description") && link->value("player")==old.value("player")) {
+        if(continued.contains(it.key())) {
+            for(int target:previous.chainTargets_.value(it.key())) {
+                if(int id=ids.value(target))chainTargets_[it.key()].insert(id);
+                else link->insert("lostTarget",true);
+            }
+            if(old.value("unknownTarget").toBool())link->insert("unknownTarget",true);
+            if(old.value("lostTarget").toBool())link->insert("lostTarget",true);
+            if(int shown=ids.value(old.value("shownInstance").toInt())) {
+                link->insert("shownInstance",shown);
+                link->insert("shownCode",old.value("shownCode"));
+            }
+            if(previous.chainEvidence_.contains(it.key())) {
+                auto evidence=previous.chainEvidence_.value(it.key());
+                evidence.selected=ids.value(evidence.selected);
+                chainEvidence_[it.key()]=evidence;
+            }
             for(const auto* key:{"selectedOption","choiceText","solved","negated","activationNegated","phase","cardActivation",
                                  "idleActivation","triggerType","previousZone","moveReason","directAttack","earlierSummon",
                                  "unchangedSinceSummon","turnCounter","targeted","banishCost","releaseCost","fieldReset"})
                 if(old.contains(key))link->insert(key,old.value(key));
-        } else if(old.value("confirmed").toBool())turnEffects_.append(old);
+        } else if(old.value("confirmed").toBool())archive(old);
     }
 }
 void DuelState::resetFieldCounts(int instance) {
@@ -889,18 +1005,37 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
     return result;
 }
 
-void DuelState::finishRestrictionTurn() {
+void DuelState::finishRestrictionTurn(int endingTurn,int endingPlayer) {
     for(auto& activity:activities_)for(auto& used:activity.used)used={};
     for(auto& entry:inferredRestrictions) {
         const auto until=entry.rule.expiry;
-        const bool own=entry.player==turnPlayer;
-        const bool due=((until==Restriction::NextTurnBattle || until==Restriction::NextMain) && own && entry.registeredTurn<turn) ||
+        const bool own=entry.player==endingPlayer;
+        const bool due=((until==Restriction::NextTurnBattle || until==Restriction::NextMain) && own && entry.registeredTurn<endingTurn) ||
                        until==Restriction::End || (own && until==Restriction::OwnEnd) ||
                        (!own && until==Restriction::OtherEnd);
         if(due)--entry.rule.count;
         if(entry.values.activations>=0)entry.values.activations=0;
     }
     inferredRestrictions.removeIf([](const auto& entry){return entry.rule.count<=0;});
+}
+void DuelState::startRestrictionTurn() {
+    // 被跳过的抽卡阶段没有阶段消息。只在受限方回合开始时消费一次。
+    for(auto& entry:inferredRestrictions) {
+        if(entry.player!=turnPlayer || entry.rule.expiry!=Restriction::NextDraw)continue;
+        entry.rule.text="跳过下次抽卡阶段";
+        --entry.rule.count;
+    }
+    inferredRestrictions.removeIf([](const auto& entry){return entry.rule.count<=0;});
+}
+void DuelState::updateRestrictionPhase() {
+    // 直接进入结束阶段不会消费「下次战斗阶段」。
+    inferredRestrictions.removeIf([&](const auto& entry) {
+        return entry.player==turnPlayer && ((entry.registeredTurn<turn &&
+            ((phase==8 && entry.rule.expiry==Restriction::NextTurnBattle) ||
+             (phase>=4 && entry.rule.expiry==Restriction::NextMain))) ||
+            (phase==8 && entry.rule.expiry==Restriction::NextBattle) ||
+            ((phase==2 || phase==4) && entry.registeredTurn<turn && entry.rule.expiry==Restriction::NextStandby));
+    });
 }
 void DuelState::apply(const QByteArray& b) {
     auto next = *this;
@@ -1156,26 +1291,13 @@ void DuelState::parse(Reader& r) {
     }
     case 40:
         clearAttackDeclaration();
-        if(turn)finishRestrictionTurn();
+        if(turn)finishRestrictionTurn(turn,turnPlayer);
         turnPlayer=r.u8(); key(turnPlayer,1); ++turn; phase=0; resetTurnUses();
-        // 被跳过的抽卡阶段没有阶段消息。只在受限方回合开始时消费一次。
-        for(auto& entry:inferredRestrictions) {
-            if(entry.player!=turnPlayer || entry.rule.expiry!=Restriction::NextDraw)continue;
-            entry.rule.text="跳过下次抽卡阶段";
-            --entry.rule.count;
-        }
-        inferredRestrictions.removeIf([](const auto& entry){return entry.rule.count<=0;});
+        startRestrictionTurn();
         break;
     case 41:
         phase=r.u16();
-        // 直接进入结束阶段不会消费「下次战斗阶段」。
-        inferredRestrictions.removeIf([&](const auto& entry) {
-            return entry.player==turnPlayer && ((entry.registeredTurn<turn &&
-                ((phase==8 && entry.rule.expiry==Restriction::NextTurnBattle) ||
-                 (phase>=4 && entry.rule.expiry==Restriction::NextMain))) ||
-                (phase==8 && entry.rule.expiry==Restriction::NextBattle) ||
-                ((phase==2 || phase==4) && entry.registeredTurn<turn && entry.rule.expiry==Restriction::NextStandby));
-        });
+        updateRestrictionPhase();
         if(phase==0x20 || phase==0x40)attack_.defendingPlayer=-1;
         else clearAttackDeclaration();
         break;

@@ -417,7 +417,7 @@ private:
     struct Resume {
         QTcpSocket* socket=nullptr;
         QByteArray incoming;
-        bool room=false,seat=false,submitted=false,duel=false,start=false,field=false;
+        bool room=false,seat=false,submitted=false,duel=false,start=false,field=false,receivedFieldMask=false;
         int names=0,clocks=0,lastClock=-1,seconds[2]={};
         DuelState snapshot;
     } resume_;

@@ -125,6 +125,37 @@ void coreExpiry(Restriction& rule,const DuelState::CoreRestriction& entry) {
 }
 }
 
+void DuelState::resumePlayerHints(const DuelState& previous,bool sameChain) {
+    // 重连查询没有 MSG_PLAYER_HINT。按已有期限保留，不能让上条连锁的墓地限制留到下一条。
+    for(int p:{0,1}) {
+        const auto& hints=previous.playerHints[p];
+        for(auto it=hints.cbegin();it!=hints.cend();++it) {
+            const auto id=it.key();
+            const auto until=rules().value(id,{Until::Unknown,{}}).until;
+            if(until==Until::Chain && !sameChain)continue;
+            if(turn!=previous.turn) {
+                const int start=it->startTurn;
+                bool active=until==Until::Duel || (until==Until::Next && start==previous.turn)
+                    || (until==Until::Opponent && previous.turnPlayer==p)
+                    || (until==Until::NextSelf && (start==previous.turn || turnPlayer==p));
+                if(until==Until::Unknown && restrictionLookup && id>=10000) {
+                    for(const auto& rule:restrictionLookup(id>>4)) {
+                        if(rule.hint!=id || rule.conditional)continue;
+                        active=rule.expiry==Restriction::Duel || (rule.expiry==Restriction::End && start && turn-start<rule.count)
+                            || (rule.expiry==Restriction::OwnEnd && previous.turnPlayer!=p)
+                            || (rule.expiry==Restriction::OtherEnd && previous.turnPlayer==p)
+                            || (rule.expiry==Restriction::NextOwn && (start==previous.turn || turnPlayer==p));
+                        if(active)break;
+                    }
+                }
+                if(!active)continue;
+            }
+            playerHints[p].insert(id,it.value());
+        }
+        cannotCheckGrave_[p]=playerHints[p].contains(question);
+    }
+}
+
 void DuelSession::appendPlayerHints(QVariantMap& data,int side) const {
     const int player=state_.perspectivePlayer^side;
     const auto& hints=state_.playerHints[player];
