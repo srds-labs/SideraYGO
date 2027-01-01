@@ -8,6 +8,7 @@ Item {
     property bool live: false
     property bool homeProfile: false
     property real homeScale: 1
+    property real effectScale: 1
     property bool practiceMode: false
     property bool arenaSpectator: false
     property bool embedded: false
@@ -489,19 +490,33 @@ Item {
             onClicked:status.accountClicked()
         }
         readonly property string activeHints: status.homeProfile ? "" : (opponent ? status.info.opponentHints : status.info.ownHints) || ""
+        readonly property var effects: (opponent ? status.info.opponentEffects : status.info.ownEffects)
+            ?? (activeHints ? activeHints.split("\n").map(line => ({text:line})) : [])
         ToolTip {
             id: playerTip
-            objectName: "playerHints-" + player.relativePlayer
-            visible: playerHover.hovered
-            text: status.homeProfile ? (status.accountLoggedIn ? "MyCard 账号 · "+player.playerName : "登录 MyCard")
-                : (player.opponent ? "对方 · " : "我方 · ") + player.playerName
-                  + (player.first ? " · 先攻" : "")
-                  + (player.current ? " · 当前回合" : "")
-                  + (status.match ? " · 小局 " + player.wins + " 胜" : "")
-                  + (player.activeHints ? "\n" + player.activeHints : "")
+            visible: status.homeProfile && playerHover.hovered
+            text: status.accountLoggedIn ? "MyCard 账号 · "+player.playerName : "登录 MyCard"
             width: Math.min(340,implicitWidth)
             contentItem: Text { text: playerTip.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Theme.text; font.pixelSize: 13 }
             background: Rectangle { color: Theme.panelRaised; border.color: Theme.borderSoft; radius: 4 }
+        }
+        PlayerEffectTip {
+            id: effectTip
+            objectName: "playerHints-" + player.relativePlayer
+            readonly property string text: player.effects.map(row => row.text).join("\n")
+            visible: !status.homeProfile && playerHover.hovered && rows.length > 0
+            rows: player.effects
+            accent: player.accent
+            unit: status.effectScale
+            railWidth: status.width
+            availableHeight: Math.max(0, status.parent.height - status.height - 12)
+            playerCenter: player.x + player.columnCenter
+            x: status.width - player.x - width
+            y: status.height + 3 * unit
+        }
+        WheelHandler {
+            enabled: effectTip.visible && effectTip.overflow
+            onWheel: event => effectTip.scroll(event.pixelDelta.y || event.angleDelta.y * effectTip.unit / 2)
         }
         Accessible.name: status.homeProfile ? playerName : playerName + (first ? "，先攻" : "") + "，LP " + Math.round(displayedLife)
             + (status.timed ? "，剩余 " + timeMetric.seconds + " 秒" : "")

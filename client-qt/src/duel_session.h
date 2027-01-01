@@ -392,6 +392,7 @@ private:
     QList<quint32> recentCards(int side) const;
     QList<quint32> lastGameCards_[2], earlierOpponentCards_;
     QString desc(quint32 code) const;
+    void appendPlayerHints(QVariantMap& data,int side) const;
     QString selectionLabel(int type,quint32 value) const;
     void logSelection(int player,const QString& label,bool announcedNumber=false);
     void updateEvent(const QByteArray& message,const DuelState* before=nullptr);

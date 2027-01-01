@@ -3380,6 +3380,43 @@ private slots:
         QTRY_COMPARE(s.request()["title"].toString(),QStringLiteral("选择猜拳"));
         QCOMPARE(sent.size(),0);
     }
+    void playerEffectDurationsAndPerspective() {
+        const auto hint=[](int type,int code,int slot) {
+            QByteArray b=QByteArray::fromHex("a500");wire::u8(b,type);wire::u32(b,code*16+slot);return b;
+        };
+        const auto own=QByteArray::fromHex("2800"),other=QByteArray::fromHex("2801");
+        const auto search=hint(6,47605577,3),extra=hint(6,47605577,4),dragon=hint(6,70088809,2);
+        DuelSession s;
+        s.cardName=[](quint32 code){return code==47605577?QStringLiteral("斯奎兹"):QStringLiteral("调和之天救龙");};
+        QVERIFY(s.loadReplay(replayCache({start(),own,search,search,extra,dragon,other,
+            hint(7,47605577,3),hint(7,47605577,4),own,hint(7,70088809,2),hint(7,47605577,3)})));
+        auto rows=[&]{return s.info()["ownEffects"].toList();};
+        s.seekReplay(6);
+        QCOMPARE(rows().size(),3);
+        QCOMPARE(rows()[0].toMap()["duration"].toString(),QStringLiteral("至本局结束"));
+        QCOMPARE(rows()[1].toMap()["source"].toString(),QStringLiteral("斯奎兹"));
+        QVERIFY(rows()[1].toMap()["text"].toString().contains("7 阶超量"));
+        QCOMPARE(rows()[1].toMap()["duration"].toString(),QStringLiteral("至下回合结束"));
+        QCOMPARE(rows()[2].toMap()["duration"].toString(),QStringLiteral("至我方下个回合结束"));
+        s.swapReplayView();
+        QVERIFY(rows().isEmpty());
+        const auto swapped=s.info()["opponentEffects"].toList();
+        QCOMPARE(swapped.size(),3);
+        QCOMPARE(swapped[2].toMap()["duration"].toString(),QStringLiteral("至对方下个回合结束"));
+        s.swapReplayView();
+        s.seekReplay(8);
+        QCOMPARE(rows().size(),3);
+        QCOMPARE(rows()[1].toMap()["duration"].toString(),QStringLiteral("至本回合结束"));
+        QCOMPARE(rows()[2].toMap()["duration"].toString(),QStringLiteral("至下回合结束"));
+        s.seekReplay(10);
+        QCOMPARE(rows().size(),2);
+        QCOMPARE(rows()[1].toMap()["duration"].toString(),QStringLiteral("至本回合结束"));
+        s.seekReplay(12);
+        QVERIFY(rows().isEmpty());
+        s.seekReplay(6);
+        QCOMPARE(rows().size(),3);
+        QCOMPARE(rows()[1].toMap()["duration"].toString(),QStringLiteral("至下回合结束"));
+    }
     void openingCountsAndPersistentHints() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));ClientController client;auto& s=client.duelSession();
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
@@ -3394,6 +3431,11 @@ private slots:
         const auto remove=wire::packet(1,QByteArray::fromHex("a50107")+wire::integer(789));
         peer->write(wire::packet(1,start(1))+add+add);
         QTRY_COMPARE(s.info()["ownHints"].toString(),QStringLiteral("持续提示 ×2"));
+        const auto effects=s.info()["ownEffects"].toList();
+        QCOMPARE(effects.size(),1);
+        QCOMPARE(effects[0].toMap()["text"].toString(),QStringLiteral("持续提示"));
+        QVERIFY(effects[0].toMap()["duration"].toString().isEmpty());
+        QVERIFY(effects[0].toMap()["source"].toString().isEmpty());
         QVERIFY(!s.info().contains("openingDeckCounts"));QVERIFY(!s.info().contains("opponentHints"));
         peer->write(remove);QTRY_COMPARE(s.info()["ownHints"].toString(),QStringLiteral("持续提示"));
         peer->write(remove);QTRY_VERIFY(!s.info().contains("ownHints"));

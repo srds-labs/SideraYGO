@@ -205,6 +205,10 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 右上角记分牌左边是我方，右边是对方。三局两胜在两头像之间显示局次和比分，先攻标记贴在头像外侧，当前回合用亮框和箭头标记。设置 `YGO_TEST_CAPTURE_DIR` 后，用 `test_playerAvatarFollowsFrameCorner` 对照 `avatar-home.png` 和 `avatar-duel.png`，检查首页原图四角、对局圆角和竖版头像居中。用 `test_scoreboardGlassCorners` 检查共用玻璃外框，截图为 `player-rating.png`。
 
+玩家悬停提示只读取核心发来的 `MSG_PLAYER_HINT`。按玩家和描述编号计数，同一来源的不同限制分开显示，最后一份解除时移除。按卡片脚本的 `aux.Stringid`、目标玩家和重置条件核对 [player_effects.cpp](../client-qt/src/player_effects.cpp) 中的文案和期限。未知描述保留卡库提示，无法判断期限时留空。没有收到提示的效果不从出牌动作推断。
+
+用 `network/playerEffectDurationsAndPerspective` 验证换回合、重复提示、解除、录像跳转和切换视角，用 `ui/QuickClientInteraction::test_playerEffectHover` 检查鼠标悬停、长列表滚动和清空。离屏截图为 `player-effects-*.png`。
+
 血条和时间条从中线向两侧延伸。双方读数保留在记分牌，阶段和选卡标题下不再放时钟。联机以房间的 `timePlayer` 判断扣时方。我方 30 秒以内亮桌沿，15 秒起以卡垫背景显示透视数字，5 秒以内转红，读秒期间隐藏场地魔法背景。操作提交后停表最多保留 380 毫秒，收到对方计时立即收起。连续操作补时直接更新数字，超过 20 秒或换回合清除读秒状态。用 `test_matchClockAndScore` 检查补时、切换扣时方、选卡与布局，对照 `countdown-15.png`、`countdown-5.png` 和 `match-tray.png`。用 `test_playerTimeBarFollowsClock`、`test_playerHudHighLifeAndLiveMetrics` 核对比例和大数值，用 `matchSideDeckingKeepsConnectionAndValidatesEntireDeck` 检查 G2 交换先后攻后的比分和时钟。
 
 联机的高级规则默认收起。用 `test_roomDialogFitsBothModes` 检查加入、本机建房、远程建房和高级规则的布局。对局查卡沿用首页的 `SeriesDialog`，查询不改变左侧原有卡片。数据与资源页只显示启用时与两套快照匹配的版本。

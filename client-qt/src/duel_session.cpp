@@ -804,16 +804,7 @@ QVariantMap DuelSession::info() const {
     data.insert("gameNumber",gameNumber_);
     if(inDuel_ && !replayMode_ && !practiceMode_ && !openingDeckCounts_.isEmpty())
         data.insert("openingDeckCounts",openingDeckCounts_);
-    for(int side:{0,1}) {
-        const auto& hints=state_.playerHints[state_.perspectivePlayer^side];
-        QStringList lines;
-        for(auto it=hints.cbegin();it!=hints.cend();++it) {
-            const auto id=it.key();
-            const auto label=id==38723936?QStringLiteral("不能查看墓地"):desc(id);
-            lines.append(it.value()>1?QStringLiteral("%1 ×%2").arg(label).arg(it.value()):label);
-        }
-        if(!lines.isEmpty())data.insert(side?"opponentHints":"ownHints",lines.join("\n"));
-    }
+    for(int side:{0,1})appendPlayerHints(data,side);
     data.insert("match",roomMode_==1);data.insert("ownWins",matchWins_[0]);data.insert("opponentWins",matchWins_[1]);data.insert("draws",matchDraws_);
     // 先后攻会交换 core 玩家编号；房间昵称仍按入房座位排列。
     // 观战 MSG_START 的 0x10/0x11 已将场面转为房间 0 号玩家的视角。

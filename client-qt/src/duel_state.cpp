@@ -1179,10 +1179,14 @@ void DuelState::parse(Reader& r) {
         const int p=r.u8(),type=r.u8();const auto value=r.u32();key(p,1);
         if(type!=6 && type!=7)break;
         auto& hints=playerHints[p];
-        const int count=hints.value(value)+(type==6?1:-1);
-        if(count>0)hints.insert(value,count);
-        else hints.remove(value);
-        if(value==38723936)cannotCheckGrave_[p]=count>0;
+        if(type==6) {
+            auto& hint=hints[value];
+            // 跨回合重叠时无法识别被解除的是哪一份，保留提示但不推算到期回合。
+            if(!hint.count)hint.startTurn=turn;
+            else if(hint.startTurn!=turn)hint.startTurn=0;
+            ++hint.count;
+        } else if(auto it=hints.find(value);it!=hints.end() && --it->count==0)hints.erase(it);
+        if(value==38723936)cannotCheckGrave_[p]=hints.contains(value);
         break;
     }
     case 81: { r.u8(); int n=r.u8(); r.skip(n*4); break; }

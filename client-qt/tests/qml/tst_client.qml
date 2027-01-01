@@ -5519,6 +5519,60 @@ Item {
             tryCompare(tray,"opened",false)
             compare(testSession.answerCount,answers)
         }
+        function test_playerEffectHover() {
+            const hud=item("fieldStatusPanel"), frame=item("playerPortrait-1"), tip=item("playerHints-1")
+            const rows=[
+                {source:"盈彩月夜之朔 斯奎兹",duration:"至本局结束",text:"除抽卡外，不能从卡组加手"},
+                {source:"盈彩月夜之朔 斯奎兹",duration:"至下回合结束",text:"从额外卡组只能特召 7 阶超量"},
+                {source:"调和之天救龙",duration:"至对方下个回合结束",text:"从额外卡组特召的非同调怪兽\n不能在场上发动效果"}]
+            const info={started:true,turn:4,turnPlayer:1,firstPlayer:0,match:true,gameNumber:2,
+                        ownWins:1,opponentWins:0,ownLP:7500,opponentLP:6200,ownName:"星海旅人",opponentName:"观星者",
+                        timeLimit:300,timePlayer:1,ownTime:137,opponentTime:204,opponentEffects:rows}
+            const state=createTemporaryObject(temporaryBinding,ui.contentItem,{target:hud,property:"info",value:info})
+            const live=createTemporaryObject(temporaryBinding,ui.contentItem,{target:hud,property:"live",value:true})
+            try {
+                for(const size of test_layout_data()) {
+                    ui.width=size.w; ui.height=size.h
+                    waitForRendering(hud)
+                    mouseMove(frame,frame.width/2,frame.height/2)
+                    tryCompare(tip,"visible",true)
+                    tryVerify(()=>!!findChild(tip,"effectBody-2"))
+                    waitForRendering(tip)
+                    compare(tip.text,rows.map(row=>row.text).join("\n"))
+                    for(let i=0;i<rows.length;i++) {
+                        const source=findChild(tip,"effectSource-"+i),duration=findChild(tip,"effectDuration-"+i)
+                        const body=findChild(tip,"effectBody-"+i)
+                        compare(source.text,rows[i].source)
+                        compare(duration.text,rows[i].duration)
+                        compare(body.text,rows[i].text)
+                        verify(source.x+source.width<duration.x)
+                        verify(body.mapToItem(source,0,0).y>=source.height)
+                    }
+                    verify(!tip.overflow)
+                    verify(tip.mapToItem(hud,0,0).y>=hud.height)
+                    verify(tip.mapToItem(ui.contentItem,tip.width,tip.height).x<=ui.width)
+                    if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/player-effects-"+size.tag+".png")
+                    mouseMove(item("playerPortrait-0"))
+                    tryCompare(tip,"visible",false)
+                    verify(!item("playerHints-0").visible)
+                }
+                mouseMove(frame)
+                tryCompare(tip,"visible",true)
+                state.value=Object.assign({},info,{opponentEffects:[Object.assign({},rows[1],{duration:"至本回合结束"})]})
+                tryVerify(()=>findChild(tip,"effectDuration-0")?.text==="至本回合结束")
+                state.value=Object.assign({},info,{opponentEffects:Array(32).fill(rows[0])})
+                tryCompare(tip,"overflow",true)
+                const first=findChild(tip,"effectBody-0")
+                const before=first.mapToItem(tip,0,0).y
+                mouseWheel(frame,10,10,0,-120)
+                tryVerify(()=>first.mapToItem(tip,0,0).y<before)
+                state.value=Object.assign({},info,{opponentEffects:rows.slice(0,1)})
+                tryCompare(tip,"overflow",false)
+                tryVerify(()=>findChild(tip,"effectSource-0").mapToItem(tip,0,0).y>=0)
+                state.value={}
+                tryCompare(tip,"visible",false)
+            } finally { state.when=false;live.when=false }
+        }
         function test_openingCountsAndHints() {
             const hud=createTemporaryObject(playerHudComponent,ui.contentItem,{live:true,info:{
                 ownName:"我方",opponentName:"对方",opponentHints:"持续效果",

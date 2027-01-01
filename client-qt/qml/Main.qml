@@ -1117,6 +1117,7 @@ ApplicationWindow {
                     DuelStatusPanel {
                         id: fieldStatus; objectName: "fieldStatusPanel"
                         embedded: true
+                        effectScale: Math.max(0.91, Math.min(window.width / 1280, window.height / 950)) / window.uiScale
                         showSurrender: handTimingControls.visible && !window.practiceLayout
                         surrenderEnabled: window.session.inDuel && window.session.joined && !window.session.reconnecting
                             && (!window.session.info.tag || (window.session.info.started && !window.session.info.votedSurrender))
