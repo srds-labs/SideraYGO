@@ -1776,15 +1776,27 @@ ApplicationWindow {
         // 动画结束时落地帧尚未交给窗口。等这一帧显示后再让消息队列刷新场面。
         // 录像和离屏导出由各自的播放时钟推进。
         // 只等需要看清的演出。发牌、LP 滚动等不会延长等待，实际交帧后才接续询问。
+        readonly property bool liveTable: window.session.inDuel && !window.session.replayMode && !window.session.observer
+        readonly property var localDisplay: liveTable ? {
+            cards: flights.filter(f=>(f.motion==="highlight" && !f.randomSelection)
+                || (f.motion==="localCue" && f.style==="negate")).map(f=>f.instance),
+            zones: !!hintedZones, own: fieldStatus.ownLifeRead, other: fieldStatus.otherLifeRead
+        } : null
+        onLocalDisplayChanged: window.session.setLocalDisplay(localDisplay?.cards || [],!!localDisplay?.zones,
+            localDisplay?.own || 0,localDisplay?.other || 0)
         readonly property string tableDisplay: {
-            if(!window.session.inDuel || window.session.replayMode || window.session.observer)return ""
+            if(!liveTable)return ""
+            if(deckWave.reading)return "deck"
+            if(deckWave.collecting)return "collect"
+            if(resolvingChain)return "chain"
             if(diceFlights.length)return "dice"
             if(gestureResult)return "gesture"
             if(targetHints.length)return "target"
             if(flights.some(f=>f.randomSelection))return "random"
-            if(flights.some(f=>f.activationReveal || f.motion==="showCard"))return "card"
+            if(flights.some(f=>f.motion==="reveal" || f.motion==="showCard"))return "card"
             if(tableBanner.playing && tableBanner.resultKind)return tableBanner.opening ? "opening" : "result"
             if(tableBanner.playing && tableBanner.phase)return "phase"
+            if(deckWave.active && !deckWave.choosing)return "deckReady"
             return activationCues.length ? "source" : ""
         }
         property bool pendingDisplayFrame: false

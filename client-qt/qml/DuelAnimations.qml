@@ -79,6 +79,8 @@ Item {
     readonly property bool phaseVisible: banner.phase && banner.visible
     function dismissPhase() { if (banner.phase && banner.interruptible) banner.clear() }
     property double hintedZones: 0
+    readonly property bool resolvingChain: chainStep.running
+    PauseAnimation { id: chainStep }
     Timer {id: zoneHintTimer;interval: 667;onTriggered: animationSurface.hintedZones=0}
     readonly property int activeCount: flights.length
     property bool lifeBusy: false
@@ -313,7 +315,7 @@ Item {
             retire(flight)
         }
         banner.clear()
-        hintedZones=0;zoneHintTimer.stop()
+        hintedZones=0;zoneHintTimer.stop();chainStep.stop()
     }
     // 同一条消息内的移动在最后一张到达时同步创建并一次发布，不跨帧或等待计时器。
     property var pendingMoves: []
@@ -431,7 +433,11 @@ Item {
             banner.play(event)
             return
         }
-        if(event.kind === "chainSolve") return
+        if(event.kind === "chainSolve") {
+            chainStep.duration=event.duration
+            chainStep.restart()
+            return
+        }
         if(event.kind === "zones") {hintedZones=event.mask;zoneHintTimer.interval=event.duration || 200;zoneHintTimer.restart();return}
         if(["showCard","rps","dice","reveal","attack"].includes(event.kind))dismissPhase()
         if(event.kind === "showCard") {
@@ -511,6 +517,7 @@ Item {
             handReveal: event.kind==="reveal" && event.from.location===2,
             activationReveal:event.style==="activationReveal",
             revealTravel:event.travel ? event.travel/event.duration : event.style==="activationReveal" && !event.brief ? 0.22 : 0.3,
+            revealFlip:event.travel ? event.travel/event.duration : 0,
             revealBack: fromBack,
             handLanding: flip && move && !client.session.replayMode && event.from.player===1 && event.from.location===2 && [4,8].includes(event.to.location),
             handTransfer: handTransfer && !collecting,
@@ -847,6 +854,7 @@ Item {
             property bool handReveal: false
             property bool activationReveal: false
             property real revealTravel: 0.3
+            property real revealFlip: 0
             property bool revealBack: false
             // 明牌已经在手中，只抬起展示。对方未公开手牌仍在转到侧边时换面。
             readonly property real displayLift: handReveal ? animationSurface.smooth(Math.min(progress,1-progress)/revealTravel) : 0
@@ -869,8 +877,8 @@ Item {
                     : tableMove ? (t-0.2)/0.5 : handLanding ? t/0.35 : t)
             }
             readonly property real flipProgress: flipAt(progress)
-            readonly property real revealProgress: handReveal && !revealBack ? 1 : activationReveal ? displayLift : progress<0.25 ? animationSurface.smooth(progress/0.25)
-                : progress>0.75 ? 1-animationSurface.smooth((progress-0.75)/0.25) : 1
+            readonly property real revealProgress: handReveal && !revealBack ? 1 : activationReveal ? displayLift
+                : animationSurface.smooth(Math.min(progress,1-progress)/(revealFlip || 0.25))
             readonly property real faceTurn: motion==="reveal" ? revealProgress : flip ? flipProgress : 1
             readonly property real tableTurn: turningDown ? 1-faceTurn : faceTurn
             readonly property var opening: queued ? null : tableMove ? pose.opening
@@ -880,7 +888,7 @@ Item {
             readonly property real faceAngle: opening ? 0 : (handTransfer && !turningDown ? 180 : -180) * (showingFinal ? faceTurn-1 : faceTurn)
             readonly property real sourceBack: Theme.showsKnownBack(initialCard, opponentSource, client.session.replayMode) ? 1 : 0
             readonly property real targetBack: Theme.showsKnownBack(finalCard, opponentTarget, client.session.replayMode) ? 1 : 0
-            readonly property bool closingReveal: motion==="reveal" && (opponentSource || tableFlip) && progress>0.75
+            readonly property bool closingReveal: motion==="reveal" && (opponentSource || tableFlip) && progress>1-(revealFlip || 0.25)
             readonly property real shownBack: {
                 if(motion==="reveal")return showingFinal ? 0 : closingReveal ? targetBack : sourceBack
                 // 翻到侧边时同步切换两层。洗牌时跟随当前实际绘制的牌面。
@@ -951,7 +959,8 @@ Item {
                     return Geometry.pose(value.corners.map(p=>({
                         x:p.x+(p.x-value.center.x)*lift,y:p.y+(p.y-value.center.y)*lift-arc*5})),value.rotation)
                 }
-                if(motion==="peek" || (motion==="reveal" && !tableFlip))dx=Math.sin(progress*Math.PI)*25
+                if(motion==="peek")dx=Math.sin(progress*Math.PI)*25
+                else if(motion==="reveal" && !tableFlip)dx=(revealFlip ? revealProgress : Math.sin(progress*Math.PI))*25
                 else if(motion==="shuffle")dx=Math.sin(progress*Math.PI*10)*(12+(instance%7))*Math.sin(progress*Math.PI)
                 else if(motion==="shuffleHand" || motion==="shuffleSet")dx=(animationSurface.width/2-value.center.x)*Math.sin(progress*Math.PI)
                 return Geometry.pose(value.corners.map(p=>({x:p.x+dx,y:p.y})),value.rotation)

@@ -328,6 +328,122 @@ Item {
                 tryVerify(()=>s.request.serial===undefined)
             } finally {s.leave();s.chainMode=oldMode}
         }
+        function test_protectedReads_data() {
+            return ["ownDeck","otherDeck","unrelatedDeck","hand","faceDown","counter","zones","life","chain","negate"]
+                .map(tag=>({tag:tag,kind:tag}))
+        }
+        function test_protectedReads(data) {
+            client.enableHome()
+            const s=client.session, old=s.chainMode, send=h=>testDriver.roomPacket(1,h)
+            const item=n=>findChild(ui.contentItem,n), layer=item("duelAnimations"), wave=item("deckReveal")
+            const events=[], record=e=>events.push(e)
+            const code="a3a95705", move=(from,to)=>"32"+code+from+to+"00000000"
+            const count=k=>events.filter(e=>e.kind===k).length
+            const clock=()=>testDriver.roomPacket(0x18,"00001f00")
+            testDriver.startSideLobby()
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.roomPacket(0x12,"00".repeat(18)+"b400")
+                verify(s.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2800")
+                send(move("00012708","00040201"))
+                send(move("00012608","00080108"))
+                send("5a0102"+"00".repeat(8))
+                tryVerify(()=>client.scene.opponentHand.length===2 && !item("homeTransition").moving,5000)
+                s.chainMode=3
+                testDriver.enablePracticeAnimations()
+                s.animationRequested.connect(record)
+                if(data.kind.endsWith("Deck")) {
+                    const p=data.kind==="ownDeck"?"00":"01"
+                    send("1e"+p+"02"+code+p+"0125af23de00"+p+"0124")
+                    tryVerify(()=>wave.active && wave.reading)
+                    clock()
+                    // 同区域、同卡号但位置不同，不能误判为可在原位选的公开牌。
+                    const unrelated=data.kind==="unrelatedDeck"
+                    send(unrelated?"0f0000010102"+code+"01011e00af23de0001011d00":"290400")
+                    tryVerify(()=>wave.elapsed===wave.batch?.open)
+                    compare(wave.batch.readMs,400)
+                    wait(300)
+                    verify(wave.visible && wave.reading && !count("banner"))
+                    if(unrelated) {
+                        tryVerify(()=>wave.collecting)
+                        verify(!s.request.serial)
+                        tryVerify(()=>s.request.message===15)
+                    } else tryCompare(layer,"tableDisplay","phase")
+                    verify(!wave.active)
+                } else if(data.kind==="hand" || data.kind==="faceDown") {
+                    const hand=data.kind==="hand"
+                    send(hand?"1f000102"+code+"010200af23de00010201":"1f000101"+code+"000801")
+                    clock()
+                    send(move(hand?"01020000":"00080108",hand?"01100001":"00100001"))
+                    tryCompare(layer,"tableDisplay","card")
+                    const reveal=events.find(e=>e.kind==="reveal")
+                    compare(reveal.duration-2*reveal.travel,400)
+                    wait(400)
+                    verify(!count("move"))
+                    tryVerify(()=>count("move")>0)
+                    verify(!layer.flights.some(f=>f.motion==="reveal"))
+                } else if(data.kind==="counter" || data.kind==="negate") {
+                    if(data.kind==="counter")send("6501000004020100")
+                    else {
+                        send("46"+code+"000402000004020000000001")
+                        send("4701")
+                        send("4b01")
+                    }
+                    clock()
+                    // 另一格的移动照常进行，仅保护提示所在的卡。
+                    send(move("00080108","00100001"))
+                    send(move("00040201","00100101"))
+                    tryVerify(()=>s.info.timePlayer===0)
+                    tryVerify(()=>count("move")===1)
+                    wait(85)
+                    compare(count("move"),1)
+                    tryVerify(()=>count("move")===2)
+                    verify(!layer.flights.some(f=>f.motion==="highlight" || f.style==="negate"))
+                } else if(data.kind==="zones") {
+                    send("020b0000060000")
+                    clock()
+                    send("020b0000180000")
+                    tryCompare(layer,"hintedZones",0x600)
+                    wait(200)
+                    compare(layer.hintedZones,0x600)
+                    tryCompare(layer,"hintedZones",0x1800)
+                    tryCompare(layer,"hintedZones",0)
+                } else if(data.kind==="life") {
+                    clock()
+                    send("5b00e8030000")
+                    send("5b00f4010000")
+                    send("5c0020030000")
+                    send("6400f4010000")
+                    const delta=item("playerLifeDelta-0")
+                    tryCompare(delta,"text","−1500")
+                    wait(270)
+                    compare(delta.text,"−1500")
+                    tryCompare(delta,"text","+800")
+                    wait(270)
+                    compare(delta.text,"+800")
+                    tryCompare(delta,"text","−500")
+                } else {
+                    send("46"+code+"000402000004020000000001")
+                    send("4701")
+                    send("46"+code+"000801000008010000000002")
+                    send("4702")
+                    clock()
+                    send("4802");send("4902");send("4801");send("4901");send("4a")
+                    tryCompare(layer,"tableDisplay","chain")
+                    compare(count("chainSolve"),1)
+                    tryVerify(()=>count("chainSolve")===2)
+                    verify(layer.resolvingChain)
+                    tryVerify(()=>!layer.resolvingChain && !item("chainMarkers").active.length)
+                }
+            } finally {
+                s.animationRequested.disconnect(record)
+                s.leave()
+                s.chainMode=old
+            }
+        }
         function test_answerDuringPresentation_data() {
             return [{tag:"phases",phases:true},{tag:"dice",phases:false}]
         }

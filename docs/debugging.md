@@ -335,13 +335,15 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 练习和联机中，同一效果的对象按消息顺序逐张展示。场上每张 400 毫秒，洋红边框亮起，四角向内收拢后淡回静态关联框。卡面、底色和攻守保持不变。墓地和除外区每张从原牌堆移出 80 毫秒，停稳 400 毫秒，再用 80 毫秒收回。跨区域也等上一张收回再显示下一张，里侧和推测的卡不显示正面。最后一张播完并交帧后再出询问，扣时也不提前。用 `targetsFollowMessageOrderAcrossZones`、`test_targetFlashByLocation`、`test_stationaryFieldHint`、`TimedInput::test_revealBeforeChain` 和 `TimedInput::test_sequentialTargetsAndResults` 核对。
 
-对方翻开主卡组顶多张牌后，最后一张翻正再计时。2–3 张停留 400 毫秒，4–5 张 500 毫秒，6 张以上 600 毫秒。联机我方扣时可提前接续，翻开的牌进入选卡或排序时直接供点选。回放与观战保留原有 650 毫秒读牌时间。用 `tableResultReadingTimes`、`TimedInput::test_cardChoicePurpose` 和 `TimedInput::test_answerDuringPresentation` 核对。
+练习和联机中，双方翻开主卡组顶多张牌后，最后一张翻正再计时。2–3 张停留 400 毫秒，4–5 张 500 毫秒，6 张以上 600 毫秒。扣时不截断翻面、读牌和收回。联机选卡或排序的候选与这批牌匹配时，直接在原位翻正供点选。不同实例的同名卡不能误接，匿名序号按卡号逐张消耗。回放与观战保留原有 650 毫秒读牌时间。用 `tableResultReadingTimes`、`TimedInput::test_cardChoicePurpose` 和 `TimedInput::test_answerDuringPresentation` 核对。
 
-LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 1.3 秒。350 毫秒内同一方同类连续变化可以合计，换人、支付与伤害切换、其他演出或询问会中断合计。逐笔结算和记录不变。用 `test_continuousLifeRoll` 核对。
+普通公开的单张牌顶、手牌和盖卡翻正后停稳 400 毫秒，翻面和收回另计。同批手牌并排公开，已知的我方手牌仍只在原位提示。用 `TimedInput::test_protectedReads` 模拟读牌时开始扣时、同卡立刻送墓、无关询问和连续结算。单独检查最后一张翻正到收回之间的时间，不能只检查动画总长。
+
+LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 1.3 秒。350 毫秒内同一方同类连续变化可以合计，换人、支付与伤害切换、其他演出或询问会中断合计。同侧不能合计的下一笔等当前变化量显示满 400 毫秒，另一侧的变化和询问可并行。逐笔结算和记录不变。用 `test_continuousLifeRoll` 和 `TimedInput::test_protectedReads` 核对。
 
 联机和练习的「决斗开始」入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。联机发起手牌可与横幅同时进行，首阶段和询问等横幅退场并交帧。用 `test_openingThroughDealAndFirstPhase` 和 `test_startRibbonSharesDealOnly` 检查。回合数和归属保留在场边。
 
-随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。实战两类提示都只在卡片边缘亮一次冰蓝双描边，持续 220 毫秒，内外两层均为透明填充。随机选中的多张牌同时亮起，交帧后才移动。指示物数量立即更新，亮起本身不阻塞后续动作。用 `test_openingThroughDealAndFirstPhase` 和 `test_onlyCurrentChainSourceHasBlueRim` 核对。
+随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。实战两类提示都只在卡片边缘亮一次冰蓝双描边，持续 220 毫秒，内外两层均为透明填充。随机选中的多张牌同时亮起，交帧后才移动。指示物数量立即更新，同卡后续加减或离场等蓝边亮完。场上无效光效同样在离场前播完 240 毫秒，其他格子的移动可并行。连续区域提示各保留 360 毫秒，连锁逐环处理各保留 110 毫秒。用 `test_openingThroughDealAndFirstPhase` 和 `test_onlyCurrentChainSourceHasBlueRim` 核对。
 
 同一次投出的硬币或骰子按原顺序并排显示，重复的结果也保留。连续投掷按次播放，每次停稳 400 毫秒。骰子用 300 毫秒落定，再在停稳后淡出 80 毫秒。投币结果和对方的短选择结果各自入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。选择文本含「已选择：」超过 22 字时停稳 600 毫秒，入场和退场不变。停留从最后一颗落定或文字完全亮起的帧算起，跨帧差额从淡出段补足。
 

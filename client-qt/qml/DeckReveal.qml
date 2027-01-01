@@ -14,6 +14,10 @@ Item {
     property var sorted: []
     property real elapsed: 0
     property real returning: 0
+    property bool reading: false
+    readonly property bool collecting: closing.running
+    // 最后一张翻正后再计时。既不因我方开始扣时取消，也不阻塞同批牌原位选择。
+    PauseAnimation { id: dwell; onFinished: wave.reading=false }
     readonly property bool active: instances.length > 0
     readonly property bool moving: opening.running || closing.running
     readonly property int player: batch?.player ?? 0
@@ -43,8 +47,11 @@ Item {
     enabled: choosing && !moving && controller.gallerySerial===request.serial
     // 联机选卡/排序到达时直接落在可读的正面，不能在扣时中等待逐张翻完。
     onChoosingChanged: {
-        if(choosing && opening.running && !controller.session.practiceMode && !controller.session.replayMode)
-            opening.complete()
+        if(choosing && !controller.session.practiceMode && !controller.session.replayMode) {
+            reading=false
+            dwell.stop()
+            if(opening.running)opening.complete()
+        }
     }
     onRequestChanged: {
         if(!active || request.serial===undefined)return
@@ -57,6 +64,8 @@ Item {
         }
     }
     function clear() {
+        reading=false
+        dwell.stop()
         opening.stop()
         closing.stop()
         instances=[]
@@ -68,6 +77,7 @@ Item {
         clear()
         batch=event
         instances=event.cards.map(c=>c.instance)
+        reading=event.readMs>0 && !choosing
         opening.start()
     }
     function collect(duration) {
@@ -103,7 +113,10 @@ Item {
         id: opening
         target:wave;property:"elapsed";from:0;to:wave.batch?.open ?? 0
         duration:Math.round(to/wave.rate)
-        onFinished: if(wave.batch?.readMs && !wave.choosing)wave.controller.session.deckFacesReady()
+        onFinished: if(wave.reading) {
+            dwell.duration=wave.batch.readMs
+            dwell.start()
+        }
     }
     NumberAnimation {
         id: closing

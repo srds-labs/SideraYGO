@@ -1,4 +1,5 @@
 #pragma once
+#include <array>
 #include "duel_state.h"
 #include "replay_setup.h"
 #include "replay_events.h"
@@ -222,7 +223,7 @@ public:
     void setPresentationEnabled(bool enabled) {presentationEnabled_=enabled;}
     Q_INVOKABLE void setAnimationBusy(bool busy);
     Q_INVOKABLE void setTableDisplay(const QString& kind);
-    Q_INVOKABLE void deckFacesReady();
+    Q_INVOKABLE void setLocalDisplay(const QVariantList& cards,bool zones,int ownLife,int otherLife);
     bool quickAnimation=true,drawSingleChain=false;
     std::function<QString(quint32)> cardName;
     std::function<QString(quint32)> description;
@@ -400,6 +401,7 @@ private:
     QVariantList visualEvents(const QByteArray& message, const DuelState& before, const QList<int>& moved={});
     QMap<int,QVariantMap> pendingOverlayMoves_;
     // 只合并这批公开卡的回收演出，移动消息仍逐条更新场面。
+    QVariantMap deckReturnEvent(const DuelState& before) const;
     QSet<int> revealedDeckCards_;
     bool returningDeckCards_=false;
     QTcpSocket* socket_=new QTcpSocket(this);
@@ -424,7 +426,11 @@ private:
 
     QTimer timeout_;
     QTimer presentationTimer_;
-    int deckReadMs_=0;
+    QSet<int> cueCards_;
+    bool showingZones_=false;
+    std::array<int,2> lifeReads_{};
+    bool hasLocalDisplay() const { return showingZones_ || !cueCards_.isEmpty() || lifeReads_[0] || lifeReads_[1]; }
+    bool choosesRevealedDeck(const QByteArray& body) const;
     bool waitingForLanding_=false;
     QString tableDisplay_;
     bool waitsForDisplay(quint8 op,const QByteArray& body) const;

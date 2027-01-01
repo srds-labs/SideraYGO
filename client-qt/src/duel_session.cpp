@@ -26,16 +26,6 @@ std::array<qint64,2> sumValues(quint32 value) {
     if(value&0x80000000u)return {value&0x7fffffffu,0};
     return {value&0xffffu,value>>16};
 }
-// 只提前放行对方主卡组的选卡或排序。其他区域的询问会收起已翻开的牌。
-bool choosesOpponentDeck(const QByteArray& body,int perspective) {
-    if(body.isEmpty() || (body[0]!=15 && body[0]!=25))return false;
-    const bool sort=body[0]==25;
-    const int header=sort?3:6,stride=sort?7:8;
-    if(body.size()<=header || body.size()!=header+stride*quint8(body[header-1]))return false;
-    for(int i=header;i<body.size();i+=stride)
-        if(body[i+4]!=(perspective^1) || body[i+5]!=1)return false;
-    return true;
-}
 bool isDuelPrompt(int msg) {
     return (msg>=10 && msg<=26) || msg==132 || (msg>=140 && msg<=143);
 }
@@ -639,7 +629,7 @@ void DuelSession::receive() {
             }
             const bool move=presentationEnabled_ && op==1 && data.size()>1 && data[1]==50;
             const bool queued=move || (presentationEnabled_ && presentationTimer_.isActive())
-                || (presentationEnabled_ && !tableDisplay_.isEmpty())
+                || (presentationEnabled_ && (!tableDisplay_.isEmpty() || hasLocalDisplay()))
                 || request_.value("localOnly").toBool() || !pendingPresentation_.isEmpty();
             if(ordered && queued) {
                 if(pendingPresentation_.size()>=4096) throw Error("待播放决斗消息过多");
@@ -657,9 +647,77 @@ void DuelSession::setTableDisplay(const QString& kind) {
     if(!pendingPresentation_.isEmpty())
         QTimer::singleShot(0,this,&DuelSession::drainPresentation);
 }
+void DuelSession::setLocalDisplay(const QVariantList& cards,bool zones,int ownLife,int otherLife) {
+    if(cards.isEmpty() && cueCards_.isEmpty() && showingZones_==zones
+       && lifeReads_[0]==ownLife && lifeReads_[1]==otherLife)return;
+    cueCards_.clear();
+    for(const auto& card:cards)if(card.toInt()>0)cueCards_.insert(card.toInt());
+    showingZones_=zones;
+    lifeReads_={ownLife,otherLife};
+    if(!pendingPresentation_.isEmpty())
+        QTimer::singleShot(0,this,&DuelSession::drainPresentation);
+}
+// 与 DeckReveal.choices 一致。每个候选只能消耗一张公开牌，匿名序号按卡号匹配。
+bool DuelSession::choosesRevealedDeck(const QByteArray& body) const {
+    if(body.isEmpty() || (body[0]!=15 && body[0]!=25))return false;
+    const bool sort=body[0]==25;
+    const int header=sort?3:6,stride=sort?7:8;
+    if(body.size()<=header || body.size()!=header+stride*quint8(body[header-1]))return false;
+    bool anonymous=!sort;
+    for(int i=header;i<body.size();i+=stride)
+        if(quint8(body[i+6])!=(i-header)/stride)anonymous=false;
+    auto available=revealedDeckCards_;
+    Reader r(body);r.skip(header);
+    while(!available.isEmpty() && r.left()) {
+        const auto code=r.u32()&0x7fffffffu;
+        const int player=r.u8(),location=r.u8(),sequence=r.u8();
+        if(!sort)r.u8();
+        if(!code || player>1 || location!=1)return false;
+        const int id=anonymous?0:state_.instanceAt(player,1,sequence);
+        const auto match=std::find_if(available.cbegin(),available.cend(),[&](int candidate) {
+            return (anonymous || id==candidate)
+                && state_.locationOf(candidate)["player"].toInt()==(player^state_.perspectivePlayer)
+                && state_.card(candidate)["code"].toUInt()==code;
+        });
+        if(match==available.cend())return false;
+        available.erase(match);
+    }
+    return !r.left();
+}
 bool DuelSession::waitsForDisplay(quint8 op,const QByteArray& body) const {
-    if(!presentationEnabled_ || tableDisplay_.isEmpty())return false;
+    if(!presentationEnabled_)return false;
     const int msg=op==1 && !body.isEmpty()?quint8(body[0]):-1;
+    // 只拦会覆盖局部提示的后续消息。另一方 LP、其他格子的移动和询问可并行。
+    if(showingZones_ && msg==2 && body.size()>1 && body[1]==11)return true;
+    if((msg==91 || msg==92 || msg==94 || msg==100) && body.size()>1 && quint8(body[1])<2) {
+        const int prior=lifeReads_[quint8(body[1])^state_.perspectivePlayer];
+        if(prior && prior!=msg)return true;
+    }
+    if(!cueCards_.isEmpty()) {
+        const auto protectedAt=[&](int offset) {
+            return body.size()>=offset+3 && cueCards_.contains(state_.instanceAt(
+                quint8(body[offset]),quint8(body[offset+1]),quint8(body[offset+2])));
+        };
+        switch(msg) {
+        case 101: case 102: if(protectedAt(3))return true;break; // 指示物
+        case 50: case 53: case 60: case 62: case 64: case 70:
+            if(protectedAt(5))return true;
+            break;
+        case 55: if(protectedAt(5) || protectedAt(13))return true;break;
+        case 31: case 81: case 83: { // 普通公开、随机选中、取对象
+            const int stride=msg==31?7:4;
+            for(int i=msg==31?8:msg==81?3:2;i+2<body.size();i+=stride)
+                if(protectedAt(i))return true;
+            break;
+        }
+        case 36: case 75: case 76:return true; // 盖卡洗切或覆盖无效光效
+        }
+    }
+    if(tableDisplay_.isEmpty() || tableDisplay_=="deckReady")return false;
+    if(tableDisplay_=="deck") {
+        if(msg==2 && body.size()>1 && body[1]==3)return false;
+        return !livePlayer() || !choosesRevealedDeck(body);
+    }
     // 发起手牌和更新回合可与开局横幅并行，下一条中央提示或询问等它退场。
     if(tableDisplay_=="opening")return msg!=90 && msg!=40;
     if(tableDisplay_=="source")return msg==31;
@@ -667,13 +725,7 @@ bool DuelSession::waitsForDisplay(quint8 op,const QByteArray& body) const {
     // 计时确认和聊天不走此队列。
     return true;
 }
-void DuelSession::deckFacesReady() {
-    // 翻面用渲染帧推进。只补足最后一张完全翻正后的时间，不叠加第二次等待。
-    if(deckReadMs_ && presentationTimer_.isActive() && !ownClockRunning()
-       && presentationTimer_.remainingTime()<deckReadMs_)presentationTimer_.start(deckReadMs_);
-}
 void DuelSession::startPresentationTimer(int duration,bool moving) {
-    deckReadMs_=0;
     // 计时与询问可能分包。计时后不加固定等待，亮牌和掷骰交帧由 waitsForDisplay 单独保护。
     if(duration<=0 || ownClockRunning())return;
     // 练习和观战保留实体落地的交帧保护。联机不能让渲染延迟延长等待。
@@ -685,19 +737,20 @@ void DuelSession::drainPresentation() {
     try {
         QVariantList landingCues;
         while(active_ && (drainingDisconnect_ || !request_.value("localOnly").toBool()) && !pendingPresentation_.isEmpty()) {
-            if(presentationTimer_.isActive()) {
-                if(!deckReadMs_ || !livePlayer())break;
-                // 翻牌本身也可能在队列中。允许选卡提示跟随，不能越过其他规则消息。
-                const auto next=std::find_if(pendingPresentation_.cbegin(),pendingPresentation_.cend(),[](const auto& packet) {
-                    return packet.first!=1 || !packet.second.startsWith("\x02\x03");
-                });
-                if(next==pendingPresentation_.cend() || next->first!=1 || !choosesOpponentDeck(next->second,state_.perspectivePlayer))break;
-                presentationTimer_.stop();
-                deckReadMs_=0;
-            }
+            if(presentationTimer_.isActive())break;
             const auto& front=pendingPresentation_.constFirst();
             if(waitsForDisplay(front.first,front.second))break;
-            if(presentationEnabled_ && !skipWatchPresentation() && presentMoveBatch()) {
+            // 直接收到别的询问时可能没有连锁结束消息。先收回这一批，原位选卡仍能直接接手。
+            if(tableDisplay_=="deckReady" && front.first==1 && !front.second.isEmpty()
+               && isDuelPrompt(quint8(front.second[0])) && !revealedDeckCards_.isEmpty()
+               && !choosesRevealedDeck(front.second)) {
+                returningDeckCards_=true;
+                const auto event=deckReturnEvent(state_);
+                revealedDeckCards_.clear();
+                emit animationRequested(event);
+                if(tableDisplay_=="collect")break;
+            }
+            if(presentationEnabled_ && cueCards_.isEmpty() && !skipWatchPresentation() && presentMoveBatch()) {
                 if(ownClockRunning())continue;
                 break;
             }
@@ -1228,10 +1281,9 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
                 const int hold=event.value("hold",event.value("duration")).toInt();
                 duration=qMax(duration,hold+event.value("delay").toInt());
             }
-            if(presentationEnabled_ && duration>0) {
+            // 翻牌由界面从翻正帧开始计时，允许同批选卡立即接手。无界面时保留消息时长。
+            if(presentationEnabled_ && duration>0 && !(msg==30 && tableDisplay_=="deck"))
                 startPresentationTimer(livePlayer()?liveWait(body,duration):duration,moving);
-                if(msg==30 && presentationTimer_.isActive())deckReadMs_=events.first().toMap().value("readMs").toInt();
-            }
             Reader notice(body);notice.u8();
             if(msg==2) {
                 const int type=notice.u8();notice.u8();const auto value=notice.u32();
@@ -1349,20 +1401,23 @@ QString DuelSession::desc(quint32 code) const {
     const auto text=description?description(code):QString();
     return text.isEmpty()?QStringLiteral("描述未收录"):text;
 }
+QVariantMap DuelSession::deckReturnEvent(const DuelState& before) const {
+    const int span=qMin(360,40*(int(revealedDeckCards_.size())-1));
+    const bool flip=std::any_of(revealedDeckCards_.cbegin(),revealedDeckCards_.cend(),[&](int id){
+        const auto card=before.card(id);
+        return card["faceDown"].toBool() && card["known"].toBool();
+    });
+    QVariantMap event{{"kind","deckReturn"},{"duration",flip?490+span:260}};
+    if(livePlayer())event["hold"]=0;
+    return event;
+}
 QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState& before,const QList<int>& moved) {
     Reader r(message);const int msg=r.u8();QVariantList events;
     const bool interactive=quickAnimation && !replayMode_ && !observer();
     const auto collectDeck=[&] {
         if(returningDeckCards_ || revealedDeckCards_.isEmpty())return;
         returningDeckCards_=true;
-        const int span=qMin(360,40*(int(revealedDeckCards_.size())-1));
-        const bool flip=std::any_of(revealedDeckCards_.cbegin(),revealedDeckCards_.cend(),[&](int id){
-            const auto card=before.card(id);
-            return card["faceDown"].toBool() && card["known"].toBool();
-        });
-        QVariantMap event{{"kind","deckReturn"},{"duration",flip?490+span:260}};
-        if(livePlayer())event["hold"]=0;
-        events.append(event);
+        events.append(deckReturnEvent(before));
     };
     const bool shuffleRevealed=msg==32 && !revealedDeckCards_.isEmpty()
         && before.locationOf(*revealedDeckCards_.cbegin())["player"].toInt()==(quint8(message[1])^before.perspectivePlayer);
@@ -1749,8 +1804,8 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             const int open=lastFlip<0?240:300+180+qRound(double(lastFlip)*span/(count-1));
             const int readMs=interactive ? (count<=3?400:count<=5?500:600) : 650;
             return {QVariantMap{{"kind","deckReveal"},{"player",side},{"cards",cards},{"count",deckSize},
-                {"span",span},{"open",open},{"readMs",interactive && side?readMs:0},
-                {"duration",open+(side || replayMode_ || observer()?readMs:0)}}};
+                {"span",span},{"open",open},{"readMs",interactive?readMs:0},
+                {"duration",open+readMs}}};
         }
         int top=-1;
         if(msg==42) {
@@ -1863,9 +1918,16 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
         else if(kind=="appear" || kind=="disappear")event["duration"]=qMin(interactive?180:200,event.value("duration").toInt());
         else if(kind=="reveal" && event.value("style")!="activationReveal") {
             // 同时公开的场上卡各在自己的格子翻开，不在下一道题后继续逐张排队。
-            event["delay"]=msg==31 && livePlayer() ? 0
-                : event.value("delay").toInt()/event.value("duration").toInt()*367;
-            event["duration"]=event.value("style")=="fieldReveal" && events.size()==1 ? 600 : 367;
+            const int order=msg==31 && interactive ? 0
+                : event.value("delay").toInt()/event.value("duration").toInt();
+            const bool singleSet=event.value("style")=="fieldReveal" && events.size()==1;
+            if(interactive) {
+                // 保留原来的翻转速度，最后一张翻正后留出完整的读牌段。
+                const int travel=singleSet?150:92;
+                event["travel"]=travel;
+                event["duration"]=2*travel+400;
+            } else event["duration"]=singleSet?600:367;
+            event["delay"]=order*event["duration"].toInt();
         }
         else if(kind=="life") {
             event["duration"]=interactive?240:383;

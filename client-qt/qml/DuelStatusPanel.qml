@@ -87,6 +87,8 @@ Item {
     implicitHeight: homeProfile ? 48 * homeScale : designHeight * hudScale
     height: implicitHeight
     FontLoader { id: numberFont; source: "art/Oxanium.ttf" }
+    readonly property int ownLifeRead: own.reading
+    readonly property int otherLifeRead: other.reading
     readonly property bool lifeBusy: own.counting || other.counting
     function playLife(event) {
         if (!live || homeProfile)return
@@ -186,9 +188,12 @@ Item {
         readonly property real displayedLife: counting ? rollingLife : life
         // 变化量比血条多留 1.3 秒。独立计时，不延长 lifeBusy 或录像步骤。
         Timer { id: deltaTimer }
+        // 只保护同侧读数。连续同类伤害仍即时合计，其他操作不用等血条。
+        Timer { id: minimumRead; interval: 400 }
+        readonly property int reading: minimumRead.running ? (series.running ? lifeMessage : -1) : 0
         Timer { id: series; interval: 350 }
         function endSeries() { series.stop() }
-        function resetLife() { lifeAnimation.stop();deltaTimer.stop();series.stop() }
+        function resetLife() { lifeAnimation.stop();deltaTimer.stop();series.stop();minimumRead.stop() }
         function playLife(event) {
             // 同一侧连续结算时从屏幕上的读数接续。伤害、支付与回复各自计数。
             const start=event.lifeMessage && counting ? rollingLife : event.previousLP
@@ -202,7 +207,7 @@ Item {
             hold.duration = delta && !lifeMessage ? Math.round(event.duration * 0.36) : 0
             roll.duration = event.duration - hold.duration
             if(delta) {
-                if(lifeMessage)series.start()
+                if(lifeMessage) { series.start();minimumRead.start() }
                 deltaTimer.interval=event.duration+Math.round(1300/(event.playbackRate || 1))
                 deltaTimer.start()
             }
