@@ -75,12 +75,12 @@ AnimatedDialog {
                         required property int index
                         required property var modelData
                         readonly property color tint:index?"#debaff":"#90e4ff"
-                        readonly property bool rated:modelData.rank>0 && Number.isFinite(modelData.score)
+                        readonly property bool rated:Number.isFinite(modelData.score)
                         x:index?game.mid+34:0;width:game.mid-34;height:game.height
                         LabelText {
                             objectName:"watchListRank-"+game.index+"-"+side.index
                             x:side.index?side.width-84:0;width:84;height:side.height
-                            text:side.rated?"#"+side.modelData.rank:""
+                            text:side.modelData.rank>0?"#"+side.modelData.rank:""
                             font.family:digits.name;font.pixelSize:18;font.bold:true
                             color:side.modelData.rank<=100?"#ffda91":"#a9bedc"
                         }

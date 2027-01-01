@@ -48,12 +48,13 @@ Item {
             }
             try {
                 const data = JSON.parse(request.responseText)
-                // 不存在的账号也返回默认 1000 PT；必须有有效竞技记录才能展示。
-                if(data && typeof data.pt === "number" && isFinite(data.pt) && data.pt >= 0
-                        && typeof data.arena_rank === "number" && data.arena_rank > 0) {
+                // 未上榜时沿用月初计分规则。查询失败或资料无效时不补分。
+                const unscored = data?.arena_rank === 0 && (data.pt == null || data.pt === 0)
+                const score = unscored ? 1000 : data?.pt
+                if(Number.isFinite(score) && score >= 0 && score <= 100000) {
                     const previous = points
-                    points = data.pt
-                    rank = data.arena_rank
+                    points = score
+                    rank = Number.isInteger(data.arena_rank) && data.arena_rank > 0 ? data.arena_rank : -1
                     const counts=[data.athletic_win,data.athletic_lose,data.athletic_draw]
                     let rate = -1
                     if(counts.every(n=>typeof n==="number" && isFinite(n) && n>=0)) {

@@ -1592,12 +1592,47 @@ Item {
             wait(160)
             verify(activity.waveSpread!==before,"可发动光波必须向外扩散，不能仅改变透明度")
         }
-        function test_accountRatingHidesMissingAndIgnoresOldReply() {
+        function test_unrankedPlayerRating() {
+            testDriver.resetAvatarRequests()
+            const backdrop=createTemporaryObject(playerHudBackdrop,ui.contentItem,{width:460,height:360})
+            const hud=createTemporaryObject(playerHudComponent,backdrop,{x:20,y:18,width:420,live:true,account:ratedAccount,
+                info:{started:true,firstPlayer:0,ownLP:8000,opponentLP:8000,ownName:"known",opponentName:"missing",
+                      timeLimit:300,ownTime:300,opponentTime:300}})
+            for (const player of [0,1]) {
+                const rating=findChild(hud,"playerRating-"+player)
+                rating.endpoint=testDriver.ratingFixtureEndpoint()
+                rating.lookupEnabled=true
+            }
+            const unranked=findChild(hud,"playerRating-1")
+            tryVerify(()=>testDriver.avatarRequestCount("/rating/missing")===1 && !unranked.pendingRequest)
+            tryCompare(findChild(hud,"playerRatingLabel-0"),"text","D.P 1186")
+            waitForRendering(hud)
+            if(captureDirectory)grabImage(backdrop).save(captureDirectory+"/unranked.png")
+            const label=findChild(hud,"playerRatingLabel-1")
+            compare(label.text,"D.P 1000")
+            verify(label.visible)
+            compare(unranked.rank,-1)
+            compare(unranked.winRate,-1)
+            hud.accountUsername="missing"
+            hud.homeProfile=true
+            tryCompare(findChild(hud,"playerRating-0"),"points",1000)
+            compare(findChild(hud,"homePoints").text,"D.P 1000")
+            compare(findChild(hud,"homeAccountMetric-0").text,"排名 —")
+            compare(findChild(hud,"homeAccountMetric-1").text,"胜率 —")
+        }
+        function test_accountRatingHidesInvalidAndIgnoresOldReply() {
             const rating=createTemporaryObject(ratingComponent,ui.contentItem,{endpoint:testDriver.ratingFixtureEndpoint(),accountName:"known"})
             tryCompare(rating,"points",1186)
             verify(rating.available)
             compare(rating.rank,552);compare(rating.winRate,60)
-            for(const name of ["missing","invalid","broken","offline"]) {
+            for(const name of ["missing","noPoints","emptyPoints","initialZero","unrankedScore"]) {
+                const generation=rating.generation
+                rating.accountName=name
+                tryVerify(()=>rating.generation>generation && !rating.pendingRequest)
+                compare(rating.points,name==="unrankedScore" ? 1125 : 1000)
+                compare(rating.rank,-1);compare(rating.winRate,-1)
+            }
+            for(const name of ["invalid","broken","offline"]) {
                 rating.accountName=name
                 tryCompare(rating,"points",-1)
                 wait(100);verify(!rating.available)

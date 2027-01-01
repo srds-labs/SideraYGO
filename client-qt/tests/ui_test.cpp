@@ -415,6 +415,10 @@ public slots:
                         const auto user=name.mid(8);
                         const int attempt=++avatarRequests_[name];
                         const QByteArray body=user=="missing"?R"({"pt":1000,"arena_rank":0})"
+                            :user=="noPoints"?R"({"arena_rank":0})"
+                            :user=="emptyPoints"?R"({"pt":null,"arena_rank":0})"
+                            :user=="initialZero"?R"({"pt":0,"arena_rank":0})"
+                            :user=="unrankedScore"?R"({"pt":1125,"arena_rank":0})"
                             :user=="settling" && attempt<=2?R"({"pt":1100,"arena_rank":710,"athletic_win":5,"athletic_lose":3,"athletic_draw":1})"
                             :user=="invalid"?R"({"pt":null,"arena_rank":5})"
                             :user=="broken"?"bad json"
