@@ -136,7 +136,7 @@ Item {
     FlightList { id: activations; items: flights.filter(f=>f.motion==="localCue" && f.style==="activate") }
     readonly property var handCues: handShows.current
     FlightList { id: handShows; items: flights.filter(f=>f.motion==="localCue" && f.style==="handShow") }
-    // 对方公开卡仍可在上方读牌，手牌行的抬牌效果跟随最新发动。
+    // 双方的发动大图都在中央播完，手牌行只抬起最近发动的那一张。
     readonly property var handActivation: flights.reduce((last,f)=>f.handActivation ? f : last,null)
     readonly property var targetHints: fieldHints.filter(f => f.motion==="target")
     readonly property var pileShuffles: shuffles.current

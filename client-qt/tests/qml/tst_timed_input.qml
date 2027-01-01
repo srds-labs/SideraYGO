@@ -68,6 +68,68 @@ Item {
                 session.leave()
             }
         }
+        function test_effectDisplayStaysCentered_data() {
+            // MSG_HINT 的 HINT_EFFECT、HINT_CARD 和 MSG_CARD_HINT 的回合计数都能单独展示大图。
+            return [{tag:"endEffect",packet:"020500a3a95705"},
+                    {tag:"endCard",packet:"020a01a3a95705",next:true},
+                    {tag:"turnCounter",packet:"a0000402010102000000"},
+                    // 没有可原地提示的表侧来源时，召唤与入链也会走中央展示。
+                    {tag:"setSpecial",packet:"3ea3a9570500040208",main:true},
+                    {tag:"deck",packet:"46a3a95705000100000001000000000001",hiddenSource:true},
+                    {tag:"extra",packet:"46a3a95705004000000040000000000001",hiddenSource:true},
+                    {tag:"mainCard",packet:"020a00a3a95705",main:true},
+                    {tag:"opponentEffect",packet:"020501a3a95705",main:true,next:true}]
+        }
+        function test_effectDisplayStaysCentered(data) {
+            client.enableHome()
+            const s=client.session, old=s.chainMode, send=h=>testDriver.roomPacket(1,h)
+            const item=n=>findChild(ui.contentItem,n), layer=item("duelAnimations")
+            const displays=()=>layer.flights.filter(f=>f.motion==="showCard")
+            testDriver.startSideLobby()
+            try {
+                tryCompare(s,"joined",true)
+                testDriver.roomPacket(0x12,"00".repeat(18)+"b400")
+                verify(s.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2800")
+                send(data.main?"290400":"290002")
+                send("32a3a95705000127080004020100000000")
+                send("5a0001af23de00")
+                send("5a0105"+"00".repeat(20))
+                tryVerify(()=>client.scene.opponentHand.length===5 && !item("homeTransition").moving,5000)
+                s.chainMode=3
+                testDriver.enablePracticeAnimations()
+                send(data.packet)
+                tryVerify(()=>displays().length===1)
+                const card=displays()[0], timeline=findChild(card,"showCardTimeline")
+                timeline.pause()
+                card.progress=0.5
+                // 里侧主卡组和额外卡组的实例继续显示卡背。
+                compare(card.card.code,data.hiddenSource?0:89631139)
+                if(data.hiddenSource)compare(card.card.known,false)
+                const center=layer.presentationCenter
+                // 让下一条消息等过标称时长，旧版此时会将大图缩到对方手牌处。
+                if(!data.main)testDriver.roomPacket(0x18,"00001f00")
+                if(data.hiddenSource)send("4701")
+                send(data.next?"020a00af23de00":"10000101"+"00".repeat(10)+"af23de000002000000000000")
+                wait(card.duration+70)
+                if(!data.main)compare(s.info.timePlayer,0)
+                compare(displays().length,1)
+                compare(displays()[0],card)
+                const p=card.mapToItem(layer,card.width/2,card.height/2)
+                fuzzyCompare(p.x,center.x,1)
+                fuzzyCompare(p.y,center.y,1)
+                compare(card.scale,1)
+                verify(s.request.serial===undefined && !item("chainQuestion").visible)
+                timeline.resume()
+                if(data.next)tryVerify(()=>displays().length===1 && displays()[0].card.code===14558127)
+                else {
+                    tryVerify(()=>item("chainDecline").visible && item("chainDecline").enabled)
+                    compare(displays().length,0)
+                }
+            } finally {s.leave();s.chainMode=old}
+        }
         function test_revealBeforeChain_data() {
             return [{tag:"我方展示时扣时",side:"00",clock:"hand"},{tag:"对方发动时扣时",side:"01",clock:"source"},
                     {tag:"我方正常展示",side:"00"},{tag:"对方正常展示",side:"01"}]

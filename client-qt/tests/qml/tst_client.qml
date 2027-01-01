@@ -5301,11 +5301,16 @@ Item {
             tryCompare(tone,"status",Image.Ready)
             waitForRendering(tile,100)
             const before=grabImage(ui.contentItem)
+            const originalBounds=boundsOf(tile,ui.contentItem)
             const pos={location:4,player:data.opponent?1:0,sequence:0,position:1}
             animation.play({kind:data.kind,from:pos,to:pos,card:card,fromCard:card,duration:1000})
             tryVerify(()=>animation.flights[0].departed)
+            const flash=findChild(tile,"cardFlash")
             if(data.kind==="target")tryVerify(()=>!!findChild(tile,"targetCorner-3"))
+            else tryVerify(()=>flash.item?.opacity>0 && !!findChild(flash.item,"cardFlashOuterRim"))
             waitForRendering(animation,100)
+            compare(boundsOf(tile,ui.contentItem),originalBounds)
+            verify(!animation.movingInstances.includes(card.instance))
             compare(findChild(tile,"negationFilter").item,tone)
             const during=grabImage(ui.contentItem)
             for (const id of ["fieldAttack-990","fieldDefense-990","card-990"]) {
@@ -5317,9 +5322,13 @@ Item {
                     if(before.pixel(x,y)!==during.pixel(x,y))changed=true
                 verify(!changed,id+" 取对象和效果提示期间卡面与攻守保持不变")
             }
-            verify(data.kind==="target"?tile.showingTarget:tile.effectActive)
+            // 原地提示只亮双描边，环绕流光留给连锁来源卡。
+            compare(tile.showingTarget,data.kind==="target")
+            compare(flash.active,data.kind==="highlight")
+            verify(!tile.effectActive)
             animation.clear()
-            verify(!tile.showingTarget && !tile.effectActive)
+            verify(!tile.showingTarget && !flash.active && !tile.effectActive)
+            compare(boundsOf(tile,ui.contentItem),originalBounds)
         }
         function test_fieldRefreshKeepsArtwork() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)
