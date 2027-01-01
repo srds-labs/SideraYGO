@@ -5616,7 +5616,11 @@ Item {
                         }
                         if(n===4)compare(findChild(tip,"effectBody-3").lineCount,1)
                         if(captureDirectory) {
-                            grabImage(tip).save(captureDirectory+"/tip-"+n+"-"+size.tag+".png")
+                            let saved=false
+                            const path=captureDirectory+"/tip-"+n+"-"+size.tag+".png"
+                            verify(tip.grabToImage(result=>{saved=result.saveToFile(path)},
+                                                   Qt.size(Math.ceil(tip.width*tip.unit),Math.ceil(tip.height*tip.unit))))
+                            tryVerify(()=>saved)
                             if(size.tag==="minimum")grabImage(ui.contentItem).save(captureDirectory+"/restrictions-"+n+"-"+size.tag+".png")
                         }
                     }
