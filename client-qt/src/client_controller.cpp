@@ -807,7 +807,7 @@ QVariantMap ClientController::detail() const {
 
 QVariantMap ClientController::refreshEffectUses(QVariantMap data, const QVariantMap& preview) const {
     data.remove("effectUses");
-    if(!session_.active() || data.value("inferred").toBool()) return data;
+    if(!session_.active()) return data;
     const auto& state=session_.state();
     if(!preview.isEmpty()) {
         const int side=preview.value("player",-1).toInt();
@@ -821,7 +821,9 @@ QVariantMap ClientController::refreshEffectUses(QVariantMap data, const QVariant
         const auto position=state.locationOf(instance);
         if(!position.isEmpty()) player=position.value("player").toInt() ^ state.perspectivePlayer;
     }
-    if(player>=0) data.insert("effectUses",state.effectUses(data.value("code").toUInt(),instance,player,
+    // 推测位置只用来确定是哪一方。卡名次数仍然有效，单卡次数不能按猜测的位置匹配。
+    const int effectInstance=data.value("inferred").toBool()?0:instance;
+    if(player>=0) data.insert("effectUses",state.effectUses(data.value("code").toUInt(),effectInstance,player,
         [this](quint32 id){return catalog_.scriptCode(id);}));
     return data;
 }

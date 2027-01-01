@@ -141,6 +141,27 @@ Item {
             hover(findChild(list.itemAtIndex(list.count-1),"historyCard-"+chief),chief,"②")
             compare(client.detail.effectInstance,id)
         }
+        function test_inferredHandEffectUsage() {
+            room()
+            useSecond()
+            client.session.handMemory=true
+            try {
+                // 对方的战士长回手后洗牌。位置不确定，卡名共用的②仍然已用。
+                send("5a010100000000","32"+le(chief)+"010403010102010100000000",
+                     "210102"+"00000000".repeat(2))
+                const hand=()=>ui.scene.opponentHand.find(c=>c.inferred && c.code===chief)
+                tryVerify(()=>!!hand())
+                ready()
+                const tile=item("card-"+hand().instance)
+                hover(tile,chief,"②","inferred-hand")
+                verify(client.detail.inferred)
+                tryVerify(()=>tile.hoverTip.visible && tile.hoverTip.text.includes("位置为推测"))
+                hover(item("card-"+ui.scene.ownMonsters[1].instance),chief,"")
+                send("2800")
+                ready()
+                hover(tile,chief,"")
+            } finally { client.session.handMemory=false }
+        }
         function test_cardOperations() {
             room()
             const targets=[[37720300,"010400",603524800],[43355214,"010401",693683425],
