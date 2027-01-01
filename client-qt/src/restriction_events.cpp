@@ -66,6 +66,15 @@ void DuelState::restrictionMove(const DuelCard& card,int p,int l,int np,int nl,i
     if((batch_.materials || batch_.procedure) && batch_.announced.isEmpty() &&
        !(l==4 && (reason&(material|procedure))) && !(l==64 && nl==4))batch_={};
     if(l==4 && nl!=4) {
+        if(nl&0x80)++batch_.overlaid;
+        if((card.position&5) && card.code && !card.handGuess) {
+            for(auto candidate:restrictionLookup(card.code)) {
+                if(candidate.trigger!=R::LeaveField || candidate.text.isEmpty())continue;
+                InferredRestriction entry{p,0,candidate};
+                entry.registeredTurn=turn;
+                inferredRestrictions.append(entry);
+            }
+        }
         // 有些服务端在连锁确认后才刷新连接值。离场前仍可补齐同一实例的公开查询。
         if((card.position&5) && card.code && !card.handGuess) {
             for(auto it=chainEvidence_.begin();it!=chainEvidence_.end();++it) {
@@ -91,19 +100,30 @@ void DuelState::restrictionMove(const DuelCard& card,int p,int l,int np,int nl,i
         if(f.target==card.id && (reason&0x42)==0x42)f.released=true;
         else if(f.selected==card.id || (reason&2))f.uncertainRelease=true;
     }
+    if(l==4 && nl==4 && p!=np && np==f.player && (pos&5))f.taken=f.taken?-1:card.id;
     if(p!=np)return;
     if(l==1 && nl==2 && (reason&0x40))f.deckToHand[p]=card.id;
     if(l==1 && nl==16 && (reason&0x41)==0x41 && code && !cannotCheckGrave_[perspectivePlayer] &&
        !f.revealed[p].contains(code))f.revealed[p].append(code);
     if(p!=f.player)return;
     if(l==1 && nl==8 && (pos&10))f.setInstance=card.id;
+    if(l==1 && nl==8 && (pos&5) && code) {
+        f.placed=f.placed?0xffffffffu:code;
+        if(cardType && (cardType(code)&0x1000000))f.pendulumPlaced=true;
+    }
     if(!(reason&0x40))return;
+    if(l==1 && (nl==16 || (nl==32 && (pos&5))))++f.deckMoves;
     if(l==16 && nl==2 && f.target==card.id && chainTargets_.value(f.link).contains(card.id))
         f.returned=f.targetCode;
-    if((l==1 || l==16) && nl==2) {
+    // 不读取非公开手牌消息中的卡号。只可沿用同一实例此前已公开的身份。
+    if((l==1 || l==16 || l==4 || l==8 || l==32) && nl==2) {
+        if(l!=1 && (card.position&5) && card.code && !card.handGuess &&
+           (l!=16 || !cannotCheckGrave_[perspectivePlayer]))f.publicHand=card.code;
         f.hand=f.hand?-1:card.id;
         f.handZone=l;
     }
+    if((l==1 || l==64) && nl==16 && !cannotCheckGrave_[perspectivePlayer])
+        f.publicGrave=f.publicGrave || !code?0xffffffffu:code;
     if(l==2 && nl==32 && (pos&5))f.banished=f.banished?0xffffffffu:code;
     if(l==1 && nl==16 && !cannotCheckGrave_[perspectivePlayer])f.grave=f.grave?0xffffffffu:code;
 }
@@ -134,15 +154,29 @@ void DuelState::restrictionSuccess(bool special) {
     const bool extra=s.from==64 && s.owner==s.player && (s.reason&procedure);
     const bool link=extra && batch.materials && batch.method==linkMaterial;
     const bool synch=extra && batch.materials && batch.method==synchro;
+    const auto& monsters=std::as_const(*this).zone(s.player,4);
     for(auto candidate:restrictionLookup(s.code)) {
         if(candidate.trigger!=R::SummonSuccess || candidate.text.isEmpty())continue;
         int player=s.player;
         switch(candidate.evidence) {
+        case R::AnySpecial:if(s.owner!=s.player)continue;break;
+        case R::OneMaterialXyz:
+            if(batch.overlaid!=1)continue;
+            [[fallthrough]];
+        case R::XyzSummon:
+            if(!extra || !std::any_of(monsters.cbegin(),monsters.cend(),
+                [&](const auto& card){if(card.id!=s.id || card.overlays.isEmpty())return false;
+                    return candidate.evidence!=R::OneMaterialXyz ||
+                        std::count_if(card.overlays.cbegin(),card.overlays.cend(),[](const auto& m){return m.previousZone==4;})==1;}))continue;
+            break;
         case R::LinkSummon:if(!link)continue;break;
         case R::SynchroSummon:if(!synch)continue;break;
         case R::HandProcedure:
             if(chainCount || s.reason!=procedure || s.from!=2 || s.owner!=player || batch.materials)continue;
             break;
+        case R::OpposingProcedure:
+            if(chainCount || s.reason!=procedure || s.from!=2 || s.owner!=1-player || batch.materials)continue;
+            player=s.owner;break;
         case R::ExtraProcedure:
             if(chainCount || s.reason!=procedure || s.from!=64 || s.owner!=1-player ||
                batch.materials || batch.procedure!=candidate.materialCount)continue;
@@ -236,6 +270,69 @@ bool DuelState::observeRestriction(InferredRestriction& entry,const QVariantMap&
         if(r.parameter==R::Activations && r.activationException.isEmpty())entry.values.activations=0;
         return true;
     case R::SpecialSuccess:return item.value("specialSuccess").toBool();
+    case R::SourcePresent:return alive(item.value("location").toInt());
+    case R::ControlTaken:if(f.taken<=0)return false;entry.carrier=f.taken;return true;
+    case R::AnnouncedChoice:return item.value("selectedOption").toUInt()==r.option;
+    case R::FamilyCount:
+        for(auto& prior:inferredRestrictions)if(prior.player==p && prior.rule.evidence==R::FamilyCount) {
+            prior.rule.text="不能再发动「欢聚友伴」怪兽效果";return false;
+        }
+        return true;
+    case R::DeckPlacement:return f.pendulumPlaced;
+    case R::WhileNamedCard:
+        if(!f.placed || f.placed==0xffffffffu)return false;
+        value=f.placed;return true;
+    case R::EquippedRace:
+        if(!f.equipments || !f.targetCode)return false;
+        value=f.targetCode;return true;
+    case R::EquippedOrSummoned:return f.equipments || !summons.isEmpty();
+    case R::FromDeckPair:return f.deckMoves==2;
+    case R::GroupToHand:return f.hand!=0 && item.value("publicHandGroup").toBool();
+    case R::SummonedPair:return summons.size()>=2 && summons[0].player==p && summons[1].player==p;
+    case R::AbsentOnActivation:return item.value("absentAtActivation").toUInt()==r.relatedCode;
+    case R::PublicHand:
+        if(f.hand<=0)return false;
+        value=f.added?f.added:f.publicHand;
+        return value!=0;
+    case R::AnyHand:return f.hand!=0;
+    case R::PublicGrave:
+        if(f.publicGrave==0xffffffffu)return false;
+        value=f.publicGrave;return value!=0;
+    case R::PublicSet:return f.sets>0;
+    case R::PublicDraw:return f.drew;
+    case R::FirstAttacker:return true;
+    case R::MissingField:
+        for(int side:{0,1}) {
+            const auto& spells=std::as_const(*this).zone(side,8);
+            if(spells.size()>5 && (spells[5].position&5) && spells[5].code==r.relatedCode && active(spells[5]))return false;
+        }
+        return true;
+    case R::HandOrSpecial:return f.hand || !summons.isEmpty();
+    case R::CarrierSummons:case R::AnyCarrier:case R::TokenCarrier:
+        for(const auto& summoned:summons) {
+            if(summoned.player!=p || !summoned.id)continue;
+            if(r.evidence==R::CarrierSummons && summoned.id!=source)continue;
+            if(r.evidence==R::TokenCarrier && (summoned.from || !summoned.code))continue;
+            if(r.evidence==R::AnyCarrier && !summoned.from)continue;
+            if(r.fromZones && !(r.fromZones&summoned.from))continue;
+            for(const auto& c:std::as_const(*this).zone(p,4))if(c.id==summoned.id && (c.position&5)) {
+                entry.carrier=c.id;
+                inferredRestrictions.append(entry);
+            }
+        }
+        return false;
+    case R::SelfAttack:case R::TargetAttack:case R::SummonAttack:
+        if(r.evidence==R::SelfAttack && alive(4))entry.marked=source;
+        if(r.evidence==R::TargetAttack) {
+            entry.marked=f.target;
+            if(!entry.marked && pendingTargets_.size()==1)entry.marked=*pendingTargets_.cbegin();
+        }
+        if(r.evidence==R::SummonAttack && only.player==p)entry.marked=only.id;
+        if(!entry.marked)return false;
+        for(const auto& c:std::as_const(*this).zone(p,4))if(c.id==entry.marked && (c.position&5) && c.code) {
+            entry.values.markedCode=c.code;entry.values.checkedMark=true;return true;
+        }
+        return false;
     case R::ConfirmedHand:value=item.value("confirmedHand").toUInt();return value;
     case R::GraveMove:value=item.value("sentToGrave").toUInt();return value;
     case R::PendulumIgnition:case R::FieldDeclaration: {
@@ -258,6 +355,7 @@ bool DuelState::observeRestriction(InferredRestriction& entry,const QVariantMap&
     case R::SummonedName:case R::SummonedAttribute:
         if(only.player!=p || only.owner!=p || !(only.from&(r.evidence==R::SummonedAttribute?2:r.fromZones)))return false;
         value=only.code;return value;
+    case R::DeckEquip:if(f.deckEquip==0xffffffffu)return false;value=f.deckEquip;return value;
     case R::Equipped:value=f.equipped;return value;
     case R::GraveCondition: {
         if(cannotCheckGrave_[perspectivePlayer] || !cardType)return false;

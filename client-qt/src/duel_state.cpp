@@ -721,11 +721,15 @@ void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
     if(!code || player<0 || player>1 || item.value("negated").toBool())return;
     const auto desc=item.value("description").toUInt();
     auto rules=restrictionLookup(code);
-    if(item.value("grantedHint").toUInt() && (desc>>4)!=code)
-        for(const auto& effect:restrictionLookup(desc>>4))if(effect.evidence==Restriction::Granted)rules.append(effect);
+    if((desc>>4) && (desc>>4)!=code)
+        for(const auto& effect:restrictionLookup(desc>>4))
+            if(effect.granted || (item.value("grantedHint").toUInt() && effect.evidence==Restriction::Granted))rules.append(effect);
     for(auto candidate:rules) {
         if(candidate.trigger!=trigger || (candidate.description!=desc && !candidate.otherDescriptions.contains(desc)) ||
            candidate.text.isEmpty() || candidate.clientHint)continue;
+        if(candidate.originZones && !(candidate.originZones&item.value("location").toInt()))continue;
+        if(candidate.checkActivation && (!item.contains("cardActivation") ||
+           candidate.activationOnly!=item.value("cardActivation").toBool()))continue;
         if(candidate.expiry==Restriction::NextOwn) {
             candidate.expiry=Restriction::OwnEnd;
             candidate.count=turnPlayer==player?2:1;
@@ -739,9 +743,10 @@ void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
             }
         } else {
             InferredRestriction inferred{candidate.opponent?1-player:player,link,candidate};
+            inferred.registeredTurn=turn;
             auto& values=inferred.values;
             if(!observeRestriction(inferred,item))continue;
-            if(candidate.parameter==Restriction::MarkedMonster && item.value("specialSuccess").toBool()) {
+            if(candidate.parameter==Restriction::MarkedMonster && !values.checkedMark && item.value("specialSuccess").toBool()) {
                 inferred.marked=item.value("summonedInstance").toInt();
                 values.markedCode=item.value("summonedCode").toUInt();
                 values.checkedMark=inferred.marked && values.markedCode;
@@ -752,6 +757,10 @@ void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
                 values.summons=values.specials=0;
             registerActivity(candidate);
             inferredRestrictions.append(inferred);
+            if(candidate.bothPlayers) {
+                inferred.player=1-player;
+                inferredRestrictions.append(inferred);
+            }
         }
     }
 }
@@ -766,11 +775,18 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
             auto values=entry.values;
             using R=Restriction;
             const auto evidence=restriction.evidence;
+            if(restriction.guard==R::NextTurnOnly && (entry.registeredTurn==turn || turnPlayer!=player))continue;
             if(restriction.exemptRace && activities_.contains(restriction.code)) {
                 const auto& used=activities_.constFind(restriction.code)->used[player];
                 values.activations=used.minimum>0?1:used.maximum==0?0:-1;
             }
-            if(evidence==R::GraveMove || evidence==R::TargetOriginalRace || evidence==R::FaceUpMonsterRace || evidence==R::FollowNormal ||
+            if(evidence==R::WhileNamedCard) {
+                bool present=false;
+                for(int loc:{4,8})for(const auto& c:zone(player,loc))
+                    if(c.code==values.label && (c.position&5))present=true;
+                if(!present)continue;
+            }
+            if(evidence==R::GraveMove || evidence==R::EquippedRace || evidence==R::TargetOriginalRace || evidence==R::FaceUpMonsterRace || evidence==R::FollowNormal ||
                evidence==R::SecondSummonRace)values.label=race?race(values.label):0;
             if(evidence==R::SummonedAttribute)values.label=attribute?attribute(values.label):0;
             restriction.text=restrictionText(restriction,values,name);
@@ -783,9 +799,20 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
         const auto& cards=zone(controller,location);
         for(int slot=0;slot<cards.size();++slot) {
             const auto& c=cards[slot];
-            if(!c.code || !(c.position&5) || (c.values.value("status").toUInt()&1))continue;
+            if(!c.code || !(c.position&5))continue;
+            const auto status=c.values.value("status").toUInt();
+            if(location==4 && controller==player) {
+                const auto hints=c.values.value("descriptionHints").toMap();
+                for(auto it=hints.cbegin();it!=hints.cend();++it) {
+                    const auto id=it.key().toUInt();
+                    if(!(id>>4) || it.value().toInt()<1)continue;
+                    for(const auto& notice:restrictionLookup(id>>4))
+                        if(notice.evidence==Restriction::CardNotice && notice.hint==id &&
+                           (!(status&1) || notice.unaffectedByDisable))result.append(notice);
+                }
+            }
             for(const auto& entry:inferredRestrictions) {
-                if(entry.carrier!=c.id)continue;
+                if(entry.carrier!=c.id || ((status&1) && !entry.rule.unaffectedByDisable))continue;
                 auto effect=entry.rule;
                 if(effect.guard==Restriction::SameController && controller!=entry.player)continue;
                 if(effect.guard==Restriction::SelfSummoned) {
@@ -800,9 +827,28 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
                 if(effect.tokenCode && effect.tokenCode!=c.code)continue;
                 result.append(effect);
             }
-            if(controller!=player)continue;
             for(const auto& effect:restrictionLookup(c.code)) {
-                if(!effect.fieldZone || effect.conditional || effect.clientHint || effect.text.isEmpty())continue;
+                if(controller!=player && !effect.bothPlayers)continue;
+                using R=Restriction;
+                if(!effect.fieldZone || effect.clientHint || effect.text.isEmpty() || ((status&1) && !effect.unaffectedByDisable))continue;
+                const auto count=[&](int p,int positions) {
+                    const auto& monsters=zone(p,4);
+                    return std::count_if(monsters.cbegin(),monsters.cend(),[&](const auto& m){return m.id && (m.position&positions);});
+                };
+                if(effect.evidence==R::DrawLock) {
+                    bool found=false;
+                    for(int loc:{4,8})for(const auto& card:zone(player,loc))
+                        if((card.position&5) && card.code==effect.relatedCode)found=true;
+                    if(!found)continue;
+                }
+                switch(effect.guard) {
+                case R::Always:break;
+                case R::NotForbidden:if(status&0x4000000)continue;break;
+                case R::HasMonsters:if(!count(player,15))continue;break;
+                case R::MoreMonsters:if(count(player,15)<=count(1-player,15))continue;break;
+                case R::HasSetMonster:if(!count(player,10))continue;break;
+                default:continue;
+                }
                 if(effect.fieldZone==location || (effect.fieldZone==0x100 && location==8 && slot==5) ||
                    (effect.fieldZone==0x200 && location==8 && (slot==0 || slot==4 || slot>=6) &&
                     cardType && (cardType(c.code)&0x1000000)))result.append(effect);
@@ -817,7 +863,8 @@ void DuelState::finishRestrictionTurn() {
     for(auto& entry:inferredRestrictions) {
         const auto until=entry.rule.expiry;
         const bool own=entry.player==turnPlayer;
-        const bool due=until==Restriction::End || (own && until==Restriction::OwnEnd) ||
+        const bool due=((until==Restriction::NextTurnBattle || until==Restriction::NextMain) && own && entry.registeredTurn<turn) ||
+                       until==Restriction::End || (own && until==Restriction::OwnEnd) ||
                        (!own && until==Restriction::OtherEnd);
         if(due)--entry.rule.count;
         if(entry.values.activations>=0)entry.values.activations=0;
@@ -907,6 +954,8 @@ void DuelState::parse(Reader& r) {
         }
         auto c = l ? remove(p,l,s,pos) : create();
         restrictionMove(c,p,l,np,nl,npos,code,reason);
+        if(l==4 && nl==4 && p!=np)
+            inferredRestrictions.removeIf([&](const auto& entry){return entry.carrier==c.id && entry.rule.resetsOnControl;});
         // HintSelection 和取对象共用 MSG_BECOME_TARGET。只排除本环提示后付作费用的实例，
         // 先前连锁的真实对象仍由 clearRelations 正常记为离场。
         if((reason&0x80) && l!=nl && c.id)pendingTargets_.remove(c.id);
@@ -1050,6 +1099,7 @@ void DuelState::parse(Reader& r) {
     }
     case 90: {
         int p=r.u8(), count=r.u8();
+        if(resolution_.link && p==resolution_.player && count>0)resolution_.drew=true;
         for(int i=0;i<count;++i) {
             const auto raw=r.u32();
             auto c=remove(p,1,int(zone(p,1).size())-1,0);
@@ -1076,9 +1126,25 @@ void DuelState::parse(Reader& r) {
     case 40:
         clearAttackDeclaration();
         if(turn)finishRestrictionTurn();
-        turnPlayer=r.u8(); key(turnPlayer,1); ++turn; phase=0; resetTurnUses();break;
+        turnPlayer=r.u8(); key(turnPlayer,1); ++turn; phase=0; resetTurnUses();
+        // 被跳过的抽卡阶段没有阶段消息。只在受限方回合开始时消费一次。
+        for(auto& entry:inferredRestrictions) {
+            if(entry.player!=turnPlayer || entry.rule.expiry!=Restriction::NextDraw)continue;
+            entry.rule.text="跳过下次抽卡阶段";
+            --entry.rule.count;
+        }
+        inferredRestrictions.removeIf([](const auto& entry){return entry.rule.count<=0;});
+        break;
     case 41:
         phase=r.u16();
+        // 直接进入结束阶段不会消费「下次战斗阶段」。
+        inferredRestrictions.removeIf([&](const auto& entry) {
+            return entry.player==turnPlayer && ((entry.registeredTurn<turn &&
+                ((phase==8 && entry.rule.expiry==Restriction::NextTurnBattle) ||
+                 (phase>=4 && entry.rule.expiry==Restriction::NextMain))) ||
+                (phase==8 && entry.rule.expiry==Restriction::NextBattle) ||
+                ((phase==2 || phase==4) && entry.registeredTurn<turn && entry.rule.expiry==Restriction::NextStandby));
+        });
         if(phase==0x20 || phase==0x40)attack_.defendingPlayer=-1;
         else clearAttackDeclaration();
         break;
@@ -1180,6 +1246,8 @@ void DuelState::parse(Reader& r) {
             auto code=r.u32(); int p=r.u8(),l=r.u8(),s=r.u8();
             auto* card=l?&at(p,l,s):nullptr;
             if(card) reveal(p,*card,code);
+            if(resolution_.link && card && (code&0x7fffffff) && l==2 && receiver==1-p && p==resolution_.player)
+                chainLinks_[resolution_.link]["publicHandGroup"]=true;
             if(resolution_.link && count==1 && card && (code&0x7fffffff)) {
                 if(l==2 && p==resolution_.player && card->id==resolution_.hand)resolution_.added=code&0x7fffffff;
                 if((l==1 && receiver==1-p) || (l==2 && resolution_.deckToHand[p]==card->id)) {
@@ -1225,6 +1293,13 @@ void DuelState::parse(Reader& r) {
             {"player",cp},{"location",cl},{"sequence",cs},{"position",1},{"confirmed",false},{"solved",false}};
         if(!coreRestrictions && restrictionLookup && cp>=0 && cp<=1) {
             if(cl==8) {
+                for(const auto& restriction:restrictionLookup(code&0x7fffffffu)) {
+                    if(restriction.evidence!=Restriction::AbsentOnActivation || restriction.description!=desc)continue;
+                    bool found=false;
+                    for(int loc:{4,8})for(const auto& c:std::as_const(*this).zone(cp,loc))
+                        if((c.position&5) && c.code==restriction.relatedCode)found=true;
+                    if(!found)chainLinks_[link]["absentAtActivation"]=restriction.relatedCode;
+                }
                 bool empty=true;
                 for(int loc:{4,8})for(const auto& c:std::as_const(*this).zone(1-cp,loc))if(c.id)empty=false;
                 chainLinks_[link]["emptyOpponent"]=empty;
@@ -1324,6 +1399,11 @@ void DuelState::parse(Reader& r) {
         if(resolution_.link && resolution_.target==source && resolution_.summons.size()==1 &&
            resolution_.summons.first().id==target && resolution_.summons.first().from==2)
             resolution_.equipped=resolution_.targetCode;
+        if(resolution_.link && resolution_.target==target)++resolution_.equipments;
+        if(resolution_.link && resolution_.target==target)
+            for(const auto& c:std::as_const(*this).zone(resolution_.player,8))
+                if(c.id==source && c.previousZone==1 && (c.position&5) && c.code)
+                    resolution_.deckEquip=resolution_.deckEquip?0xffffffffu:c.code;
         break;
     }
     case 95: {
@@ -1411,6 +1491,14 @@ void DuelState::parse(Reader& r) {
     case 110: {
         const auto source=r.u32(),target=r.u32();
         attack_={packedInstance(source),packedInstance(target),int(source&0xff)^1};
+        const int declaring=int(source&0xff);
+        if(attack_.attacker && declaring<2)for(auto& entry:inferredRestrictions) {
+            if(entry.player!=declaring || entry.rule.evidence!=Restriction::FirstAttacker || entry.values.checkedMark)continue;
+            for(const auto& card:std::as_const(*this).zone(declaring,4))
+                if(card.id==attack_.attacker && (card.position&5) && card.code) {
+                    entry.marked=card.id;entry.values.markedCode=card.code;entry.values.checkedMark=true;
+                }
+        }
         // 有目标但无法定位时不能误画为直攻。
         if((target&0xff00) && !attack_.defender)clearAttackDeclaration();
         break;

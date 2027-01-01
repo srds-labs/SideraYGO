@@ -3784,6 +3784,174 @@ end
         s.apply(QByteArray::fromHex("2801"));QVERIFY(s.visibleRestrictions(0).isEmpty());
     }
 
+    void restrictionPublicIdentity() {
+        const auto script=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_SINGLE+EFFECT_TYPE_TRIGGER_O)
+ a:SetCode(EVENT_TO_GRAVE)
+ a:SetOperation(s.search)
+ c:RegisterEffect(a)
+ local b=Effect.CreateEffect(c)
+ b:SetType(EFFECT_TYPE_IGNITION)
+ b:SetRange(LOCATION_HAND)
+ b:SetOperation(s.other)
+ c:RegisterEffect(b)
+end
+function s.search(e,tp)
+ Duel.SendtoHand(g,nil,REASON_EFFECT)
+ local tc=g:GetFirst()
+ if tc:IsLocation(LOCATION_HAND) then
+  local x=Effect.CreateEffect(e:GetHandler())
+  x:SetType(EFFECT_TYPE_FIELD)
+  x:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+  x:SetCode(EFFECT_CANNOT_ACTIVATE)
+  x:SetLabel(tc:GetCode())
+  x:SetValue(s.filter)
+  x:SetTargetRange(1,0)
+  x:SetReset(RESET_PHASE+PHASE_END)
+  Duel.RegisterEffect(x,tp)
+ end
+end
+function s.filter(e,re)
+ return re:GetHandler():IsCode(e:GetLabel())
+end
+)lua");
+        const auto rules=parseRestrictions(10001,script,{});
+        QCOMPARE(rules.size(),1);
+        QCOMPARE(rules.first().originZones,16);
+        QCOMPARE(rules.first().evidence,Restriction::PublicHand);
+        auto play=[&](int loc,bool reveal,bool another=false) {
+            DuelState s;
+            s.restrictionLookup=[rules](quint32 c){return c==10001?rules:QList<Restriction>{};};
+            s.apply(start());s.apply(QByteArray::fromHex("2800"));
+            s.apply(move(0,1,39,0,loc,0,1,10001));
+            s.apply(QByteArray(1,70)+wire::integer(10001)+QByteArray(1,char(0))+QByteArray(1,char(loc))+
+                    QByteArray(3,char(0))+QByteArray(1,char(loc))+QByteArray::fromHex("000000000001"));
+            s.apply(QByteArray::fromHex("4701"));s.apply(QByteArray::fromHex("4801"));
+            const int slot=loc==2?1:0;
+            s.apply(move(0,1,38,0,2,slot,8,20002).chopped(4)+wire::integer(64));
+            if(another)s.apply(move(0,1,37,0,2,slot+1,8,30003).chopped(4)+wire::integer(64));
+            if(reveal)s.apply(QByteArray::fromHex("1f010101")+wire::integer(20002)+QByteArray::fromHex("0002")+QByteArray(1,char(slot)));
+            s.apply(QByteArray::fromHex("4901"));s.apply(QByteArray::fromHex("4a"));
+            return s.visibleRestrictions(0,[](quint32 code){return QString::number(code);});
+        };
+        QVERIFY(play(16,false).isEmpty());
+        QVERIFY(play(2,true).isEmpty());
+        QVERIFY(play(16,true,true).isEmpty());
+        auto visible=play(16,true);
+        QCOMPARE(visible.size(),1);
+        QVERIFY(visible.first().text.contains("20002"));
+    }
+    void restrictionInstanceAndSide() {
+        using R=Restriction;
+        const auto script=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_FIELD)
+ a:SetCode(EFFECT_SPSUMMON_PROC)
+ a:SetRange(LOCATION_HAND)
+ a:SetTargetRange(POS_FACEUP,1)
+ c:RegisterEffect(a)
+ local b=Effect.CreateEffect(c)
+ b:SetType(EFFECT_TYPE_SINGLE)
+ b:SetCode(EFFECT_SPSUMMON_COST)
+ b:SetOperation(s.pay)
+ c:RegisterEffect(b)
+end
+function s.pay(e,tp)
+ local x=Effect.CreateEffect(e:GetHandler())
+ x:SetType(EFFECT_TYPE_FIELD)
+ x:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+ x:SetCode(EFFECT_CANNOT_SUMMON)
+ x:SetTargetRange(1,0)
+ x:SetReset(RESET_PHASE+PHASE_END)
+ Duel.RegisterEffect(x,tp)
+ local y=x:Clone()
+ y:SetCode(EFFECT_CANNOT_MSET)
+ Duel.RegisterEffect(y,tp)
+end
+)lua");
+        const auto rules=parseRestrictions(10001,script,{});
+        QCOMPARE(rules.size(),2);
+        QCOMPARE(rules.first().evidence,R::OpposingProcedure);
+        auto play=[&](int side,int reason,bool announced) {
+            DuelState s;
+            s.restrictionLookup=[rules](quint32 c){return c==10001?rules:QList<Restriction>{};};
+            s.apply(start());s.apply(QByteArray::fromHex("2800"));
+            s.apply(move(0,1,39,0,2,0,8,0));
+            s.apply(move(0,2,0,side,4,0,1,10001).chopped(4)+wire::integer(reason));
+            s.apply(QByteArray(1,62)+wire::integer(10001)+QByteArray(1,char(side))+QByteArray::fromHex("040001"));
+            if(announced)s.apply(QByteArray(1,63));
+            return s;
+        };
+        QVERIFY(play(0,0x800,true).visibleRestrictions(0).isEmpty());
+        QVERIFY(play(1,64,true).visibleRestrictions(0).isEmpty());
+        QVERIFY(play(1,0x800,false).visibleRestrictions(0).isEmpty());
+        auto s=play(1,0x800,true);
+        QCOMPARE(s.visibleRestrictions(0).size(),2);
+        QVERIFY(s.visibleRestrictions(1).isEmpty());
+        s.apply(QByteArray::fromHex("2801"));QVERIFY(s.visibleRestrictions(0).isEmpty());
+    }
+    void restrictionPhaseAndHelpers() {
+        using R=Restriction;
+        const auto shared=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local e1=aux.AddDrytronSpSummonEffect(c,s.after)
+ e1:SetDescription(aux.Stringid(id,1))
+end
+)lua");
+        auto rules=parseRestrictions(10001,shared,{});
+        QCOMPARE(rules.size(),1);
+        QCOMPARE(rules.first().trigger,R::Cost);QVERIFY(rules.first().oath);
+        QCOMPARE(rules.first().originZones,18);
+        QCOMPARE(rules.first().description,quint32(10001*16+1));
+        const auto skip=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_ACTIVATE)
+ a:SetOperation(s.use)
+ c:RegisterEffect(a)
+end
+function s.use(e,tp)
+ s.skip(e,tp)
+end
+function s.skip(e,tp)
+ local x=Effect.CreateEffect(e:GetHandler())
+ x:SetType(EFFECT_TYPE_FIELD)
+ x:SetCode(EFFECT_SKIP_BP)
+ x:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+ x:SetTargetRange(1,0)
+ x:SetReset(RESET_PHASE+PHASE_BATTLE+RESET_SELF_TURN,1)
+ Duel.RegisterEffect(x,tp)
+end
+)lua");
+        auto play=[&](const QString& source) {
+            DuelState s;
+            const auto parsed=parseRestrictions(10001,source,{});
+            s.restrictionLookup=[parsed](quint32 c){return c==10001?parsed:QList<Restriction>{};};
+            s.apply(start());s.apply(QByteArray::fromHex("2800"));
+            s.apply(move(0,1,39,0,8,0,1,10001));
+            s.apply(QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000800000008000000000001"));
+            for(auto msg:{"4701","4801","4901","4a"})s.apply(QByteArray::fromHex(msg));
+            return s;
+        };
+        auto s=play(skip);
+        QCOMPARE(s.visibleRestrictions(0).size(),1);
+        QCOMPARE(s.visibleRestrictions(0).first().expiry,R::NextBattle);
+        for(auto msg:{"290002","2801","290800","2800"})s.apply(QByteArray::fromHex(msg));
+        QCOMPARE(s.visibleRestrictions(0).size(),1);
+        s.apply(QByteArray::fromHex("290800"));QVERIFY(s.visibleRestrictions(0).isEmpty());
+        auto draw=play(QString(skip).replace("SKIP_BP","SKIP_DP").replace("PHASE_BATTLE","PHASE_DRAW"));
+        draw.apply(QByteArray::fromHex("2801"));
+        QCOMPARE(draw.visibleRestrictions(0).size(),1);
+        draw.apply(QByteArray::fromHex("2800"));QVERIFY(draw.visibleRestrictions(0).isEmpty());
+        auto both=play(QString(skip).replace("SKIP_BP","CANNOT_FLIP_SUMMON").replace("1,0","1,1")
+                       .replace("PHASE_BATTLE+RESET_SELF_TURN,1","PHASE_END"));
+        for(int p:{0,1})QCOMPARE(both.visibleRestrictions(p).size(),1);
+        both.apply(QByteArray::fromHex("2801"));
+        for(int p:{0,1})QVERIFY(both.visibleRestrictions(p).isEmpty());
+    }
     void automaticRestrictions() {
         const QString source=QStringLiteral(R"lua(
 function s.initial_effect(c)

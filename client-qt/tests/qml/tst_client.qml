@@ -5655,6 +5655,29 @@ Item {
                         tryVerify(()=>saved)
                         if(size.tag==="minimum")grabImage(ui.contentItem).save(captureDirectory+"/observed-scene.png")
                     }
+                    const common={source:"增殖的G",duration:"至本回合结束",text:"对方每次特殊召唤，自己抽 1 张卡"}
+                    const extendedEffects=[common,
+                        {source:"三眼怪",duration:"至本回合结束",text:"不能发动「灰流丽」的效果",inferred:true},
+                        {source:"教导的惩罚",duration:"至对方下个回合结束",text:"不能从额外卡组特召",inferred:true},
+                        {source:"神碑的锋芒",duration:"至下次战斗阶段",text:"跳过下次战斗阶段",inferred:true}]
+                    for(const [tag,current] of [["before",[common]],["after",extendedEffects]]) {
+                        state.value=Object.assign({},info,{opponentEffects:current})
+                        tryVerify(()=>findChild(tip,"effectBody-"+(current.length-1))?.text===current[current.length-1].text)
+                        waitForRendering(tip)
+                        verify(!tip.overflow)
+                        for(let i=0;i<current.length;i++) {
+                            const source=findChild(tip,"effectSource-"+i),duration=findChild(tip,"effectDuration-"+i)
+                            compare(duration.text,current[i].duration)
+                            verify(source.x+source.width<duration.x)
+                        }
+                        if(captureDirectory) {
+                            let saved=false
+                            const path=captureDirectory+"/extended-"+tag+"-"+size.tag+".png"
+                            verify(tip.grabToImage(result=>{saved=result.saveToFile(path)},
+                                                   Qt.size(Math.ceil(tip.width*tip.unit),Math.ceil(tip.height*tip.unit))))
+                            tryVerify(()=>saved)
+                        }
+                    }
                     const limit={source:"交错之魂",duration:"至下回合结束",inferred:true}
                     const targets=[
                         {source:"双头百搭",duration:"至本回合结束",text:"只能特召龙族怪兽",inferred:true},

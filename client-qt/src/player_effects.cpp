@@ -88,6 +88,11 @@ QString expiryText(const Restriction& rule,const DuelState& state,int side) {
         return QStringLiteral("在场适用期间");
     case R::Duel:return QStringLiteral("至本局结束");
     case R::Chain:return QStringLiteral("至连锁结束");
+    case R::NextMain:return "至下次主要阶段 1";
+    case R::NextTurnBattle:
+    case R::NextBattle:return "至下次战斗阶段";
+    case R::NextDraw:return rule.count>1?"至第 2 次抽卡阶段":"至下次抽卡阶段";
+    case R::NextStandby:return "至下次准备阶段";
     case R::NextOwn:
         if(!own)return next;
         return side?QStringLiteral("至对方下个回合结束"):QStringLiteral("至我方下个回合结束");

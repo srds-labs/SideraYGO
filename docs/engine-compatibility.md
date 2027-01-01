@@ -47,7 +47,9 @@ Windows 端以当前用户的 DPAPI 分别保护 QSettings 中的个人收藏 `n
 - 取对象时按环单独保存唯一公开对象的实例和连接值。脚本先读取原本连接值、仅在解放成功的分支内可能提前退出时，对象事先离场或未被解放仍能注册限制。解放按实例和原因判断，不限原控制方。已解放时还要核对衍生物的卡号、数量、落场方及特召成功消息。对象有歧义时跳过。
 - 带种族例外的连锁计数器按脚本来源和玩家分别累计，重复注册不清零。发动支付费用前取有效卡种和公开种族，多种族按掩码匹配。效果无效不退次数，发动无效在原环处理时按发动时的卡种和届时的种族复核。无法确定是否用完时只显示每回合上限，换回合重新计算。
 - 连接、同调按同批素材原因、额外卡组来源和召唤成功判断。特殊手续还核对原区域、落场方和素材移动，效果带来的通常召唤可跨过本环收尾。装备和场上持续限制跟随具体实例，离场再入场不沿用。召唤成功按批计数，不能确认执行者时只保留上限。其余可选分支、动态期限和不明确的条件不补猜。公开衍生物需与实际处理和实例对应。场上持续效果按表侧、适用区域和已知无效状态检查。重连不沿用失去依据的旧连锁。服务器脚本差异、操作改写或未公开的状态会影响推断。
-- 验证用例包括 `network/restrictionTargetBranches`、`network/restrictionRaceCounter`、`network/sharedRestrictionCosts`、`network/publicRestrictionEvents`、`network/restrictionSummonEvidence`、`network/restrictionParameters`、`engine/practiceDeclaredRestriction`、`network/automaticRestrictions`、`network/attachedRestrictions`、`engine/practiceRestrictions`、`network/playerEffectDurationsAndPerspective` 和 `ui/QuickClientInteraction::test_playerEffectHover`。后者在 `YGO_TEST_CAPTURE_DIR` 下输出已有提示和补充推断后的同场景画面。
+- 相同描述的效果先比较费用和处理函数，再按发动区域、魔法陷阱卡发动与表侧效果、已公开选项区分。识别公共特殊召唤手续、同调素材限制和同系列发动次数时读取调用处的描述与过滤器。双方限制按受限玩家分别显示，向对方场上出场的正规手续按召唤方记录。卡片提示与玩家提示分开处理。
+- 检索的卡名须由公开确认或此前公开的同一实例证明。装备、叠放素材、攻击宣言和成功特召都按实例核对。次数不明确时只写合计上限。跳过下次战斗阶段的限制保留到实际进入该阶段，限定下个自己回合的效果最晚在该回合结束时移除。跳过抽卡阶段按受限方的新回合扣次。
+- 验证用例包括 `network/restrictionInstanceAndSide`、`network/restrictionPublicIdentity`、`network/restrictionPhaseAndHelpers`、`network/restrictionTargetBranches`、`network/restrictionRaceCounter`、`network/sharedRestrictionCosts`、`network/publicRestrictionEvents`、`network/restrictionSummonEvidence`、`network/restrictionParameters`、`engine/practiceDeclaredRestriction`、`network/automaticRestrictions`、`network/attachedRestrictions`、`engine/practiceRestrictions`、`network/playerEffectDurationsAndPerspective` 和 `ui/QuickClientInteraction::test_playerEffectHover`。后者在 `YGO_TEST_CAPTURE_DIR` 下输出已有提示和补充推断后的同场景画面。
 
 ### 抽卡来源
 

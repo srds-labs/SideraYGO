@@ -48,6 +48,7 @@ public:
         Restriction rule;
         int carrier=0,marked=0;
         RestrictionValues values;
+        int registeredTurn=0;
     };
     RestrictionLookup restrictionLookup;
     std::optional<QList<CoreRestriction>> coreRestrictions;
@@ -175,8 +176,11 @@ private:
     struct Resolution {
         int link=0,player=-1,target=0,hand=0,sets=0,setInstance=0;
         quint32 attribute=0,races=0,targetCode=0,linkValue=0,returned=0,equipped=0;
-        quint32 banished=0,grave=0,option=0,added=0;
-        int handZone=0,deckToHand[2]={};
+        quint32 banished=0,grave=0,option=0,added=0,publicHand=0,publicGrave=0,deckEquip=0;
+        bool drew=false,pendulumPlaced=false;
+        int deckMoves=0,equipments=0;
+        quint32 placed=0;
+        int handZone=0,deckToHand[2]={},taken=0;
         quint32 targetType=0;
         bool released=false,uncertainRelease=false,opponentMaterial=false;
         int selected=0;
@@ -186,7 +190,7 @@ private:
     } resolution_;
     struct Batch {
         quint32 method=0;
-        int materials=0,procedure=0;
+        int materials=0,procedure=0,overlaid=0;
         bool tribute[2]={};
         QList<Summon> announced;
     } batch_;
