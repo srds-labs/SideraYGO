@@ -37,6 +37,10 @@ public:
         if(it==cards_.cend() || code==5405695 || !it->alias || qAbs(qint64(code)-it->alias)>=20) return code;
         return it->alias;
     }
+    quint32 originalRace(quint32 code) const {
+        const auto it=cards_.constFind(code);
+        return it==cards_.cend()?0:quint32(it->race);
+    }
     quint32 cardType(quint32 code) const {
         const auto it=cards_.constFind(code);
         return it==cards_.cend()?0:quint32(it->type);

@@ -3380,6 +3380,100 @@ private slots:
         QTRY_COMPARE(s.request()["title"].toString(),QStringLiteral("选择猜拳"));
         QCOMPARE(sent.size(),0);
     }
+    void restrictionParameters() {
+        const QString source=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_ACTIVATE)
+ a:SetOperation(s.op)
+ c:RegisterEffect(a)
+end
+function s.op(e,tp)
+ local ac=Duel.GetChainInfo(0,CHAININFO_TARGET_PARAM)
+ local b=Effect.CreateEffect(e:GetHandler())
+ b:SetType(EFFECT_TYPE_FIELD)
+ b:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+ b:SetCode(EFFECT_CANNOT_ACTIVATE)
+ b:SetTargetRange(1,0)
+ b:SetLabel(ac)
+ b:SetValue(s.limit)
+ Duel.RegisterEffect(b,tp)
+end
+function s.limit(e,re)
+ local ac=e:GetLabel()
+ return re:GetHandler():IsOriginalCodeRule(ac)
+end
+)lua");
+        auto rules=parseRestrictions(10001,source,"这次决斗中不能发动宣言的卡的效果");
+        QCOMPARE(rules.size(),1);QCOMPARE(rules.first().parameter,Restriction::Declaration);
+        QCOMPARE(rules.first().trigger,Restriction::Operation);
+        auto names=[](quint32 c){return c==20002?QStringLiteral("测试怪兽"):QString{};};
+        DuelState state;state.restrictionLookup=[rules](quint32){return rules;};
+        state.apply(start());state.apply(QByteArray::fromHex("2800"));state.apply(draw(0,10001));
+        state.apply(QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000200000002000000000001"));
+        state.apply(QByteArray::fromHex("020800")+wire::integer(20002));
+        state.apply(QByteArray::fromHex("4701"));state.apply(QByteArray::fromHex("4801"));
+        QVERIFY(state.visibleRestrictions(0,names).isEmpty());
+        state.apply(QByteArray::fromHex("4901"));state.apply(QByteArray::fromHex("4a"));state.apply(QByteArray::fromHex("2801"));
+        auto visible=state.visibleRestrictions(0,names);
+        QCOMPARE(visible.size(),1);QVERIFY(visible.first().text.contains("「测试怪兽」"));
+        auto filter=[&](QString expr) {
+            auto script=source;
+            script.replace("EFFECT_CANNOT_ACTIVATE","EFFECT_CANNOT_SPECIAL_SUMMON").replace("SetValue","SetTarget")
+                .replace("local ac=e:GetLabel()","").replace("re:GetHandler():IsOriginalCodeRule(ac)",expr);
+            return parseRestrictions(10001,script,{}, {},names).first().text;
+        };
+        QCOMPARE(filter("not c:IsLevel(4) and not c:IsRank(4) and not c:IsLink(3)"),QStringLiteral("只能特召 4 星、4 阶或连接 3 的怪兽"));
+        QCOMPARE(filter("not c:IsRace(RACE_DRAGON) or not c:IsAttribute(ATTRIBUTE_FIRE)"),QStringLiteral("只能特召炎属性的龙族怪兽"));
+        QCOMPARE(filter("not c:IsCode(20002)"),QStringLiteral("只能特召「测试怪兽」"));
+        QVERIFY(filter("not c:IsCode(99999)").isEmpty());
+        QVERIFY(filter("not c:IsRace(RACE_DRAGON) or not c:IsAttribute(ATTRIBUTE_FIRE) or unknown()").isEmpty());
+        QVERIFY(filter("c:IsLocation(LOCATION_EXTRA+LOCATION_UNKNOWN)").isEmpty());
+        Restriction r;RestrictionValues v;
+        r.parameter=Restriction::Race;r.format="只能特召%1怪兽";r.text="原种族限制";
+        v.label=0x2020;QCOMPARE(restrictionText(r,v,names),QStringLiteral("只能特召机械族或龙族怪兽"));
+        v.label=0x80000000u;QCOMPARE(restrictionText(r,v,names),r.text);
+        r.parameter=Restriction::Summons;v.label=3;v.summons=2;v.specials=1;
+        QVERIFY(restrictionText(r,v,names).contains("还可进行 1 次"));
+        ++v.specials;QCOMPARE(restrictionText(r,v,names),QStringLiteral("不能再召唤、特殊召唤"));
+        r.parameter=Restriction::Specials;v.label=2;
+        QCOMPARE(restrictionText(r,v,names),QStringLiteral("还可特殊召唤 1 次"));
+        r.parameter=Restriction::Activations;v.activations=1;
+        QCOMPARE(restrictionText(r,v,names),QStringLiteral("不能再发动卡的效果"));
+        r.parameter=Restriction::MarkedMonster;v.checkedMark=true;v.markedCode=0;
+        QCOMPARE(restrictionText(r,v,names),QStringLiteral("不能发动怪兽效果"));
+        QVERIFY_THROWS_EXCEPTION(wire::Error,state.applyCached(wire::restrictionParameters+QByteArray(12,0)));
+        QVERIFY(!state.coreRestrictions);
+
+        // 同一环确有特召完成才认定分支成立，下一批同时特召两只仍只计一次。
+        auto perform=[&](bool success) {
+            DuelState duel;
+            auto rule=rules.first();rule.parameter=Restriction::Summons;rule.expiry=Restriction::End;
+            rule.evidence=Restriction::SpecialSuccess;rule.text="合计最多 1 次";
+            duel.restrictionLookup=[rule](quint32 code){return code==rule.code?QList<Restriction>{rule}:QList<Restriction>{};};
+            duel.apply(start());duel.apply(QByteArray::fromHex("2800"));duel.apply(draw(0,10001));
+            duel.apply(QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000200000002000000000001"));
+            duel.apply(QByteArray::fromHex("4701"));duel.apply(QByteArray::fromHex("4801"));
+            if(success) {
+                duel.apply(move(0,1,38,0,4,0,1,123));duel.apply(QByteArray::fromHex("3e7b00000000040001"));
+                duel.apply(QByteArray(1,63));
+            }
+            duel.apply(QByteArray::fromHex("4901"));duel.apply(QByteArray(1,74));
+            return duel;
+        };
+        QVERIFY(perform(false).visibleRestrictions(0).isEmpty());
+        auto duel=perform(true);
+        QCOMPARE(duel.visibleRestrictions(0).size(),1);
+        QVERIFY(duel.visibleRestrictions(0).first().text.contains("还可进行 1 次"));
+        for(int j=1;j<=2;++j) {
+            duel.apply(move(0,1,38-j,0,4,j,1,123));
+            duel.apply(QByteArray::fromHex("3e7b0000000004")+QByteArray(1,char(j))+QByteArray(1,1));
+        }
+        duel.apply(QByteArray(1,63));
+        QCOMPARE(duel.inferredRestrictions.first().values.specials,1);
+        QCOMPARE(duel.visibleRestrictions(0).first().text,QStringLiteral("不能再召唤、特殊召唤"));
+        duel.apply(QByteArray::fromHex("2801"));QVERIFY(duel.visibleRestrictions(0).isEmpty());
+    }
     void automaticRestrictions() {
         const QString source=QStringLiteral(R"lua(
 function s.initial_effect(c)

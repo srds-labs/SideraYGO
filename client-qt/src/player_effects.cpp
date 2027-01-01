@@ -80,6 +80,7 @@ QString expiryText(const Restriction& rule,const DuelState& state,int side) {
     using R=Restriction;
     const bool own=state.turnPlayer==(side^state.perspectivePlayer);
     const auto now=QStringLiteral("至本回合结束"),next=QStringLiteral("至下回合结束");
+    if(rule.endsOnLeave && rule.expiry==R::End && rule.count==1)return "至本回合结束或离场";
     switch(rule.expiry) {
     case R::Field:
         if(rule.tokenCode)return QStringLiteral("衍生物在场期间");
@@ -172,9 +173,17 @@ void DuelSession::appendPlayerHints(QVariantMap& data,int side) const {
             const auto candidates=restrictionLookup(e.code);
             std::optional<Restriction> found;
             for(auto rule:candidates) {
-                if(rule.kind!=e.kind || rule.attached!=e.attached || rule.conditional ||
+                if(rule.kind!=e.kind || rule.attached!=e.attached || rule.conditional!=e.values.conditional ||
                    (rule.hint && rule.hint!=e.description))continue;
-                if(found && found->text!=rule.text) {found.reset();break;}
+                if(e.extended && !rule.attached && rule.opponent!=e.opponent)continue;
+                if(!e.extended && rule.opponent)continue;
+                if(rule.guard==Restriction::Unsupported ||
+                   (rule.guard==Restriction::SameController && !e.values.sameController) ||
+                   (rule.guard==Restriction::SelfSummoned && !e.values.selfSummoned))continue;
+                // 同名同类的两次注册可能分别是带标签的选项和无标签的固定限制。
+                if(e.extended && e.hasLabel!=rule.labeled)continue;
+                rule.text=restrictionText(rule,e.values,cardName);
+                if(found && (found->text!=rule.text || found->expiry!=rule.expiry)) {found.reset();break;}
                 found=rule;
             }
             if(!found || found->text.isEmpty())continue;
@@ -183,7 +192,7 @@ void DuelSession::appendPlayerHints(QVariantMap& data,int side) const {
             if(!until.isEmpty())append(e.code,found->text,until);
         }
     } else {
-        const auto inferred=state_.visibleRestrictions(player);
+        const auto inferred=state_.visibleRestrictions(player,cardName,originalRace);
         for(const auto& rule:inferred) {
             auto until=expiryText(rule,state_,side);
             if(!until.isEmpty())append(rule.code,rule.text,until,true);

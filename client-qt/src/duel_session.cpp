@@ -412,6 +412,7 @@ bool DuelSession::declareCard(int serial,quint32 code) {
        || !declarable || !declarable(code,request_["opcodes"].toList())) return false;
     send(responseOpcode_,wire::integer(qint32(code)));
     if(active_ && !practiceMode_) {
+        state_.recordDeclaration(state_.perspectivePlayer,8,code);
         logSelection(state_.perspectivePlayer,selectionLabel(8,code));
         emit stateChanged();
     }
@@ -2809,6 +2810,8 @@ bool DuelSession::answerSelection(int serial,const QVariantList& choices,bool au
         const auto options=request_.value("options").toList();
         QStringList labels;
         for(const auto& choice:choices)labels.append(options.at(choice.toInt()).toMap()["label"].toString());
+        if(requestMessage_==140 && response.size()==4)
+            state_.recordDeclaration(state_.perspectivePlayer,6,Reader(response).u32());
         logSelection(state_.perspectivePlayer,labels.join(QStringLiteral("、")),requestMessage_==143);
         optionChanged=true;
     }

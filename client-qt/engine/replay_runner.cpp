@@ -71,7 +71,7 @@ void loadReplayDecks(intptr_t duel,const ReplaySetup& setup,QByteArray* body=nul
 // 只读已有场地效果，绝不调用 is_available 或目标回调，避免 UI 查询改变 Lua 状态。
 // 临时缓存按批保存变化后的完整集合，重复实例保留到最后一份移除。
 QByteArray restrictionSnapshot(intptr_t handle) {
-    QByteArray data=wire::restrictionHeader;
+    QByteArray data=wire::restrictionParameters;
     auto* field=reinterpret_cast<duel*>(handle)->game_field;
     for(auto [kind,e]:field->effects.aura_effect) {
         switch(kind) {
@@ -80,7 +80,7 @@ QByteArray restrictionSnapshot(intptr_t handle) {
         case EFFECT_CANNOT_BP:case EFFECT_CANNOT_REMOVE:break;
         default:continue;
         }
-        if(!e->owner || !e->owner->data.code || e->condition || e->copy_id ||
+        if(!e->owner || !e->owner->data.code || e->copy_id ||
            !e->is_flag(EFFECT_FLAG_PLAYER_TARGET) || e->type!=EFFECT_TYPE_FIELD)continue;
         const bool attached=!e->is_flag(EFFECT_FLAG_FIELD_ONLY);
         if(attached) {
@@ -95,6 +95,29 @@ QByteArray restrictionSnapshot(intptr_t handle) {
         wire::u32(data,e->description);wire::u8(data,attached);
         wire::u32(data,e->reset_flag);wire::u32(data,e->reset_count);
         wire::u8(data,e->get_owner_player());
+        // 只取已有标量，不执行条件、闭包或属性查询。数值的含义由客户端核对脚本后决定。
+        const bool scalar=e->label.size()==1 && e->label.front()>=0 && e->label.front()<=0xffffffffLL;
+        const auto& core=field->core;
+        const auto counter=core.chain_counter.find(e->owner->data.code);
+        const bool same=attached && e->handler->current.controler==e->get_owner_player();
+        const bool self=attached && (e->handler->summon_info&DEFAULT_SUMMON_TYPE)==(SUMMON_TYPE_SPECIAL|1u);
+        wire::u8(data,(e->condition?1:0)|(same?2:0)|(self?4:0)|(!e->label.empty()?8:0)|(e->o_range && !e->is_flag(EFFECT_FLAG_ABSOLUTE_TARGET)?16:0));
+        wire::u32(data,scalar?quint32(e->label.front()):0);
+        wire::u8(data,core.summon_state_count[player]);
+        wire::u8(data,core.spsummon_state_count[player]);
+        const auto used=counter==core.chain_counter.end() ? 0xffffffffu :
+            (quint32(counter->second.second)>>(player*16))&0xffffu;
+        wire::u32(data,used);
+        // 只记录当前仍带原标记的表侧实例，不凭名字寻找替身。
+        quint32 marked=0;
+        if(kind==EFFECT_CANNOT_ACTIVATE) {
+            const auto flag=(e->owner->data.code&MAX_CARD_ID)|EFFECT_FLAG_EFFECT;
+            for(const auto& side:field->player)for(const auto* card:side.list_mzone) {
+                if(card && (card->current.position&POS_FACEUP) && card->single_effect.count(flag))
+                    marked=marked?0xffffffffu:card->data.code;
+            }
+        }
+        wire::u32(data,marked);
     }
     return data;
 }

@@ -127,7 +127,8 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
         const auto script=effectContext(code,0).value("source").toString();
         const auto card=catalog_.card(code);
         auto rules=parseRestrictions(code,script,card.value("ruleText",card.value("text")).toString(),
-            [this](quint16 set){return catalog_.seriesName(set);});
+            [this](quint16 set){return catalog_.seriesName(set);},
+            [this](quint32 id){return catalog_.contains(id)?catalog_.cardName(id):QString{};});
         restrictionIndex_.insert(code,rules);
         return rules;
     };
@@ -139,6 +140,7 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
         card.insert("script",effectContext(code,0).value("source"));
         return card;
     };
+    session_.originalRace=[this](quint32 id){return catalog_.originalRace(id);};
     session_.cardType=[this](quint32 id){return catalog_.cardType(id);};
     session_.hintDescription=[this](int type,quint32 value){return type==6?catalog_.raceName(value):catalog_.attributeName(value);};
     session_.victoryReason=[this](quint32 value){return catalog_.victoryReason(value);};

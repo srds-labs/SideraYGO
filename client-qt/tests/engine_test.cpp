@@ -1214,6 +1214,38 @@ end
         QVERIFY2(service->error().isEmpty(),qPrintable(service->error()));QCOMPARE(session.state().scene(),initial);QVERIFY(!service->canUndo());
         service->stopPractice();QVERIFY(!session.active());
     }
+    void practiceDeclaredRestriction() {
+        const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");
+        if(root.isEmpty())QSKIP("需要本地引擎资源");
+        ClientController client;QVERIFY(client.loadData(QUrl::fromLocalFile(root)));
+        auto* service=qobject_cast<EngineService*>(client.engine());auto& session=client.duelSession();
+        if(session.restrictionLookup(64964750).isEmpty())QSKIP("测试卡库没有禁发令");
+        DeckList deck;for(int i=0;i<40;++i)deck.zones[0].append(64964750);
+        QVERIFY(service->startPractice(deck.data()));
+        bool announced=false;
+        for(int step=0;step<12;++step) {
+            QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty(),15000);
+            if(!session.info()["ownEffects"].toList().isEmpty())break;
+            const auto request=session.request();
+            const int serial=request["serial"].toInt();
+            if(request["mode"]=="declareCard") {
+                QVERIFY(session.declareCard(serial,89631139));announced=true;
+            } else {
+                const auto options=request["options"].toList();int selected=0;
+                for(int i=0;i<options.size();++i)if(options[i].toMap()["action"]==QStringLiteral("发动效果")){selected=i;break;}
+                QVERIFY(session.answer(serial,{selected}));
+            }
+            QTest::qWait(25);
+        }
+        QVERIFY(announced);
+        const auto own=session.info()["ownEffects"].toList(),other=session.info()["opponentEffects"].toList();
+        QCOMPARE(own.size(),1);QCOMPARE(other.size(),1);
+        QCOMPARE(own.first().toMap()["duration"].toString(),QStringLiteral("至本局结束"));
+        QCOMPARE(other.first().toMap()["duration"].toString(),QStringLiteral("至本回合结束"));
+        QVERIFY(own.first().toMap()["text"].toString().contains("青眼白龙"));
+        QCOMPARE(own.first().toMap()["text"],other.first().toMap()["text"]);
+        QVERIFY(!own.first().toMap()["inferred"].toBool());
+    }
     void practiceRestrictions() {
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("需要本地引擎资源");
         ClientController client;QVERIFY(client.loadData(QUrl::fromLocalFile(root)));

@@ -7,6 +7,8 @@
 namespace sidera::wire {
 // 仅限本机练习与重建缓存，禁止写入网络或录像文件。
 inline const QByteArray restrictionHeader=QByteArray::fromHex("fe535201");
+// 旧格式首字节是玩家编号 0/1。扩展帧以独立标记和版本区分，沿用原来的帧分组。
+inline const QByteArray restrictionParameters=restrictionHeader+QByteArray::fromHex("ff02");
 // 网络边界统一做长度检查；异常不能把半包状态提交给界面。
 struct Error : std::runtime_error { explicit Error(const char* text) : std::runtime_error(text) {} };
 class Reader {

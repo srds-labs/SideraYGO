@@ -40,17 +40,21 @@ public:
     struct CoreRestriction {
         int player=0,kind=0,count=0,owner=0;
         quint32 code=0,description=0,flags=0;
-        bool attached=false;
+        bool attached=false,extended=false,hasLabel=false,opponent=false;
+        RestrictionValues values;
     };
     struct InferredRestriction {
         int player=0,link=0;
         Restriction rule;
-        int carrier=0;
+        int carrier=0,marked=0;
+        RestrictionValues values;
     };
     RestrictionLookup restrictionLookup;
     std::optional<QList<CoreRestriction>> coreRestrictions;
     QList<InferredRestriction> inferredRestrictions;
-    QList<Restriction> visibleRestrictions(int player) const;
+    QList<Restriction> visibleRestrictions(int player,const RestrictionName& name={},
+                                           const std::function<quint32(quint32)>& race={}) const;
+    void recordDeclaration(int player,int type,quint32 value);
     void resumeTurn(const DuelState& previous);
     bool isImpermanenceHint(int player, quint32 mask) const;
     bool selectChainOption(int player, quint32 option);
@@ -162,6 +166,8 @@ private:
     bool mayPendulumSummon(int player) const;
     void resetTurnUses();
     void inferRestrictions(int link,Restriction::Trigger trigger);
+    void countRestrictionSummon(bool special);
+    int summoningPlayer_=-1;
     void finishRestrictionTurn();
     void resetFieldCounts(int instance);
     QMap<int,QSet<int>> chainTargets_, cardTargets_;

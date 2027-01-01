@@ -5564,6 +5564,23 @@ Item {
                     compare(findChild(tip,"effectBody-4").lineCount,1)
                     verify(tip.mapToItem(ui.contentItem,tip.width,tip.height).y<=ui.height)
                     if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/auto-effects-"+size.tag+".png")
+                    // 同一组公开信息。旧版只显示已有提示，扩展后还包含宣言、次数和复合限制。
+                    const dynamic=[rows[0],
+                        {source:"禁发令",duration:"至本局结束",text:"不能发动原本卡名为「青眼白龙」的卡的效果"},
+                        {source:"源数直系",duration:"至本回合结束",text:"召唤、特殊召唤合计还可进行 1 次"},
+                        {source:"卫星闪灵启辉器",duration:"至本回合结束",text:"只能特召 2 星、2 阶或连接 2 的怪兽"}]
+                    for(const n of [1,4]) {
+                        state.value=Object.assign({},info,{opponentEffects:dynamic.slice(0,n)})
+                        tryVerify(()=>!findChild(tip,"effectBody-"+n) && !!findChild(tip,"effectBody-"+(n-1)))
+                        waitForRendering(tip)
+                        verify(!tip.overflow)
+                        for(let j=0;j<n;++j) {
+                            const name=findChild(tip,"effectSource-"+j),duration=findChild(tip,"effectDuration-"+j)
+                            verify(name.x+name.width<duration.x)
+                            compare(findChild(tip,"effectBody-"+j).text,dynamic[j].text)
+                        }
+                        if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/restrictions-"+n+"-"+size.tag+".png")
+                    }
                     state.value=info
                     tryVerify(()=>!findChild(tip,"effectBody-4"))
                     mouseMove(item("playerPortrait-0"))

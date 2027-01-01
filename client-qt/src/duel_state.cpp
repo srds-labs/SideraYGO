@@ -580,6 +580,9 @@ void DuelState::resumeTurn(const DuelState& previous) {
     }
 }
 void DuelState::resetFieldCounts(int instance) {
+    for(auto& entry:inferredRestrictions)if(instance && entry.marked==instance) {
+        entry.marked=0;entry.values.markedCode=0;
+    }
     inferredRestrictions.removeIf([instance](const auto& e){return instance && e.carrier==instance;});
     // 同一张实体卡离场再登场或盖下再翻开时，保留历史和卡名次数，重置场上单卡次数。
     const auto reset=[instance](QVariantMap& link) {
@@ -659,17 +662,48 @@ QVariantList DuelState::effectUses(quint32 code, int instance, int player,
 }
 void DuelState::applyCached(const QByteArray& frame) {
     if(!frame.startsWith(wire::restrictionHeader)) {apply(frame);return;}
-    Reader input(frame.mid(wire::restrictionHeader.size()));
+    const bool extended=frame.startsWith(wire::restrictionParameters);
+    Reader input(frame.mid(extended?wire::restrictionParameters.size():wire::restrictionHeader.size()));
     QList<CoreRestriction> entries;
     while(input.left()) {
         CoreRestriction e;
         e.player=input.u8();e.code=input.u32();e.kind=input.u16();e.description=input.u32();
         e.attached=input.u8()!=0;e.flags=input.u32();e.count=input.i32();e.owner=input.u8();
         if(e.player>1 || !e.code || entries.size()>=4096)throw Error("限制快照无效");
+        if(extended) {
+            e.extended=true;
+            const auto state=input.u8();
+            e.values.conditional=state&1;e.values.sameController=state&2;e.values.selfSummoned=state&4;
+            e.hasLabel=state&8;e.opponent=state&16;
+            e.values.label=input.u32();
+            e.values.summons=input.u8();e.values.specials=input.u8();e.values.activations=input.i32();
+            e.values.markedCode=input.u32();
+            e.values.checkedMark=e.values.markedCode!=0xffffffffu;
+            if(!e.values.checkedMark)e.values.markedCode=0;
+        }
         entries.append(e);
     }
     coreRestrictions=entries;
     inferredRestrictions.clear();
+}
+
+void DuelState::recordDeclaration(int player,int type,quint32 value) {
+    if(coreRestrictions || !chainLinks_.contains(chainCount))return;
+    auto& link=chainLinks_[chainCount];
+    if(link.value("player").toInt()!=player || link.value("confirmed").toBool())return;
+    if(type==8)link["declaredCode"]=value;
+    if(type==6)link["declaredRace"]=value;
+}
+
+void DuelState::countRestrictionSummon(bool special) {
+    // 同一批特召只扣一次。协议不提供实际执行召唤的玩家时，避免把受益方当作执行者。
+    for(auto& entry:inferredRestrictions) {
+        if(entry.rule.parameter!=Restriction::Summons && !(special && entry.rule.parameter==Restriction::Specials))continue;
+        auto& v=entry.values;
+        if(resolvingEffect_ || summoningPlayer_<0) {v.specials=-1;continue;}
+        if(entry.player==summoningPlayer_ && v.specials>=0)++v.specials;
+    }
+    summoningPlayer_=-1;
 }
 
 void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
@@ -693,14 +727,39 @@ void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
                 if(token.value("code").toUInt()==candidate.tokenCode)
                     inferredRestrictions.append({player,link,candidate,token.value("id").toInt()});
             }
-        } else inferredRestrictions.append({player,link,candidate});
+        } else {
+            InferredRestriction inferred{candidate.opponent?1-player:player,link,candidate};
+            auto& values=inferred.values;
+            if(candidate.evidence==Restriction::SpecialSuccess && !item.value("specialSuccess").toBool())continue;
+            if(candidate.evidence==Restriction::ConfirmedHand || candidate.evidence==Restriction::GraveMove) {
+                values.label=item.value(candidate.evidence==Restriction::ConfirmedHand?"confirmedHand":"sentToGrave").toUInt();
+                if(!values.label)continue;
+            }
+            if(candidate.parameter==Restriction::MarkedMonster && item.value("specialSuccess").toBool()) {
+                inferred.marked=item.value("summonedInstance").toInt();
+                values.markedCode=item.value("summonedCode").toUInt();
+                values.checkedMark=inferred.marked && values.markedCode;
+            }
+            if(candidate.parameter==Restriction::Declaration)values.label=item.value("declaredCode").toUInt();
+            if(candidate.parameter==Restriction::DeclaredRace)values.label=item.value("declaredRace").toUInt();
+            if(candidate.parameter==Restriction::Summons || candidate.parameter==Restriction::Specials)
+                values.summons=values.specials=0;
+            inferredRestrictions.append(inferred);
+        }
     }
 }
 
-QList<Restriction> DuelState::visibleRestrictions(int player) const {
+QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionName& name,
+                                                  const std::function<quint32(quint32)>& race) const {
     QList<Restriction> result;
     for(const auto& entry:inferredRestrictions)
-        if(entry.player==player && !entry.carrier)result.append(entry.rule);
+        if(entry.player==player && !entry.carrier) {
+            auto rule=entry.rule;
+            auto values=entry.values;
+            if(rule.evidence==Restriction::GraveMove)values.label=race?race(values.label):0;
+            rule.text=restrictionText(rule,values,name);
+            result.append(rule);
+        }
     if(!restrictionLookup)return result;
     // 只看公开表侧卡。衍生物按场上实例跟踪，不把同名的另一只当成原效果的载体。
     for(int controller:{0,1})for(int location:{4,8}) {
@@ -794,6 +853,10 @@ void DuelState::parse(Reader& r) {
         auto code = r.u32() & 0x7fffffff;
         int p = r.u8(), l = r.u8(), s = r.u8(), pos = r.u8();
         int np = r.u8(), nl = r.u8(), ns = r.u8(), npos = r.u8(); const auto reason=r.u32();
+        if(!coreRestrictions && resolvingEffect_ && code && nl==16 && (reason&0x40)) {
+            for(auto& link:chainLinks_)if(link.value("resolving").toBool() && link.value("player").toInt()==np)
+                link["sentToGrave"]=link.contains("sentToGrave")?0u:code;
+        }
         // 只在 MSG_CHAINING 到 MSG_CHAINED 之间采集本环费用，结算中的除外和解放不计。
         if((reason&0x80) && chainLinks_.contains(chainCount)) {
             auto& link=chainLinks_[chainCount];
@@ -870,11 +933,18 @@ void DuelState::parse(Reader& r) {
     }
     case 60: case 62: case 64: {
         auto code=r.u32(); int p=r.u8(),l=r.u8(),s=r.u8(),pos=r.u8();
+        if(msg==60 || msg==62)summoningPlayer_=p;
         if(msg==62) {
             if(summonAttempt_.announced || summonAttempt_.instance!=instanceAt(p,l,s)) summonAttempt_={};
             else if(summonAttempt_.instance) summonAttempt_.announced=true;
         }
         auto& c=at(p,l,s); reveal(p,c,code); c.position=pos;
+        if(!coreRestrictions && resolvingEffect_ && msg==62 && (pos&5)) {
+            for(auto& link:chainLinks_)if(link.value("resolving").toBool() && link.value("player").toInt()==p) {
+                link["summonedInstance"]=link.contains("summonedInstance")?0:c.id;
+                link["summonedCode"]=c.code;
+            }
+        }
         if(msg==60 || msg==62 || msg==64) {c.summonedBy=p;c.summonKind=msg;c.summonTurn=turn;}
         c.unchangedSinceSummon=msg==60 || msg==62;
         if(pos&5) recordPublic(p,code,&c);
@@ -904,7 +974,11 @@ void DuelState::parse(Reader& r) {
         }
         break;
     }
+    case 61: countRestrictionSummon(false);break;
     case 63: {
+        if(!coreRestrictions && resolvingEffect_)for(auto& link:chainLinks_)
+            if(link.value("resolving").toBool() && link.contains("summonedInstance"))link["specialSuccess"]=true;
+        countRestrictionSummon(true);
         if(summonAttempt_.announced) for(const auto& c:zone(turnPlayer,4))
             if(c.id==summonAttempt_.instance && c.code && (c.position&5))
                 procedureOrigins_[turnPlayer][c.code]|=summonAttempt_.origin;
@@ -1051,6 +1125,9 @@ void DuelState::parse(Reader& r) {
             if(card) reveal(p,*card,code);
             // 只记录发动声明到确认之间实际亮出的另一张手牌。同名卡按实例区分。
             if(count==1 && l==2 && (code&0x7fffffff)) {
+                if(!coreRestrictions && resolvingEffect_)for(auto& link:chainLinks_)
+                    if(link.value("resolving").toBool() && link.value("player").toInt()==p)
+                        link["confirmedHand"]=link.contains("confirmedHand")?0u:code&0x7fffffffu;
                 const int source=declaringSource(p);
                 if(source && source!=card->id) {
                     auto& link=chainLinks_[chainCount];
@@ -1196,7 +1273,7 @@ void DuelState::parse(Reader& r) {
     case 162: {
         resetTurnUses();
         for(auto& hints:playerHints)hints.clear();
-        inferredRestrictions.clear();coreRestrictions.reset();
+        inferredRestrictions.clear();coreRestrictions.reset();summoningPlayer_=-1;
         zones_.clear(); started=true; rule=r.u8(); chainCount=0;chainCards_.clear();activeEffect_=0;resolvingEffect_=false;
         chainLinks_.clear();chainTargets_.clear();cardTargets_.clear();equipTargets_.clear();deckReversed=false;disabledField=0;cannotCheckGrave_[0]=cannotCheckGrave_[1]=false;
         for(int p=0;p<2;++p) {
@@ -1226,6 +1303,7 @@ void DuelState::parse(Reader& r) {
     case 2: {
         const int type=r.u8(), player=r.u8();
         const auto value=r.u32();
+        if(type==6 || type==8)recordDeclaration(player,type,value);
         if(type==4) selectChainOption(player,value); // HINT_OPSELECTED，观战、练习和录像也会收到。
         if(type==11 && isImpermanenceHint(player,value))
             for(int i=0;i<5;++i)if(value==(1u<<(8+i)))impermanenceColumns_|=columnBit(player,i);
@@ -1241,7 +1319,7 @@ void DuelState::parse(Reader& r) {
     case 112: case 114: clearAttackDeclaration();break;
     case 113: attack_.defendingPlayer=-1;break;
     // 这些事件只影响动画或提示，不改变上述区域、卡片身份与生命值。
-    case 3: case 61: case 65: break;
+    case 3: case 65: break;
     case 34: r.u8(); break;
     case 170: r.skip(4); break;
     case 133: r.skip(1); break;
