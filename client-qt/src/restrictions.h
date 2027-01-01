@@ -13,8 +13,8 @@ struct Restriction {
     enum Evidence { Direct, SpecialSuccess, ConfirmedHand, GraveMove,
         PendulumIgnition, FieldDeclaration, Granted, SelectedOption, EmptyFieldBanish,
         SummonedName, SummonedAttribute, AddedOrSummoned, Equipped, ReturnedTarget, GraveCondition,
-        TargetAttribute, TargetRaces, TargetOriginalRace, SecondSummonRace, DeckGrave, DeckSet,
-        DeckReveals, ReleasedLink, ExtraCarrier, SelfCarrier, FollowNormal, OpponentTribute,
+        TargetAttribute, TargetRaces, TargetOriginalRace, FaceUpMonsterRace, SecondSummonRace, DeckGrave, DeckSet,
+        DeckReveals, ReleasedLink, ConditionalRelease, ExtraCarrier, SelfCarrier, FollowNormal, OpponentTribute,
         LinkSummon, SynchroSummon, HandProcedure, ExtraProcedure, FieldLink };
     Evidence evidence=Direct;
     QList<quint32> otherDescriptions;
@@ -28,6 +28,7 @@ struct Restriction {
     int allowance=1;
     bool opponent=false, endsOnLeave=false, labeled=false;
     QString activationException;
+    quint32 exemptRace=0;
     quint32 code=0, hint=0, description=0, tokenCode=0;
     int fieldZone=0;
     int kind=0, count=1;

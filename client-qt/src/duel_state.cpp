@@ -689,6 +689,7 @@ void DuelState::applyCached(const QByteArray& frame) {
         }
         entries.append(e);
     }
+    activities_.clear();chainEvidence_.clear();
     coreRestrictions=entries;
     inferredRestrictions.clear();
 }
@@ -749,6 +750,7 @@ void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
             if(candidate.parameter==Restriction::DeclaredRace)values.label=item.value("declaredRace").toUInt();
             if(candidate.parameter==Restriction::Summons || candidate.parameter==Restriction::Specials)
                 values.summons=values.specials=0;
+            registerActivity(candidate);
             inferredRestrictions.append(inferred);
         }
     }
@@ -764,7 +766,11 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
             auto values=entry.values;
             using R=Restriction;
             const auto evidence=restriction.evidence;
-            if(evidence==R::GraveMove || evidence==R::TargetOriginalRace || evidence==R::FollowNormal ||
+            if(restriction.exemptRace && activities_.contains(restriction.code)) {
+                const auto& used=activities_.constFind(restriction.code)->used[player];
+                values.activations=used.minimum>0?1:used.maximum==0?0:-1;
+            }
+            if(evidence==R::GraveMove || evidence==R::TargetOriginalRace || evidence==R::FaceUpMonsterRace || evidence==R::FollowNormal ||
                evidence==R::SecondSummonRace)values.label=race?race(values.label):0;
             if(evidence==R::SummonedAttribute)values.label=attribute?attribute(values.label):0;
             restriction.text=restrictionText(restriction,values,name);
@@ -807,6 +813,7 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
 }
 
 void DuelState::finishRestrictionTurn() {
+    for(auto& activity:activities_)for(auto& used:activity.used)used={};
     for(auto& entry:inferredRestrictions) {
         const auto until=entry.rule.expiry;
         const bool own=entry.player==turnPlayer;
@@ -831,6 +838,8 @@ void DuelState::parse(Reader& r) {
         batch_={};afterChain_.reset();resolution_={};
     }
     if(msg==70 || msg==74 || msg==5 || msg==162)pendingTargets_.clear();
+    if(msg==74 || msg==5 || msg==162)chainEvidence_.clear();
+    if(msg==5 || msg==162)activities_.clear();
     if(msg==54 || msg==64 || msg==90 || msg==110 || msg==161)beginFreeAction();
     if(msg!=6 && msg!=7)pendingImpermanence_={};
     // 同一实例离墓后可能在本次连锁内再次入墓。保留来源追踪，但不再沿用旧环的展示顺序。
@@ -936,7 +945,10 @@ void DuelState::parse(Reader& r) {
         if(l==2 && nl==8 && p==np && (npos&5) && !resolvingEffect_) openingSpell_=c.id;
         c.values.remove("hintType");
         c.values.remove("hintValue");
-        if(l!=nl || set) c.values.remove("currentNameCode");
+        if(l!=nl || set) {
+            c.values.remove("currentNameCode");
+            c.values.remove("type");c.values.remove("currentRace");
+        }
         if(l!=nl) {clearRelations(c.id);c.values.remove("equipped");if(l&12)c.values.remove("counters");}
         // 素材的 npos 表示叠放序号，不能按表里侧判定。
         if((nl&0x80) || (nl==16 && !cannotCheckGrave_[perspectivePlayer])
@@ -954,7 +966,10 @@ void DuelState::parse(Reader& r) {
         if(c.flippedFromSet && !resolvingEffect_) openingSpell_=c.id;
         for(int view:{0,1})c.historyCodes[view]=historyCode(c,p,l,view);
         reveal(p,c,code);
-        if(pos&0xA) c.values.remove("currentNameCode");
+        if(pos&0xA) {
+            c.values.remove("currentNameCode");
+            c.values.remove("type");c.values.remove("currentRace");
+        }
         if(pos&5) recordPublic(p,code,&c);
         c.position=pos;break;
     }
@@ -1222,6 +1237,7 @@ void DuelState::parse(Reader& r) {
         }
         if(cl==8 && l==8 && source && (source->position&5))
             chainLinks_[link]["cardActivation"]=openingSpell_==activeEffect_;
+        if(!activities_.isEmpty())updateActivity(link,source,l,false);
         if(attack_.attacker) chainLinks_[link]["directAttack"]=!attack_.defender;
         if(cl==8 && l==8 && source && source->values.value("hintType").toInt()==1)
             chainLinks_[link]["turnCounter"]=source->values.value("hintValue");
@@ -1258,11 +1274,22 @@ void DuelState::parse(Reader& r) {
             // 未知位置可表示发生过取对象，但不能建立卡片关联。
             if(pendingTargets_.remove(0))chainLinks_[link]["unknownTarget"]=true;
             chainTargets_[link].swap(pendingTargets_);
+            if(!coreRestrictions && restrictionLookup)rememberTarget(link);
             pendingTargets_.clear();
         }
         break;
     }
-    case 72: {const int link=r.u8();activeEffect_=chainCards_.value(link);resolvingEffect_=true;beginResolution(link);if(chainLinks_.contains(link))chainLinks_[link]["resolving"]=true;break;}
+    case 72: {
+        const int link=r.u8();
+        activeEffect_=chainCards_.value(link);resolvingEffect_=true;
+        if(chainLinks_.contains(link)) {
+            if(chainLinks_[link].value("activationNegated").toBool() && chainEvidence_.value(link).counted)
+                updateActivity(link,nullptr,0,true);
+            beginResolution(link);
+            chainLinks_[link]["resolving"]=true;
+        }
+        break;
+    }
     case 73: case 75: case 76: {
         const int link=r.u8();
         if(msg==73)checkImpermanenceResolution(link);

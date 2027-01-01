@@ -5646,6 +5646,37 @@ Item {
                         tryVerify(()=>saved)
                         if(size.tag==="minimum")grabImage(ui.contentItem).save(captureDirectory+"/observed-scene.png")
                     }
+                    const limit={source:"交错之魂",duration:"至下回合结束",inferred:true}
+                    const targets=[
+                        {source:"双头百搭",duration:"至本回合结束",text:"只能特召龙族怪兽",inferred:true},
+                        {source:"V-LAN多头蛇",duration:"至本回合结束",text:"不能特召连接 2 的怪兽",inferred:true}]
+                    for(const [tag,text] of [["before","除幻神兽族怪兽的效果外，每回合最多发动 1 次效果"],
+                                             ["remaining","除幻神兽族怪兽效果外，本回合还可发动 1 次效果"],
+                                             ["after","本回合只能发动幻神兽族怪兽效果"]]) {
+                        const current=[Object.assign({},limit,{text:text})]
+                        if(tag!=="before")current.push(...targets)
+                        state.value=Object.assign({},info,{opponentEffects:current})
+                        tryVerify(()=>findChild(tip,"effectBody-0")?.text===text)
+                        waitForRendering(tip)
+                        verify(!tip.overflow)
+                        for(let i=0;i<current.length;i++) {
+                            const source=findChild(tip,"effectSource-"+i),duration=findChild(tip,"effectDuration-"+i)
+                            const body=findChild(tip,"effectBody-"+i)
+                            compare(source.text,current[i].source+" · 推断")
+                            compare(duration.text,current[i].duration)
+                            verify(source.x+source.width<duration.x)
+                            compare(body.text,current[i].text)
+                            verify(body.mapToItem(source,0,0).y>=source.height)
+                        }
+                        if(captureDirectory) {
+                            let saved=false
+                            const path=captureDirectory+"/"+tag+"-"+size.tag+".png"
+                            verify(tip.grabToImage(result=>{saved=result.saveToFile(path)},
+                                      Qt.size(Math.ceil(tip.width*tip.unit),Math.ceil(tip.height*tip.unit))))
+                            tryVerify(()=>saved)
+                            if(size.tag==="minimum")grabImage(ui.contentItem).save(captureDirectory+"/"+tag+"-scene.png")
+                        }
+                    }
                     state.value=info
                     tryVerify(()=>!findChild(tip,"effectBody-4"))
                     mouseMove(item("playerPortrait-0"))

@@ -236,8 +236,8 @@ QString named(quint32 id,const RestrictionName& name) {
     auto n=name(id);
     return n.isEmpty() || n.startsWith("未收录卡片 ")?QString{}:"「"+n+"」";
 }
+const QStringList races=QStringLiteral("WARRIOR SPELLCASTER FAIRY FIEND ZOMBIE MACHINE AQUA PYRO ROCK WINDBEAST PLANT INSECT THUNDER DRAGON BEAST BEASTWARRIOR DINOSAUR FISH SEASERPENT REPTILE PSYCHO DIVINE CREATORGOD WYRM CYBERSE ILLUSION").split(' ');
 QString flags(quint32 mask,bool race) {
-    static const QStringList races=QStringLiteral("WARRIOR SPELLCASTER FAIRY FIEND ZOMBIE MACHINE AQUA PYRO ROCK WINDBEAST PLANT INSECT THUNDER DRAGON BEAST BEASTWARRIOR DINOSAUR FISH SEASERPENT REPTILE PSYCHO DIVINE CREATORGOD WYRM CYBERSE ILLUSION").split(' ');
     static const QStringList attrs=QStringLiteral("EARTH WATER FIRE WIND LIGHT DARK DIVINE").split(' ');
     const auto& keys=race?races:attrs;
     if(!mask || (mask>>keys.size()))return {};
@@ -423,7 +423,7 @@ struct Effect {
     Map setters;
     QStringList resets;
     bool straight=true;
-    int start=-1,depth=0;
+    int start=-1,depth=0,outerStart=-1;
     QString get(const QString& key) const {return setters.value(key);}
 };
 
@@ -445,7 +445,10 @@ void parameters(R& r,const Effect& e,const Map& functions,const QString& callbac
             else {
                 auto except=full(allowed,R"(returnre:IsActiveType\(TYPE_MONSTER\)andre:GetHandler\(\):IsRace\((RACE_\w+)\))");
                 if(!except.hasMatch() || body!="returnnot("+allowed.mid(6)+")" || !labels.contains(except.captured(1)))return;
-                r.activationException=labels.value(except.captured(1))+"怪兽的效果";
+                const auto bit=races.indexOf(except.captured(1).mid(5));
+                if(bit<0)return;
+                r.exemptRace=1u<<bit;
+                r.activationException=labels.value(except.captured(1))+"怪兽效果";
                 r.text="除"+r.activationException+"外，每回合最多发动 1 次效果";
             }
             r.guard=R::ChainCounter;
@@ -505,7 +508,8 @@ void parameters(R& r,const Effect& e,const Map& functions,const QString& callbac
         return;
     }
     if(r.kind==22 && !label.isEmpty()) {
-        if(body=="returnc:IsLink(e:GetLabel())" && registration.contains("local"+label+"=tc:GetLink()")) {
+        if(body=="returnc:IsLink(e:GetLabel())" && full(label,R"(\w+)").hasMatch() &&
+           registration.contains(QRegularExpression("local"+label+R"(=\w+:GetLink\(\))"))) {
             r.parameter=R::Link;r.text="不能特召与对象怪兽连接值相同的怪兽";r.format="不能特召连接 %1 的怪兽";
         }
         if(body=="returnnotc:IsRace(e:GetLabel())" && label.endsWith(":GetOriginalRace()")) {
@@ -620,13 +624,15 @@ void expiry(R& r,const Effect& e,const QString& body,const QString& cardText) {
     else if(flags==QStringList{"RESET_OPPO_TURN"})r.expiry=R::OtherEnd;
 }
 
+bool directRegistration(const Effect& e,const QString& body) {
+    const auto end=body.indexOf("Duel.RegisterEffect("+e.name+",tp)",e.start);
+    return end>=0 && !body.mid(e.start,end-e.start).contains(QRegularExpression("if|return|else|goto"));
+}
+
 // 对少数有明确公开凭据的分支，把所需事件绑定到同一环。不能仅凭看到了发动就认定选项成立。
 bool publicBranch(R& r,const Effect& e,const QString& body) {
-    if(e.start<0 || r.attached)return false;
+    if(e.start<0 || r.attached || !directRegistration(e,body))return false;
     auto before=body.left(e.start);
-    const auto reg="Duel.RegisterEffect("+e.name+",tp)";
-    const auto end=body.indexOf(reg,e.start);
-    if(end<0 || body.mid(e.start,end-e.start).contains(QRegularExpression("if|return|else|goto")))return false;
     if(e.depth==1 && before.endsWith("ife:IsHasType(EFFECT_TYPE_ACTIVATE)then") && !before.contains("return"))return true;
     if(e.depth==0 && before.endsWith("ifnote:IsHasType(EFFECT_TYPE_ACTIVATE)thenreturnend")) {
         if(before.count("return")==1)return true;
@@ -702,13 +708,37 @@ bool eventBranch(R& r,const Effect& e,const QString& body) {
            before.contains(label+"="+label+"|tc:GetRace()"))return requiresEvent(R::TargetRaces);
         if(before.contains("Duel.SpecialSummonStep(tc,0,tp,1-tp,") && before.contains("Duel.SpecialSummonStep(sc,0,tp,tp,") &&
            before.contains("LOCATION_DECK,0,nil,") && before.contains("localsc=g:Select(tp,1,1,nil)") && label=="sc:GetOriginalRace()")return requiresEvent(R::SecondSummonRace);
+        // 唯一早退是对象校验，检索分支结束后才注册。允许分支内回跳重选。
+        static const QRegularExpression guard(R"(local(\w+)=Duel\.GetFirstTarget\(\)ifnot\1:IsRelateToEffect\(e\)ornot\1:IsFaceup\(\)ornot\1:IsType\(TYPE_MONSTER\)thenreturnend)");
+        const auto target=guard.match(before);
+        if(target.hasMatch() && before.count("return")==1 && e.depth==1 && e.outerStart>=0 &&
+           before.mid(e.outerStart)=="ife:IsHasType(EFFECT_TYPE_ACTIVATE)then" &&
+           e.get("Target").endsWith("("+target.captured(1)+":GetOriginalRace())") && directRegistration(e,body)) {
+            static const QRegularExpression jump(R"(goto(\w+?)end)");
+            const auto back=jump.match(before);
+            if(!before.contains("goto") || (before.count("goto")==1 && back.hasMatch() &&
+               before.left(back.capturedStart()).contains("::"+back.captured(1)+"::")))
+                return requiresEvent(R::FaceUpMonsterRace);
+        }
         if(before.contains("Duel.GetFirstTarget()") && before.contains("Duel.ConfirmCards(1-tp,g)") &&
            e.get("Target").endsWith("(tc:GetOriginalRace())"))return requiresEvent(R::TargetOriginalRace);
     }
-    if(r.parameter==R::Link && before.contains("Duel.Release(tc,REASON_EFFECT)") &&
-       before.contains("fori=1,"+label+"do") && before.contains("Duel.SpecialSummonComplete()")) {
+    if(r.parameter==R::Link && before.contains(QRegularExpression(R"(for\w+=1,)"+label+"do")) &&
+       before.contains("Duel.SpecialSummonComplete()")) {
+        static const QRegularExpression linkSource(R"(local(\w+)=Duel\.GetFirstTarget\(\)local(\w+)=\1:GetLink\(\))");
+        const auto binding=linkSource.match(before);
+        const auto target=binding.captured(1);
+        if(!binding.hasMatch() || binding.captured(2)!=label || !before.contains("Duel.Release("+target+",REASON_EFFECT)"))return false;
         r.createdToken=before.section("Duel.CreateToken(tp,",1,1).section(')',0,0).toUInt();
-        return r.createdToken && requiresEvent(R::ReleasedLink);
+        // 解放失败会绕过整个分支，只有解放成功后才可能因空位等条件提前结束。
+        if(!r.createdToken)return false;
+        const auto guard="if"+target+":IsRelateToEffect(e)andnot"+target+
+                         ":IsImmuneToEffect(e)andDuel.Release("+target+",REASON_EFFECT)>0then";
+        if(!e.depth && binding.capturedStart()==0 && binding.capturedEnd()==e.outerStart && directRegistration(e,body) &&
+           before.mid(e.outerStart).startsWith(guard) &&
+           before.endsWith("Duel.SpecialSummonComplete()end") && !before.contains("else") && !before.contains("goto"))
+            return requiresEvent(R::ConditionalRelease);
+        return requiresEvent(R::ReleasedLink);
     }
     if(e.depth==1 && before.contains("ifop==1then") && !before.section("ifop==1then",1).contains("elseif")) {
         const auto match=QRegularExpression(R"(op=Duel\.SelectOption\(tp,(aux\.Stringid\(\w+,\d+\)),aux\.Stringid\(\w+,\d+\)\)\+1)").match(before);
@@ -885,7 +915,7 @@ QList<Restriction> parseRestrictions(quint32 code,QString script,const QString& 
     QList<Effect> effects;
     Map functions;
     QString fn;
-    int depth=0;
+    int depth=0,outerStart=-1;
     bool early=false;
     for(auto line:source.split('\n')) {
         line=line.trimmed();
@@ -894,7 +924,7 @@ QList<Restriction> parseRestrictions(quint32 code,QString script,const QString& 
         if(def.hasMatch()) {
             fn=def.captured(1);
             if(functions.contains(fn))return {};
-            functions.insert(fn,{});vars.clear();depth=0;early=false;
+            functions.insert(fn,{});vars.clear();depth=0;outerStart=-1;early=false;
             continue;
         }
         if(fn.isEmpty())continue;
@@ -910,12 +940,16 @@ QList<Restriction> parseRestrictions(quint32 code,QString script,const QString& 
                 const auto& prefix=functions[fn];
                 if(!prefix.contains(QRegularExpression(R"(^(?:local\w+=Duel\.GetFieldGroup\([^)]*\))?ifchk==0thenreturn)")) || prefix.count("return")>1 || word=="goto")early=true;
             } else if(word=="end" || word=="until")--depth;
-            else ++depth;
+            else {
+                // 记录最近的最外层分支。分支内的 return 只会截断走进该分支的路径。
+                if(!depth)outerStart=int(functions[fn].size()-s.size());
+                ++depth;
+            }
         }
         auto m=create.match(s);
         if(m.hasMatch()) {
             Effect e;e.name=m.captured(1);e.fn=fn;e.straight=!depth && !early;
-            e.start=int(functions[fn].size()-s.size());e.depth=depth;
+            e.start=int(functions[fn].size()-s.size());e.depth=depth;e.outerStart=outerStart;
             vars.insert(e.name,e);continue;
         }
         m=clone.match(s);

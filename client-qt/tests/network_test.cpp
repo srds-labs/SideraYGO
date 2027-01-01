@@ -3567,6 +3567,177 @@ end
         QVERIFY(s.visibleRestrictions(0).isEmpty());
     }
 
+    void restrictionTargetBranches() {
+        using R=Restriction;
+        const QString script=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_ACTIVATE)
+ a:SetOperation(s.op)
+ c:RegisterEffect(a)
+end
+function s.op(e,tp)
+ local tc=Duel.GetFirstTarget()
+ if not tc:IsRelateToEffect(e) or not tc:IsFaceup() or not tc:IsType(TYPE_MONSTER) then return end
+ local g=Duel.SelectMatchingCard(tp,s.filter,tp,LOCATION_DECK,0,1,1,nil)
+ if g:GetCount()>0 then
+  Duel.SendtoHand(g,nil,REASON_EFFECT)
+  Duel.ConfirmCards(1-tp,g)
+ end
+ if e:IsHasType(EFFECT_TYPE_ACTIVATE) then
+  local x=Effect.CreateEffect(e:GetHandler())
+  x:SetType(EFFECT_TYPE_FIELD)
+  x:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+  x:SetCode(EFFECT_CANNOT_SPECIAL_SUMMON)
+  x:SetTargetRange(1,0)
+  x:SetTarget(s.limit(tc:GetOriginalRace()))
+  x:SetReset(RESET_PHASE+PHASE_END)
+  Duel.RegisterEffect(x,tp)
+ end
+end
+function s.limit(race)
+ return function(e,c) return not c:IsRace(race) end
+end
+)lua");
+        auto rules=parseRestrictions(10001,script,{});
+        QCOMPARE(rules.size(),1);QCOMPARE(rules.first().evidence,R::FaceUpMonsterRace);
+        auto gated=script;
+        gated.replace("if e:IsHasType","if not g then return end\n if e:IsHasType");
+        const auto nested=parseRestrictions(10001,gated,{});
+        QCOMPARE(nested.size(),1);QCOMPARE(nested.first().evidence,R::TargetOriginalRace);
+        auto declare=[](const QList<R>& rules) {
+            DuelState s;
+            s.restrictionLookup=[rules](quint32 code){return code==10001?rules:QList<R>{};};
+            s.apply(start());s.apply(QByteArray::fromHex("2800"));
+            s.apply(move(0,1,39,0,8,0,1,10001));
+            s.apply(move(1,1,39,1,4,0,1,20002));
+            s.apply(QByteArray::fromHex("07010400180000008800800011000000200000000200000003000000"));
+            s.apply(QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000800000008000000000001"));
+            s.apply(QByteArray::fromHex("530101040001"));s.apply(QByteArray::fromHex("4701"));
+            return s;
+        };
+        auto resolve=[](DuelState s) {
+            s.apply(QByteArray::fromHex("4801"));s.apply(QByteArray::fromHex("4901"));
+            return s.visibleRestrictions(0,{},[](quint32){return 0x2000u;});
+        };
+        auto s=declare(rules);
+        const auto rows=resolve(s);
+        QCOMPARE(rows.size(),1);QCOMPARE(rows.first().text,QStringLiteral("只能特召龙族怪兽"));
+        QVERIFY(resolve(declare(nested)).isEmpty());
+        const auto leave=move(1,4,0,1,16,0,1,20002);
+        for(const auto& change:{leave,QByteArray::fromHex("070104000c0000000800000002000000"),
+                                QByteArray(1,53)+wire::integer(20002)+QByteArray::fromHex("0104000108"),
+                                QByteArray::fromHex("4c01")}) {
+            auto other=s;other.apply(change);QVERIFY(resolve(other).isEmpty());
+        }
+        auto release=script.left(script.indexOf(" if not tc:"))+QStringLiteral(R"lua(
+ local ct=tc:GetLink()
+ if tc:IsRelateToEffect(e) and not tc:IsImmuneToEffect(e) and Duel.Release(tc,REASON_EFFECT)>0 then
+  if Duel.GetLocationCount(tp,LOCATION_MZONE)<ct then return end
+  for i=1,ct do
+   local token=Duel.CreateToken(tp,30003)
+   Duel.SpecialSummonStep(token,0,tp,tp,false,false,POS_FACEUP)
+  end
+  Duel.SpecialSummonComplete()
+ end
+)lua")+script.mid(script.indexOf("  local x="));
+        release.replace("x:SetTarget(s.limit(tc:GetOriginalRace()))","x:SetLabel(ct)\n  x:SetTarget(s.limit)");
+        release.replace(" end\nend\nfunction s.limit(race)\n return function(e,c) return not c:IsRace(race) end",
+                        "end\nfunction s.limit(e,c)\n return c:IsLink(e:GetLabel())");
+        release.replace("tc","victim").replace("for i=","for n=");
+        rules=parseRestrictions(10001,release,{});
+        QCOMPARE(rules.size(),1);QCOMPARE(rules.first().evidence,R::ConditionalRelease);
+        s=declare(rules);
+        QCOMPARE(resolve(s).size(),1);
+        auto gone=s;gone.apply(leave);
+        const auto lost=resolve(gone);
+        QCOMPARE(lost.size(),1);QCOMPARE(lost.first().text,QStringLiteral("不能特召连接 2 的怪兽"));
+        s.apply(QByteArray::fromHex("4801"));
+        s.apply(leave.chopped(4)+wire::integer(0x42));
+        for(int count:{0,1,2}) {
+            auto result=s;
+            if(count)result.apply(QByteArray(1,63));
+            result.apply(QByteArray::fromHex("4901"));
+            QCOMPARE(result.visibleRestrictions(0).size(),count==2?1:0);
+            if(count==2)break;
+            s.apply(move(0,0,0,0,4,count,1,30003));
+            s.apply(QByteArray(1,62)+wire::integer(30003)+QByteArray::fromHex("0004")+char(count)+char(1));
+        }
+    }
+
+    void restrictionRaceCounter() {
+        const auto rules=parseRestrictions(10001,QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_ACTIVATE)
+ a:SetOperation(s.op)
+ c:RegisterEffect(a)
+end
+function s.op(e,tp)
+ if not e:IsHasType(EFFECT_TYPE_ACTIVATE) then return end
+ Duel.AddCustomActivityCounter(10001,ACTIVITY_CHAIN,s.filter)
+ local x=Effect.CreateEffect(e:GetHandler())
+ x:SetType(EFFECT_TYPE_FIELD)
+ x:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+ x:SetCode(EFFECT_CANNOT_ACTIVATE)
+ x:SetTargetRange(1,0)
+ x:SetCondition(s.condition)
+ x:SetValue(s.limit)
+ x:SetReset(RESET_PHASE+PHASE_END,2)
+ Duel.RegisterEffect(x,tp)
+end
+function s.condition(e)
+ local tp=e:GetHandlerPlayer()
+ return Duel.GetCustomActivityCount(10001,tp,ACTIVITY_CHAIN)~=0
+end
+function s.filter(re)
+ return re:IsActiveType(TYPE_MONSTER) and re:GetHandler():IsRace(RACE_DRAGON)
+end
+function s.limit(e,re)
+ return not (re:IsActiveType(TYPE_MONSTER) and re:GetHandler():IsRace(RACE_DRAGON))
+end
+)lua"),{});
+        QCOMPARE(rules.size(),1);QCOMPARE(rules.first().exemptRace,0x2000u);
+        DuelState s;
+        s.restrictionLookup=[rules](quint32 code){return code==10001?rules:QList<Restriction>{};};
+        s.cardType=[](quint32 code){return code==10001?2u:1u;};
+        s.apply(start());s.apply(QByteArray::fromHex("2800"));
+        s.apply(move(0,1,39,0,8,0,1,10001));
+        const auto spell=QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000800000008000000000001");
+        auto solve=[](DuelState& state) {
+            state.apply(QByteArray::fromHex("4801"));state.apply(QByteArray::fromHex("4901"));state.apply(QByteArray(1,74));
+        };
+        s.apply(spell);s.apply(QByteArray::fromHex("4701"));solve(s);
+        QCOMPARE(s.visibleRestrictions(0).size(),1);
+        auto text=[](const DuelState& state){return state.visibleRestrictions(0).value(0).text;};
+        const QString available="除龙族怪兽效果外，本回合还可发动 1 次效果",spent="本回合只能发动龙族怪兽效果";
+        QCOMPARE(text(s),available);
+        s.apply(move(0,1,38,0,4,0,1,20002));
+        const auto monster=QByteArray(1,70)+wire::integer(20002)+QByteArray::fromHex("000400000004000000000001");
+        auto race=[](quint32 value){return QByteArray::fromHex("07000400100000008800000011000000")+wire::integer(value);};
+        auto hidden=s;hidden.apply(monster);hidden.apply(QByteArray::fromHex("4701"));solve(hidden);
+        QCOMPARE(text(hidden),rules.first().text);
+        hidden.apply(QByteArray::fromHex("2801"));QCOMPARE(text(hidden),available);
+        hidden.apply(QByteArray::fromHex("2800"));QVERIFY(hidden.visibleRestrictions(0).isEmpty());
+        auto other=s;
+        other.apply(move(1,1,39,1,8,0,1,10001));
+        other.apply(QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("010800000108000000000001"));
+        other.apply(QByteArray::fromHex("4701"));QCOMPARE(text(other),available);
+        s.apply(race(0x2020));s.apply(monster);
+        auto paid=s;paid.apply(move(0,4,0,0,16,0,1,20002));paid.apply(QByteArray::fromHex("4701"));solve(paid);
+        QCOMPARE(text(paid),available);
+        s.apply(QByteArray::fromHex("4701"));solve(s);QCOMPARE(text(s),available);
+        auto duplicate=s;duplicate.apply(spell);duplicate.apply(QByteArray::fromHex("4701"));solve(duplicate);
+        QCOMPARE(duplicate.visibleRestrictions(0).size(),2);
+        for(const auto& row:duplicate.visibleRestrictions(0))QCOMPARE(row.text,spent);
+        s.apply(race(0x20));s.apply(monster);s.apply(QByteArray::fromHex("4701"));
+        QCOMPARE(text(s),spent);
+        auto disabled=s;disabled.apply(QByteArray::fromHex("4c01"));solve(disabled);QCOMPARE(text(disabled),spent);
+        s.apply(QByteArray::fromHex("4b01"));
+        auto changed=s;changed.apply(race(0x2000));solve(changed);QCOMPARE(text(changed),spent);
+        solve(s);QCOMPARE(text(s),available);
+    }
+
     void restrictionSummonEvidence() {
         const auto script=QStringLiteral(R"lua(
 function s.initial_effect(c)

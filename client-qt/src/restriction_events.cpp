@@ -11,6 +11,18 @@ bool active(const DuelCard& card) {
 }
 }
 
+void DuelState::rememberTarget(int link) {
+    const auto targets=chainTargets_.value(link);
+    if(targets.size()!=1 || chainLinks_.value(link).value("unknownTarget").toBool())return;
+    for(int p:{0,1})for(const auto& c:std::as_const(*this).zone(p,4)) {
+        if(c.id!=*targets.cbegin() || !(c.position&5) || !c.code || c.handGuess)continue;
+        auto& evidence=chainEvidence_[link];
+        evidence.selected=c.id;
+        evidence.linkValue=c.values.value("link").toUInt();
+        return;
+    }
+}
+
 void DuelState::beginResolution(int link) {
     resolution_={};
     if(coreRestrictions || !restrictionLookup || !chainLinks_.contains(link))return;
@@ -18,7 +30,13 @@ void DuelState::beginResolution(int link) {
     facts.link=link;
     facts.player=chainLinks_.value(link).value("player").toInt();
     const auto targets=chainTargets_.value(link);
-    if(targets.isEmpty() || chainLinks_.value(link).value("unknownTarget").toBool())return;
+    if(chainLinks_.value(link).value("unknownTarget").toBool())return;
+    const auto saved=chainEvidence_.value(link);
+    if(saved.selected && (targets.isEmpty() || (targets.size()==1 && targets.contains(saved.selected)))) {
+        facts.selected=saved.selected;
+        facts.linkValue=saved.linkValue;
+    }
+    if(targets.isEmpty())return;
     // 在处理开始时冻结对象的当前数值。此后送墓、回手会解除原对象关系。
     bool incomplete=false;
     for(int p:{0,1})for(int location:{4,16}) {
@@ -35,7 +53,8 @@ void DuelState::beginResolution(int link) {
             facts.target=c.id;
             facts.targetCode=c.code;
             facts.attribute=c.values.value("currentAttribute").toUInt();
-            facts.linkValue=c.values.value("link").toUInt();
+            if(location==4)facts.targetType=c.values.value("type").toUInt();
+            if(!facts.linkValue)facts.linkValue=c.values.value("link").toUInt();
         }
     }
     if(incomplete)facts.races=0;
@@ -47,6 +66,13 @@ void DuelState::restrictionMove(const DuelCard& card,int p,int l,int np,int nl,i
     if((batch_.materials || batch_.procedure) && batch_.announced.isEmpty() &&
        !(l==4 && (reason&(material|procedure))) && !(l==64 && nl==4))batch_={};
     if(l==4 && nl!=4) {
+        // 有些服务端在连锁确认后才刷新连接值。离场前仍可补齐同一实例的公开查询。
+        if((card.position&5) && card.code && !card.handGuess) {
+            for(auto it=chainEvidence_.begin();it!=chainEvidence_.end();++it) {
+                if(it->selected==card.id && !it->linkValue && chainTargets_.value(it.key()).contains(card.id))
+                    it->linkValue=card.values.value("link").toUInt();
+            }
+        }
         if((reason&0x1a)==0x1a)batch_.tribute[p]=true;
         if(reason==procedure && nl==16)++batch_.procedure;
         const auto method=reason&(synchro|linkMaterial);
@@ -59,7 +85,13 @@ void DuelState::restrictionMove(const DuelCard& card,int p,int l,int np,int nl,i
         }
     }
     auto& f=resolution_;
-    if(!f.link || p!=np)return;
+    if(!f.link)return;
+    // 解放对方怪兽也能成功。先按实例与原因判定，再筛选发动方自己的移动。
+    if(l==4 && nl!=4) {
+        if(f.target==card.id && (reason&0x42)==0x42)f.released=true;
+        else if(f.selected==card.id || (reason&2))f.uncertainRelease=true;
+    }
+    if(p!=np)return;
     if(l==1 && nl==2 && (reason&0x40))f.deckToHand[p]=card.id;
     if(l==1 && nl==16 && (reason&0x41)==0x41 && code && !cannotCheckGrave_[perspectivePlayer] &&
        !f.revealed[p].contains(code))f.revealed[p].append(code);
@@ -68,7 +100,6 @@ void DuelState::restrictionMove(const DuelCard& card,int p,int l,int np,int nl,i
     if(!(reason&0x40))return;
     if(l==16 && nl==2 && f.target==card.id && chainTargets_.value(f.link).contains(card.id))
         f.returned=f.targetCode;
-    if(l==4 && f.target==card.id && (reason&2))f.released=true;
     if((l==1 || l==16) && nl==2) {
         f.hand=f.hand?-1:card.id;
         f.handZone=l;
@@ -91,6 +122,7 @@ void DuelState::restrictionSuccess(bool special) {
                   (pending->rule.evidence!=R::OpponentTribute || batch.tribute[1-s.player])) {
             if(pending->rule.parameter==R::Race)pending->values.label=s.code;
             pending->link=0;
+            registerActivity(pending->rule);
             inferredRestrictions.append(*pending);
         }
         return;
@@ -130,12 +162,58 @@ void DuelState::restrictionSuccess(bool special) {
     }
 }
 
+void DuelState::registerActivity(const Restriction& restriction) {
+    // 自定义计数器按来源注册一次。限制到期后计数器仍随回合清零并继续累计。
+    if(restriction.guard==R::ChainCounter && restriction.exemptRace && !activities_.contains(restriction.code))
+        activities_[restriction.code].exemptRace=restriction.exemptRace;
+}
+
+void DuelState::updateActivity(int link,const DuelCard* source,int location,bool undo) {
+    const auto item=chainLinks_.value(link);
+    const int p=item.value("player").toInt();
+    if(p<0 || p>1)return;
+    auto& evidence=chainEvidence_[link];
+    if(undo) {
+        // 发动无效在原环处理时撤销。沿用发动时卡种，重新核对该实例此时的种族。
+        evidence.counted=false;
+        const int id=item.value("instance").toInt();
+        for(int side:{0,1})for(int loc:{4,8,16,32})for(const auto& c:std::as_const(*this).zone(side,loc)) {
+            if(id && c.id==id) {source=&c;location=loc;}
+        }
+    } else {
+        const auto code=item.value("code").toUInt();
+        const auto type=source && (location==4 || location==8) && (source->position&5)
+            ?source->values.value("type").toUInt():0u;
+        evidence.activeType=type;
+        if(item.value("cardActivation").toBool())evidence.activeType=2;
+        else if(!type && cardType && code)evidence.activeType=cardType(code);
+        evidence.counted=true;
+    }
+    const bool visible=location==4 || location==8 || location==32 || (location==16 && !cannotCheckGrave_[perspectivePlayer]);
+    const auto race=source && visible && (source->position&5) && source->code && !source->handGuess
+        ?source->values.value("currentRace").toUInt():0u;
+    // 不公开的种族只能给出次数范围。上下界都能确定是否用完时才写剩余次数。
+    for(auto& activity:activities_) {
+        const bool monster=evidence.activeType&1;
+        if(monster && (race&activity.exemptRace))continue;
+        const bool known=monster?race!=0:(evidence.activeType&6)!=0;
+        auto& used=activity.used[p];
+        if(undo) {
+            used.minimum=qMax(0,used.minimum-1);
+            if(known)used.maximum=qMax(0,used.maximum-1);
+        } else {
+            if(known)++used.minimum;
+            ++used.maximum;
+        }
+    }
+}
+
 void DuelState::countActivation(int link,bool undo) {
     const auto item=chainLinks_.value(link);
     for(auto& entry:inferredRestrictions) {
         if(entry.rule.parameter!=R::Activations || entry.player!=item.value("player").toInt() ||
            entry.values.activations<0)continue;
-        // 存在种族例外时，协议未必给出发动瞬间的有效种族，只写上限。
+        // 带例外的计数在费用支付前单独处理。
         if(!entry.rule.activationException.isEmpty())continue;
         entry.values.activations=qMax(0,entry.values.activations+(undo?-1:1));
     }
@@ -190,6 +268,14 @@ bool DuelState::observeRestriction(InferredRestriction& entry,const QVariantMap&
         [[fallthrough]];
     }
     case R::ReturnedTarget:value=f.returned;return value;
+    case R::FaceUpMonsterRace:
+        if(!f.selected || f.selected!=f.target)return false;
+        if(f.targetType) {
+            if(!(f.targetType&1))return false;
+            value=f.targetCode;return true;
+        }
+        // 缺少卡种查询时，仍可用同环检索并公开加手证明已越过对象校验。
+        [[fallthrough]];
     case R::TargetAttribute:case R::TargetOriginalRace:
         if(!f.added || f.hand<=0 || f.handZone!=1 || !f.target)return false;
         value=r.evidence==R::TargetAttribute?f.attribute:f.targetCode;return value;
@@ -208,6 +294,13 @@ bool DuelState::observeRestriction(InferredRestriction& entry,const QVariantMap&
             inferredRestrictions.append(entry);
         }
         return false;
+    case R::ConditionalRelease:
+        if(!f.selected || !f.linkValue || f.linkValue>8 || f.uncertainRelease)return false;
+        if(!f.released) {
+            if(!summons.isEmpty() || !batch_.announced.isEmpty())return false;
+            value=f.linkValue;return true;
+        }
+        [[fallthrough]];
     case R::ReleasedLink:
         if(!f.released || !f.linkValue || summons.size()!=f.linkValue)return false;
         for(const auto& token:summons)if(token.player!=p || token.code!=r.createdToken || token.from)return false;

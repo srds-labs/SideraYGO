@@ -177,7 +177,9 @@ private:
         quint32 attribute=0,races=0,targetCode=0,linkValue=0,returned=0,equipped=0;
         quint32 banished=0,grave=0,option=0,added=0;
         int handZone=0,deckToHand[2]={};
-        bool released=false,opponentMaterial=false;
+        quint32 targetType=0;
+        bool released=false,uncertainRelease=false,opponentMaterial=false;
+        int selected=0;
         Summon normal;
         QList<Summon> summons;
         QList<quint32> revealed[2];
@@ -189,6 +191,21 @@ private:
         QList<Summon> announced;
     } batch_;
     std::optional<InferredRestriction> afterChain_;
+    // 对象离场会断开关联，但不会改写取对象时已公开的原本连接值。
+    struct ChainEvidence {
+        int selected=0;
+        quint32 linkValue=0,activeType=0;
+        bool counted=false;
+    };
+    QMap<int,ChainEvidence> chainEvidence_;
+    struct Activity {
+        quint32 exemptRace=0;
+        struct Count { int minimum=0,maximum=0; } used[2];
+    };
+    QMap<quint32,Activity> activities_;
+    void registerActivity(const Restriction& rule);
+    void updateActivity(int link,const DuelCard* source,int location,bool undo);
+    void rememberTarget(int link);
     void beginResolution(int link);
     void restrictionMove(const DuelCard& card,int p,int l,int np,int nl,int pos,quint32 code,quint32 reason);
     void restrictionSuccess(bool special);

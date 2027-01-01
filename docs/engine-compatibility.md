@@ -43,9 +43,11 @@ Windows 端以当前用户的 DPAPI 分别保护 QSettings 中的个人收藏 `n
 
 - 本地练习、接管及核心重建的录像按处理批次读取实际注册集合、受限玩家、重置标志和剩余次数。只读场上公开适用状态，不为显示额外调用 Lua 条件或目标谓词。扩展缓存按受限玩家携带标量标签、召唤及特召批次、对应来源的连锁计数、控制权、自身特召和表侧实例标记。只解释赋值和谓词能对应的字段，按脚本分别判断卡名、种族、属性、连接值和次数。控制权与自身特召条件直接核对核心状态。未知条件、复制效果和无法区分的同类分支保守跳过。临时缓存以 `FE 53 52 01` 标记变化后的完整集合，扩展版在原标记后加 `FF 02`，仍能读取旧版的玩家编号开头记录。合入同一播放步，撤销及定位按帧恢复。网络消息和 YRP 不携带此快照。
 - 联机、观战和仅有事件的录像优先使用玩家提示。若脚本能将公开的连锁描述唯一映射到必经的费用或处理，则标明「推断」。费用在确认发动后计入，发动无效时撤销对应誓约，效果无效保留已支付的费用。处理需要看到本环开始及结束且未被无效。宣言按当前环和发动方绑定，自己使用已提交的宣言，对手和观战使用公开消息。同一费用可以对应多个效果编号。发动和结算选项分开保留，其他效果的提示或清除操作不阻止本环判断。魔法与陷阱的盖放限制和效果发动次数分条显示。
-- `restriction_events.cpp` 按环核对公开事件。处理开始时暂存仍有关联的对象及当时属性、种族和连接值。回手按原墓地对象实例核对，卡组加手按同一实例的确认核对。原本属性和种族从卡库读取，场上数值以当时查询为准。盖放按从卡组移动并收到盖放消息判断，不反推卡名。双方选卡时分别累计实际收到的确认和可归属的公开结果，未收到的部分可能缺失。结算未完成、效果被无效或证据不足时跳过。
+- `restriction_events.cpp` 按环核对公开事件。处理开始时暂存仍有关联的对象及当时属性和种族。若唯一早退条件是对象仍关联、表侧且为怪兽，限制注册在可选检索分支外，公开卡种能证明通过校验时无需看到加手。缺少卡种时仍要求同环公开检索结果。回手按原墓地对象实例核对，卡组加手按同一实例的确认核对。原本属性和种族从卡库读取，场上数值以当时查询为准。盖放按从卡组移动并收到盖放消息判断，不反推卡名。双方选卡时分别累计实际收到的确认和可归属的公开结果，未收到的部分可能缺失。结算未完成、效果被无效或证据不足时跳过。
+- 取对象时按环单独保存唯一公开对象的实例和连接值。脚本先读取原本连接值、仅在解放成功的分支内可能提前退出时，对象事先离场或未被解放仍能注册限制。解放按实例和原因判断，不限原控制方。已解放时还要核对衍生物的卡号、数量、落场方及特召成功消息。对象有歧义时跳过。
+- 带种族例外的连锁计数器按脚本来源和玩家分别累计，重复注册不清零。发动支付费用前取有效卡种和公开种族，多种族按掩码匹配。效果无效不退次数，发动无效在原环处理时按发动时的卡种和届时的种族复核。无法确定是否用完时只显示每回合上限，换回合重新计算。
 - 连接、同调按同批素材原因、额外卡组来源和召唤成功判断。特殊手续还核对原区域、落场方和素材移动，效果带来的通常召唤可跨过本环收尾。装备和场上持续限制跟随具体实例，离场再入场不沿用。召唤成功按批计数，不能确认执行者时只保留上限。其余可选分支、动态期限和不明确的条件不补猜。公开衍生物需与实际处理和实例对应。场上持续效果按表侧、适用区域和已知无效状态检查。重连不沿用失去依据的旧连锁。服务器脚本差异、操作改写或未公开的状态会影响推断。
-- 验证用例包括 `network/sharedRestrictionCosts`、`network/publicRestrictionEvents`、`network/restrictionSummonEvidence`、`network/restrictionParameters`、`engine/practiceDeclaredRestriction`、`network/automaticRestrictions`、`network/attachedRestrictions`、`engine/practiceRestrictions`、`network/playerEffectDurationsAndPerspective` 和 `ui/QuickClientInteraction::test_playerEffectHover`。后者在 `YGO_TEST_CAPTURE_DIR` 下输出已有提示和补充推断后的同场景画面。
+- 验证用例包括 `network/restrictionTargetBranches`、`network/restrictionRaceCounter`、`network/sharedRestrictionCosts`、`network/publicRestrictionEvents`、`network/restrictionSummonEvidence`、`network/restrictionParameters`、`engine/practiceDeclaredRestriction`、`network/automaticRestrictions`、`network/attachedRestrictions`、`engine/practiceRestrictions`、`network/playerEffectDurationsAndPerspective` 和 `ui/QuickClientInteraction::test_playerEffectHover`。后者在 `YGO_TEST_CAPTURE_DIR` 下输出已有提示和补充推断后的同场景画面。
 
 ### 抽卡来源
 
