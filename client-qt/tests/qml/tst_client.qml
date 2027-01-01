@@ -11488,6 +11488,60 @@ Item {
             }
         }
         // 最后运行真实消息驱动的布局检查，避免改变前面示例场面的测试条件。
+        function test_zzReconnectKnownCards() {
+            const s=client.session, old=s.handMemory
+            const send=hex=>testDriver.sendFixtureMessage(hex)
+            testDriver.startSideLobby()
+            try {
+                s.handMemory=true
+                tryCompare(s,"joined",true)
+                testDriver.showRoomSeats(false)
+                verify(s.submitDeckData({main:Array(40).fill(89631139),extra:[],side:[]}))
+                testDriver.sideTransition(true)
+                send("040005401f0000401f000028000f0028000f00")
+                send("2800");send("290400")
+                send("5a010322489900a3a9570500000000")
+                send("3200000000010200000108020800000000")
+                send("03")
+                const hand=()=>client.scene.opponentHand[0]
+                const back=()=>client.scene.opponentSpells[2]
+                tryVerify(()=>hand()?.code===89631139 && back()?.code===10045474)
+                tryCompare(item("duelAnimations"),"activeCount",0)
+                testDriver.disconnectFixture()
+                tryCompare(s,"joined",false)
+                const reconnect=item("reconnectDuelButton")
+                tryCompare(reconnect,"visible",true)
+                mouseClick(reconnect)
+                tryCompare(s,"reconnecting",true)
+                tryVerify(()=>testDriver.receivedTagParameter("fixture"))
+                testDriver.showRoomSeats(false)
+                testDriver.sideTransition(true)
+                send("040005401f0000401f0000"+"00".repeat(8))
+                send("2800");send("290400")
+                send("a205401f0000"+"00".repeat(15)+"280000000f00"
+                    +"401f0000"+"00".repeat(9)+"0108"+"00".repeat(5)+"250200000f0000")
+                send("060102"+"0800000000000000".repeat(2))
+                testDriver.roomPacket(0x30,"")
+                tryVerify(()=>s.joined && !s.reconnecting)
+                compare(back().code,10045474)
+                compare(hand().code,89631139)
+                verify(!client.scene.opponentHand[1].code)
+                const card=item("card-"+back().instance)
+                mouseMove(card,card.width/2,card.height/2)
+                tryVerify(()=>client.detail.code===10045474 && client.detail.inferred)
+                tryVerify(()=>card.hoverTip.visible)
+                verify(card.hoverTip.text.includes("位置为推测"))
+                if(captureDirectory) {
+                    for(const data of test_layout_data().slice(0,3)) {
+                        ui.width=data.w;ui.height=data.h
+                        waitForRendering(ui.contentItem)
+                        mouseMove(card,card.width/2,card.height/2)
+                        wait(900)
+                        verify(testDriver.captureScene(ui.contentItem,captureDirectory+"/reconnect-"+data.tag+".png"))
+                    }
+                }
+            } finally {s.leave();s.handMemory=old}
+        }
         function test_zzInfernoidSumSelection() {
             const ctl=item("duelInteraction"), tray=ctl.gallery
             testDriver.startSideLobby()

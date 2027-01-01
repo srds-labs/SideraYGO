@@ -4170,6 +4170,80 @@ end
         peer->write(wire::packet(1,QByteArray::fromHex("71"))+wire::packet(1,QByteArray::fromHex("72")));
         QTest::qWait(30);QVERIFY(s.active());QCOMPARE(s.eventText(),QStringLiteral("攻击被无效"));
     }
+    void reconnectPreservesKnownCards() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
+        DuelSession s;s.setHandMemory(true);
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        const auto header=room(0)+wire::packet(0x20,wire::utf16("tester",20)+char(0))
+            +wire::packet(0x20,wire::utf16("other",20)+char(1));
+        peer->write(header);QTRY_COMPARE(s.info()["opponentName"].toString(),"other");
+        DeckList deck;deck.zones[0]={10};QVERIFY(s.submitDeckData(deck.data()));
+        const auto turn=wire::packet(1,QByteArray::fromHex("2800"));
+        peer->write(wire::packet(0x15)+wire::packet(1,start())+turn+wire::packet(1,draw(1,101))
+            +wire::packet(1,move(1,2,0,1,8,0,8,0))+wire::packet(1,draw(1,102)));
+        const auto card=[&](int l){return s.state().card(s.state().instanceAt(1,l,0));};
+        QTRY_COMPARE(card(2)["code"].toInt(),102);
+        QCOMPARE(card(8)["code"].toInt(),101);
+        QVERIFY(s.reconnectDuel());QTRY_VERIFY(server.hasPendingConnections());peer=server.nextPendingConnection();
+        auto stub=start();stub.replace(11,8,QByteArray(8,0));
+        QByteArray field=QByteArray::fromHex("a205");
+        for(int p:{0,1}) {
+            wire::u32(field,8000);field.append(7,0);
+            if(p)field+=QByteArray::fromHex("0108");
+            field.append(8-p,0);
+            for(int count:{40-2*p,p,0,0,15,0})wire::u8(field,count);
+        }
+        wire::u8(field,0);
+        peer->write(header+wire::packet(0x15)+wire::packet(1,stub)+turn+wire::packet(1,field)
+            +wire::packet(1,QByteArray::fromHex("070108000800000000000000"))+wire::packet(0x30));
+        QTRY_VERIFY(s.joined() && !s.reconnecting());
+        QCOMPARE(card(8)["code"].toInt(),101);
+        QCOMPARE(card(2)["code"].toInt(),102);
+        QVERIFY(card(8)["inferred"].toBool() && card(2)["inferred"].toBool());
+        QVERIFY(!card(2)["publicHand"].toBool());
+        QCOMPARE(s.state().historyCode(1,8,0),0u);
+        // 盲选包只给位置，不能把断线前的记忆当成选卡信息。
+        peer->write(wire::packet(1,QByteArray::fromHex("0f00000101010000000001020000")));
+        QTRY_COMPARE(s.request()["message"].toInt(),15);
+        QCOMPARE(s.request()["options"].toList().first().toMap()["code"].toUInt(),0u);
+        s.setHandMemory(false);
+        QCOMPARE(card(8)["code"].toInt(),0);
+        QCOMPARE(card(2)["code"].toInt(),0);
+    }
+    void reconnectChecksHiddenPositions() {
+        // 后攻视角。洗手后推测一张手牌，另有一张里侧怪兽。
+        DuelState old;old.apply(start(1));old.rememberOpponentHand=true;old.setHandInference(true);
+        old.apply(QByteArray::fromHex("2800"));
+        old.apply(draw(0,101));old.apply(move(0,2,0,0,4,1,8,0));
+        old.apply(draw(0,102));old.apply(draw(0,0));old.apply(shuffleHand(0,2));
+        QByteArray field=QByteArray::fromHex("a205");
+        wire::u32(field,8000);field+=QByteArray::fromHex("00010800");field.append(13,0);
+        field+=QByteArray::fromHex("250200000f00");
+        wire::u32(field,8000);field.append(15,0);field+=QByteArray::fromHex("280000000f0000");
+        auto snapshot=old;snapshot.apply(field);
+        const auto code=[](const DuelState& state,int l,int i) {
+            return state.card(state.instanceAt(0,l,i))["code"].toInt();
+        };
+        auto same=snapshot;same.resumeTurn(old);
+        QCOMPARE(code(same,4,1),101);QCOMPARE(code(same,2,0),102);QCOMPARE(code(same,2,1),0);
+        QVERIFY(same.instanceAt(0,4,1)!=old.instanceAt(0,4,1));
+        same.apply(confirmHand(0,1,102));
+        QCOMPARE(code(same,2,1),102);QCOMPARE(code(same,2,0),0);
+        auto changed=snapshot;changed.apply(draw(0,0));changed.resumeTurn(old);
+        QCOMPARE(code(changed,2,0),0);
+        auto moved=snapshot;moved.apply(move(0,4,1,0,4,2,8,0));moved.resumeTurn(old);
+        QCOMPARE(code(moved,4,2),0);
+        auto revealed=snapshot;revealed.apply(confirmHand(0,0,103));revealed.resumeTurn(old);
+        QCOMPARE(code(revealed,2,0),103);
+        QCOMPARE(code(revealed,4,1),0); // 同样的张数也不能忽略冲突的身份。
+        auto again=snapshot;again.resumeTurn(same);
+        QCOMPARE(code(again,4,1),101);QCOMPARE(code(again,2,0),0);QCOMPARE(code(again,2,1),102);
+        auto next=snapshot;next.turnPlayer=1;next.resumeTurn(old);
+        QCOMPARE(code(next,4,1),0);QCOMPARE(code(next,2,0),0);
+        snapshot.setHandInference(false);snapshot.resumeTurn(old);
+        QCOMPARE(code(snapshot,4,1),0);QCOMPARE(code(snapshot,2,0),0);
+    }
     void reconnectKeepsMatchAndAcceptsOnlyNewPrompt() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));
         DuelSession s;

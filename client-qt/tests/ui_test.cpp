@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QTcpServer>
 #include <QQuickItem>
+#include <QQuickItemGrabResult>
 #include <QQuickWindow>
 #include <QTest>
 
@@ -32,6 +33,12 @@ signals:
     void sentChatsChanged();
     void externalLinkRequested(const QUrl& url);
 public slots:
+    bool captureScene(QQuickItem* item,const QString& path) {
+        auto frame=item->grabToImage();
+        if(!frame)return false;
+        QSignalSpy ready(frame.data(),&QQuickItemGrabResult::ready);
+        return ready.wait(3000) && frame->saveToFile(path);
+    }
     void processVideoFrame() {sidera::video::processFrameEvents();}
     QUrl takeoverReplayFixture() {
         using namespace sidera;
@@ -263,7 +270,8 @@ public slots:
         return sideServer_.serverPort();
     }
     bool receivedTagParameter(const QString& sample) {
-        return fixturePeer_ && fixturePeer_->peek(1024).contains(sidera::wire::utf16(sample,20));
+        return fixturePeer_ && fixturePeer_->state()==QAbstractSocket::ConnectedState
+            && fixturePeer_->peek(1024).contains(sidera::wire::utf16(sample,20));
     }
     void startSideLobby(bool match=false,bool watch=false,bool tag=false) {
         const auto port=listenSideLobby(match,watch,tag);
@@ -271,12 +279,13 @@ public slots:
         if(watch)controller_.duelSession().markArenaDuel();
     }
     void sideTransition(bool start) {fixturePeer_->write(sidera::wire::packet(start?0x15:7));}
-    void showRoomSeats() {
+    void showRoomSeats(bool ready=true) {
         using namespace sidera;
         auto own=wire::utf16(QStringLiteral("星海旅人"),20);own.append(char(0));
         auto opponent=wire::utf16(QStringLiteral("月下观星者"),20);opponent.append(char(1));
-        fixturePeer_->write(wire::packet(0x13,QByteArray(1,0x10))+wire::packet(0x20,own)
-                            +wire::packet(0x20,opponent)+wire::packet(0x21,QByteArray(1,0x19)));
+        auto seats=wire::packet(0x20,own)+wire::packet(0x20,opponent);
+        if(ready)seats=wire::packet(0x13,QByteArray(1,0x10))+seats+wire::packet(0x21,QByteArray(1,0x19));
+        fixturePeer_->write(seats);
     }
     void showTagSeats() {
         using namespace sidera;

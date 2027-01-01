@@ -16,7 +16,7 @@ struct DuelCard {
     // 仅供对局记录。按玩家保留能确定属于这个实例的身份，不参与场面显示或试算。
     quint32 historyCodes[2] = {};
     void forgetHistory() { historyCodes[0]=historyCodes[1]=0; }
-    // 洗手后只记卡名和份数。空值表示不参与推测，0 表示仍可放置记忆的未知位置。
+    // 洗手或重连后只记卡名和份数。空值表示不参与推测，0 表示仍可放置记忆的未知位置。
     std::optional<quint32> handGuess;
     int position = 8;
     bool reversed = false;
@@ -141,6 +141,7 @@ private:
     void reveal(int player, DuelCard& card, quint32 code);
     void recordPublic(int player, quint32 code, DuelCard* card);
     void forgetHand(int player);
+    void resumeOpponentMemory(const DuelState& previous);
     int setPriority(quint32 code, int location, int sequence) const;
     void inferSet(int player, DuelCard& card, int location, int sequence);
     QVariantMap present(const DuelCard& card, int location) const;

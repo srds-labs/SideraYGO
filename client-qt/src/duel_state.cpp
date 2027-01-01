@@ -566,10 +566,41 @@ void DuelState::checkImpermanenceResolution(int link) {
         break;
     }
 }
+void DuelState::resumeOpponentMemory(const DuelState& previous) {
+    if(!rememberOpponentHand || !inferHand_ || perspectivePlayer!=previous.perspectivePlayer)return;
+    const int p=perspectivePlayer^1;
+    // 快照没有实例编号。先核对对方各区张数、场上格位和回传的身份，避免把离场的卡贴到新卡上。
+    for(int l:{1,2,16,32,64})
+        if(zoneSize(p,l)!=previous.zoneSize(p,l))return;
+    for(int l:{2,4,8}) {
+        const auto& before=previous.zone(p,l);
+        const auto& now=zone(p,l);
+        for(int i=0;i<now.size();++i) {
+            const auto& card=now[i];
+            if(bool(card.id)!=bool(previous.instanceAt(p,l,i)))return;
+            if(!card.id)continue;
+            const auto& old=before[i];
+            if(l!=2 && (card.position!=old.position || card.overlays.size()!=old.overlays.size()))return;
+            if(card.code && card.code!=old.handGuess.value_or(old.code))return;
+        }
+    }
+    // 即使场面一致，也无法排除断线期间洗手或重新盖放。只恢复显示用的推测，不写回真实卡号。
+    for(int l:{2,4,8}) {
+        const auto& before=previous.zone(p,l);
+        auto& now=zone(p,l);
+        for(int i=0;i<before.size();++i) {
+            auto& card=now[i];
+            const auto& old=before[i];
+            if(!card.id || card.code || !(card.position&0xa))continue;
+            if(l==2 || old.handGuess || old.code)card.handGuess=old.handGuess.value_or(old.code);
+        }
+    }
+}
 void DuelState::resumeTurn(const DuelState& previous) {
     // 服务端只回传回合方。只在明确换人时加一，重建后的新实例不沿用单卡标记。
     turn=qMax(1,previous.turn+(turnPlayer!=previous.turnPlayer));
     if(turn!=previous.turn)return;
+    resumeOpponentMemory(previous);
     turnEffects_=previous.turnEffects_;
     impermanenceColumns_=previous.impermanenceColumns_;
     for(int p:{0,1})procedureOrigins_[p]=previous.procedureOrigins_[p];
