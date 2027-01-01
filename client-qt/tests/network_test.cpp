@@ -3423,7 +3423,7 @@ end
                 .replace("local ac=e:GetLabel()","").replace("re:GetHandler():IsOriginalCodeRule(ac)",expr);
             return parseRestrictions(10001,script,{}, {},names).first().text;
         };
-        QCOMPARE(filter("not c:IsLevel(4) and not c:IsRank(4) and not c:IsLink(3)"),QStringLiteral("只能特召 4 星、4 阶或连接 3 的怪兽"));
+        QCOMPARE(filter("not c:IsLevel(4) and not c:IsRank(4) and not c:IsLink(3)"),QStringLiteral("只能特召4星、4阶或连接3的怪兽"));
         QCOMPARE(filter("not c:IsRace(RACE_DRAGON) or not c:IsAttribute(ATTRIBUTE_FIRE)"),QStringLiteral("只能特召炎属性的龙族怪兽"));
         QCOMPARE(filter("not c:IsCode(20002)"),QStringLiteral("只能特召「测试怪兽」"));
         QVERIFY(filter("not c:IsCode(99999)").isEmpty());

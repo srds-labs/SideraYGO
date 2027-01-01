@@ -279,7 +279,7 @@ QString extraSummon(QString expr,const Map& functions,const Series& series,const
         if(ok && !value.isEmpty())return "只能特召"+value+"怪兽";
     }
     m=full(expr,R"(notc:IsLevel\((\d+)\)andnotc:IsRank\((\d+)\)andnotc:IsLink\((\d+)\))");
-    if(m.hasMatch())return "只能特召 "+m.captured(1)+" 星、"+m.captured(2)+" 阶或连接 "+m.captured(3)+" 的怪兽";
+    if(m.hasMatch())return "只能特召"+m.captured(1)+"星、"+m.captured(2)+"阶或连接"+m.captured(3)+"的怪兽";
     m=full(expr,R"(c:IsLevel\((\d+(?:,\d+)+)\))");
     if(m.hasMatch())return "不能特召 "+m.captured(1).replace(",","、")+" 星怪兽";
     m=full(expr,R"(notc:IsType\((TYPE_\w+)\)andc:IsLocation\((\w+)\)ornotc:IsAttribute\(([\w+|]+)\))");

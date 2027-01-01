@@ -754,11 +754,11 @@ QList<Restriction> DuelState::visibleRestrictions(int player,const RestrictionNa
     QList<Restriction> result;
     for(const auto& entry:inferredRestrictions)
         if(entry.player==player && !entry.carrier) {
-            auto rule=entry.rule;
+            auto restriction=entry.rule;
             auto values=entry.values;
-            if(rule.evidence==Restriction::GraveMove)values.label=race?race(values.label):0;
-            rule.text=restrictionText(rule,values,name);
-            result.append(rule);
+            if(restriction.evidence==Restriction::GraveMove)values.label=race?race(values.label):0;
+            restriction.text=restrictionText(restriction,values,name);
+            result.append(restriction);
         }
     if(!restrictionLookup)return result;
     // 只看公开表侧卡。衍生物按场上实例跟踪，不把同名的另一只当成原效果的载体。
