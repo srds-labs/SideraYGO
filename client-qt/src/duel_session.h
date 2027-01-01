@@ -226,6 +226,7 @@ public:
     Q_INVOKABLE void setLocalDisplay(const QVariantList& cards,bool zones,int ownLife,int otherLife);
     bool quickAnimation=true,drawSingleChain=false;
     std::function<QString(quint32)> cardName;
+    RestrictionLookup restrictionLookup;
     std::function<QString(quint32)> description;
     std::function<quint32(quint32)> cardType;
     std::function<QVariantMap(quint32)> materialInfo;

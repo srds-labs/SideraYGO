@@ -31,7 +31,7 @@ qt_add_library(sidera_client_model STATIC
     src/practice_probe.cpp src/practice_probe.h
     src/summon_preview.cpp
     src/synchro_preview.cpp
-    src/duel_journal.cpp src/duel_journal.h src/player_effects.cpp
+    src/duel_journal.cpp src/duel_journal.h src/player_effects.cpp src/restrictions.cpp src/restrictions.h
     src/duel_session.cpp src/duel_session.h src/spectator_playback.cpp src/duel_reconnect.cpp src/duel_state.cpp src/duel_state.h)
 target_link_libraries(sidera_client_model PUBLIC Qt6::Core Qt6::Sql Qt6::Network PRIVATE Qt6::CorePrivate Qt6::Concurrent Qt6::Gui archive_static libzstd_static sidera_engine_lzma)
 target_compile_definitions(sidera_client_model PRIVATE LIBARCHIVE_STATIC)

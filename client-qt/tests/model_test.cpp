@@ -171,6 +171,9 @@ private slots:
         const auto delta="YQPD1\n"+frame(QByteArray::fromHex("5b00e8030000"));
         ReplayEvents events;QVERIFY(!events.appendPractice(delta));QVERIFY(events.appendPractice(opening));
         const auto original=attachReplayEvents(special,events);
+        auto local=events;
+        QVERIFY(local.appendPractice("YQPD1\n"+frame(wire::restrictionHeader)));
+        QCOMPARE(attachReplayEvents(special,local),original);
         QCOMPARE(replayEventWinner(parseReplaySetup(original),original),-1);
         auto finished=events;
         QVERIFY(finished.appendPractice("YQPD1\n"+frame(QByteArray::fromHex("050201"))));

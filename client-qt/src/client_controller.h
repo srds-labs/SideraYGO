@@ -182,6 +182,7 @@ private:
     void applyDisplay();
     CardDisplay display_;
     CardCatalog catalog_;
+    QHash<quint32,QList<Restriction>> restrictionIndex_;
     struct BoxCacheEntry {
         qint64 modified, created, size;
         QString name;

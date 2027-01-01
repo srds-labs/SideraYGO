@@ -5552,6 +5552,20 @@ Item {
                     verify(tip.mapToItem(hud,0,0).y>=hud.height)
                     verify(tip.mapToItem(ui.contentItem,tip.width,tip.height).x<=ui.width)
                     if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/player-effects-"+size.tag+".png")
+                    const expanded=rows.concat([
+                        {source:"烙印融合",duration:"至本回合结束",text:"从额外卡组只能特召融合怪兽",inferred:true},
+                        {source:"相剑师-莫邪",duration:"衍生物在场期间",text:"从额外卡组只能特召同调怪兽",inferred:true}])
+                    state.value=Object.assign({},info,{opponentEffects:expanded})
+                    tryVerify(()=>findChild(tip,"effectBody-4")?.text==="从额外卡组只能特召同调怪兽")
+                    waitForRendering(tip)
+                    const carrier=findChild(tip,"effectSource-4"),expiry=findChild(tip,"effectDuration-4")
+                    compare(carrier.text,"相剑师-莫邪 · 推断")
+                    verify(carrier.x+carrier.width<expiry.x)
+                    compare(findChild(tip,"effectBody-4").lineCount,1)
+                    verify(tip.mapToItem(ui.contentItem,tip.width,tip.height).y<=ui.height)
+                    if(captureDirectory)grabImage(ui.contentItem).save(captureDirectory+"/auto-effects-"+size.tag+".png")
+                    state.value=info
+                    tryVerify(()=>!findChild(tip,"effectBody-4"))
                     mouseMove(item("playerPortrait-0"))
                     tryCompare(tip,"visible",false)
                     verify(!item("playerHints-0").visible)

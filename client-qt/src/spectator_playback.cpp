@@ -203,6 +203,7 @@ void DuelSession::seekWatch(int step) {
     view.description=description;
     view.cardType=cardType;
     view.state_.cardType=cardType;
+    view.state_.restrictionLookup=restrictionLookup;
     view.materialInfo=materialInfo;
     view.hintDescription=hintDescription;
     view.victoryReason=victoryReason;

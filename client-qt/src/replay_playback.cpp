@@ -28,6 +28,7 @@ void DuelSession::restorePractice(const QList<QByteArray>& frames,const QList<QB
     for(int i=0;i<frames.size();++i) {
         const bool current=i==frames.size()-1;
         const auto& frame=frames[i];
+        if(frame.startsWith(wire::restrictionHeader)) {state_.applyCached(frame);continue;}
         if(!prompt(frame,current?PromptMode::Restore:PromptMode::History)) {
             state_.apply(frame);
             if(takeoverMode_)state_.perspectivePlayer=seat_;
@@ -97,7 +98,7 @@ bool DuelSession::loadPractice(const QByteArray& cache,bool reset,bool animateOp
             } else leave();
             replayTimer_.stop();replayMode_=replayPlaying_=false;
             takeoverMode_=!takeover.isEmpty();
-            state_=DuelState{};state_.cardType=cardType;pendingOverlayMoves_.clear();messageOffset_=0;messages_.clear();
+            state_=DuelState{};state_.cardType=cardType;state_.restrictionLookup=restrictionLookup;pendingOverlayMoves_.clear();messageOffset_=0;messages_.clear();
             waiting_=false;eventText_.clear();selectionHint_=0;summoning_=false;chainCode_=0;lastPrompt_.clear();
             gameNumber_=0;matchWins_[0]=matchWins_[1]=matchDraws_=0;seat_=0;names_[0]=QStringLiteral("练习");names_[1]=QStringLiteral("机器人");
             roomMode_=0;
@@ -142,7 +143,11 @@ bool DuelSession::loadReplay(const QByteArray& cache,int position,int perspectiv
         QList<quint32> sources;
         while(r.left()) {
             const auto bytes=cachedFrame(r,sources);if(bytes.isEmpty() || ++frames>200000)throw wire::Error("录像事件数量无效");
-            validation.apply(bytes);
+            validation.applyCached(bytes);
+            if(bytes.startsWith(wire::restrictionHeader)) {
+                if(steps.isEmpty())throw wire::Error("限制快照缺少初始场面");
+                steps.last().frames.append(bytes);continue;
+            }
             const int kind=quint8(bytes[0]);
             if(kind==161 && names.size()!=4)throw wire::Error("录像换人信息无效");
             if(kind!=6)++sourceStep;
@@ -189,7 +194,7 @@ bool DuelSession::loadReplay(const QByteArray& cache,int position,int perspectiv
         for(int i=0;i<seatCount();++i)names_[i]=names[i].toString();
         active_=true;joined_=inDuel_=host_=ready_=siding_=false;seat_=7;gameNumber_=1;
         matchWins_[0]=matchWins_[1]=matchDraws_=0;timeLimit_=0;timePlayer_=-1;timeLeft_[0]=timeLeft_[1]=0;clockTimer_.stop();
-        replayMode_=true;replayPlaying_=replayLength()>1;replayPerspective_=0;replayPosition_=0;state_={};state_.cardType=cardType;
+        replayMode_=true;replayPlaying_=replayLength()>1;replayPerspective_=0;replayPosition_=0;state_={};state_.cardType=cardType;state_.restrictionLookup=restrictionLookup;
         pendingOverlayMoves_.clear();presentationTimer_.stop();pendingPresentation_.clear();clearRequest();
         error_.clear();messageOffset_=chatOffset_=0;messages_.clear();chatMessages_.clear();chatEntries_.clear();chatNotice_.clear();waiting_=false;status_=QStringLiteral("录像回放");eventText_.clear();
         if(position>0) {
@@ -277,7 +282,7 @@ void DuelSession::stepReplay() {
         const auto& step=replaySteps_[replayPosition_++].frames;
         const auto before=state_;
         for(const auto& message:step) {
-            state_.apply(message);state_.perspectivePlayer=replayPerspective_;
+            state_.applyCached(message);state_.perspectivePlayer=replayPerspective_;
         }
         const auto& message=step.first();const int kind=quint8(message[0]);
         syncReplayChat();
@@ -301,12 +306,12 @@ void DuelSession::stepReplay() {
 void DuelSession::restoreReplayPosition(int position) {
     drawIndex_=0;
     replayTimer_.stop();
-    state_={};state_.cardType=cardType;pendingOverlayMoves_.clear();eventText_.clear();emit replayReset();
+    state_={};state_.cardType=cardType;state_.restrictionLookup=restrictionLookup;pendingOverlayMoves_.clear();eventText_.clear();emit replayReset();
     // 拖动松开后只重建一次场面和公开记录，不重放音效或动画。
     messages_.clear();messageOffset_=0;chainCode_=0;
     for(int i=0;i<position;++i) {
         const auto& step=replaySteps_[i].frames;
-        for(const auto& message:step)state_.apply(message);
+        for(const auto& message:step)state_.applyCached(message);
         state_.perspectivePlayer=replayPerspective_;
         try {updateEvent(step.first());}
         catch(const wire::Error&) {

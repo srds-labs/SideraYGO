@@ -1,5 +1,6 @@
 #pragma once
 #include "duel_protocol.h"
+#include "restrictions.h"
 #include <QMap>
 #include <QJsonObject>
 #include <QVariantMap>
@@ -35,6 +36,21 @@ class DuelState {
 public:
     using Zone = QVector<DuelCard>;
     void apply(const QByteArray& message);
+    void applyCached(const QByteArray& frame);
+    struct CoreRestriction {
+        int player=0,kind=0,count=0,owner=0;
+        quint32 code=0,description=0,flags=0;
+        bool attached=false;
+    };
+    struct InferredRestriction {
+        int player=0,link=0;
+        Restriction rule;
+        int carrier=0;
+    };
+    RestrictionLookup restrictionLookup;
+    std::optional<QList<CoreRestriction>> coreRestrictions;
+    QList<InferredRestriction> inferredRestrictions;
+    QList<Restriction> visibleRestrictions(int player) const;
     void resumeTurn(const DuelState& previous);
     bool isImpermanenceHint(int player, quint32 mask) const;
     bool selectChainOption(int player, quint32 option);
@@ -145,6 +161,8 @@ private:
     } summonAttempt_;
     bool mayPendulumSummon(int player) const;
     void resetTurnUses();
+    void inferRestrictions(int link,Restriction::Trigger trigger);
+    void finishRestrictionTurn();
     void resetFieldCounts(int instance);
     QMap<int,QSet<int>> chainTargets_, cardTargets_;
     QSet<int> pendingTargets_;

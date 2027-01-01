@@ -118,6 +118,19 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
     connect(&session_,&DuelSession::sideStarted,this,[this]{deckEditor_.beginSide(session_.deck(),session_.matchDeck());});
     connect(&session_,&DuelSession::changed,this,[this]{if(!session_.siding())deckEditor_.endSide();});
     session_.cardName=[this](quint32 id){return cardName(id);};
+    // 脚本按实际遇到的卡懒加载。切换任一卡库时整批失效，异画共用一个解析结果。
+    session_.restrictionLookup=[this](quint32 id) {
+        const auto code=catalog_.scriptCode(id);
+        if(!catalog_.contains(code))return QList<Restriction>{};
+        auto it=restrictionIndex_.constFind(code);
+        if(it!=restrictionIndex_.cend())return it.value();
+        const auto script=effectContext(code,0).value("source").toString();
+        const auto card=catalog_.card(code);
+        auto rules=parseRestrictions(code,script,card.value("ruleText",card.value("text")).toString(),
+            [this](quint16 set){return catalog_.seriesName(set);});
+        restrictionIndex_.insert(code,rules);
+        return rules;
+    };
     session_.description=[this](quint32 id){return catalog_.description(id);};
     session_.materialInfo=[this](quint32 code) {
         auto card=catalog_.card(code);
@@ -578,6 +591,7 @@ bool ClientController::applyResourceUpdate() {
     root_=next->root;
     if(userRoot_.isEmpty())deckEditor_.setLibraryDirectory(deckDirectory().toLocalFile(),false);
     superPreRoot_=next->superPre;
+    restrictionIndex_.clear();
     catalog_=std::move(next->catalog);
     pendingLibrary_=nullptr;
     deckLibrary_={};
@@ -628,6 +642,7 @@ bool ClientController::loadResources(const QUrl& directory,const QString& superP
     }
     pendingLibrary_=nullptr;
     deckLibrary_={};
+    restrictionIndex_.clear();
     const bool loaded = catalog_.load(root_, &error_, superPre);
     if(loaded) applyDisplay();
     deckEditor_.setBanlists(banlists());

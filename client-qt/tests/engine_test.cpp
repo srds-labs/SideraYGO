@@ -1214,6 +1214,46 @@ end
         QVERIFY2(service->error().isEmpty(),qPrintable(service->error()));QCOMPARE(session.state().scene(),initial);QVERIFY(!service->canUndo());
         service->stopPractice();QVERIFY(!session.active());
     }
+    void practiceRestrictions() {
+        const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("需要本地引擎资源");
+        ClientController client;QVERIFY(client.loadData(QUrl::fromLocalFile(root)));
+        auto* service=qobject_cast<EngineService*>(client.engine());auto& session=client.duelSession();
+        const auto rules=session.restrictionLookup(44362883);
+        QVERIFY(!rules.isEmpty());QVERIFY(rules.first().text.contains("融合怪兽"));
+        QCOMPARE(rules.first().trigger,Restriction::Cost);
+        auto token=session.restrictionLookup(20001443);
+        QVERIFY(!token.isEmpty());QCOMPARE(token.first().expiry,Restriction::Field);
+        QVERIFY(token.first().text.contains("同调怪兽"));
+        QCOMPARE(token.first().tokenCode,20001444u);QCOMPARE(token.first().trigger,Restriction::Operation);
+        auto moon=session.restrictionLookup(47605577);
+        if(!moon.isEmpty()) {
+            QCOMPARE(moon.size(),2);QCOMPARE(moon.first().expiry,Restriction::Duel);
+            QVERIFY(moon.last().text.contains("7 阶超量"));QCOMPARE(moon.last().count,2);
+        }
+        DeckList deck;for(int i=0;i<40;++i)deck.zones[0].append(98645731);
+        QVERIFY(service->startPractice(deck.data()));
+        QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty(),15000);
+        QVERIFY(session.state().coreRestrictions.has_value());
+        auto rows=[&]{return session.info()["ownEffects"].toList();};
+        QVERIFY(rows().isEmpty());
+        for(int step=0;step<8 && rows().isEmpty();++step) {
+            const auto request=session.request();const auto options=request["options"].toList();int selected=0;
+            for(int i=0;i<options.size();++i)if(options[i].toMap()["action"]==QStringLiteral("发动效果")){selected=i;break;}
+            QVERIFY(session.answer(request["serial"].toInt(),{selected}));
+            QTest::qWait(20);QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty(),15000);
+        }
+        QCOMPARE(rows().size(),1);
+        const auto row=rows().first().toMap();
+        QVERIFY(!row["inferred"].toBool());QCOMPARE(row["text"].toString(),QStringLiteral("不能特殊召唤"));
+        QCOMPARE(row["duration"].toString(),QStringLiteral("至本回合结束"));
+        QVERIFY(session.state().playerHints[0].isEmpty());
+        int n=0;
+        while(service->canUndo() && n++<10) {
+            QVERIFY(service->undoPractice());QTest::qWait(20);
+            QTRY_VERIFY_WITH_TIMEOUT(!service->busy() && !session.request().isEmpty(),15000);
+        }
+        QVERIFY(rows().isEmpty());
+    }
     void practiceEffectResolutionAndUndoAll() {
         const auto root=qEnvironmentVariable("YGO_ENGINE_TEST_DATA");if(root.isEmpty())QSKIP("需要本地引擎资源");
         ClientController client;QVERIFY(client.loadData(QUrl::fromLocalFile(root)));auto* service=qobject_cast<EngineService*>(client.engine());auto& session=client.duelSession();

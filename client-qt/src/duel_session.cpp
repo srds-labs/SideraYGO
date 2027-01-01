@@ -799,6 +799,7 @@ bool DuelSession::presentMoveBatch() {
     for(const auto& message:messages) {
         // 弃牌后手牌序号不断前移，用实例找回最初的起点和最终落点。
         if(message[0]==50)moved.append(state_.instanceAt(quint8(message[5]),quint8(message[6]),quint8(message[7])));
+        if(replayMode_ && message.startsWith(wire::restrictionHeader)) {state_.applyCached(message);continue;}
         state_.apply(message);
         if(watch_.clock.isValid())recordWatch(message);
         if(replayMode_ || takeoverMode_)recordReplayEvent(message);
@@ -1196,6 +1197,9 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
     case 1: {
         if(body.isEmpty()) throw Error("决斗消息为空");
         const int msg=quint8(body[0]);
+        if(practiceMode_ && body.startsWith(wire::restrictionHeader)) {
+            state_.applyCached(body);emit changed();return;
+        }
         // 超先行服在新回合与换人之间提前刷新新队员的手牌。旧手牌的数量和实例都不能沿用，
         // 即使张数相同也等 MSG_TAG_SWAP 提供完整手牌，再正常接收后续查询。
         if(tagSwapPending_ && msg==6 && body.size()>=3 && quint8(body[1])==state_.turnPlayer && body[2]==2)
@@ -1204,7 +1208,7 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
         if(msg==1) { nextSynchro_={};summonDraft_={};if(lastPrompt_.isEmpty()) throw Error("无法恢复服务器重试请求"); prompt(lastPrompt_); log(QStringLiteral("服务器拒绝了上次响应，请重新选择")); }
         else if(!prompt(body)) {
             const auto before=state_;
-            state_.cardType=cardType;
+            state_.cardType=cardType;state_.restrictionLookup=restrictionLookup;
             try {state_.apply(body);} catch(const Error& e) {throw Error(QString("决斗消息 %1：%2").arg(msg).arg(QString::fromUtf8(e.what())).toUtf8().constData());}
             if(msg==4) {
                 // 观战席换备后没有单独的 STOC_DUEL_START。

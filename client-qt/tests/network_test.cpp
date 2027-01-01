@@ -3380,6 +3380,129 @@ private slots:
         QTRY_COMPARE(s.request()["title"].toString(),QStringLiteral("选择猜拳"));
         QCOMPARE(sent.size(),0);
     }
+    void automaticRestrictions() {
+        const QString source=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_ACTIVATE)
+ a:SetCost(s.pay)
+ c:RegisterEffect(a)
+end
+function s.pay(e,tp,eg,ep,ev,re,r,rp,chk)
+ if chk==0 then return true end
+ local b=Effect.CreateEffect(e:GetHandler())
+ b:SetType(EFFECT_TYPE_FIELD)
+ b:SetProperty(EFFECT_FLAG_PLAYER_TARGET+EFFECT_FLAG_OATH)
+ b:SetCode(EFFECT_CANNOT_SPECIAL_SUMMON)
+ b:SetTargetRange(1,0)
+ b:SetTarget(s.limit)
+ b:SetReset(RESET_PHASE+PHASE_END,2)
+ Duel.RegisterEffect(b,tp)
+end
+function s.limit(e,c)
+ return c:IsLocation(LOCATION_EXTRA) and not c:IsAttribute(ATTRIBUTE_WATER)
+end
+)lua");
+        const auto rules=parseRestrictions(10001,source,{});
+        QCOMPARE(rules.size(),1);
+        QCOMPARE(rules.first().text,QStringLiteral("从额外卡组只能特召水属性怪兽"));
+        QCOMPARE(rules.first().trigger,Restriction::Cost);
+        QCOMPARE(rules.first().count,2);
+        auto modified=[&](const QString& from,const QString& to) {
+            return parseRestrictions(10001,QString(source).replace(from,to),{});
+        };
+        QVERIFY(modified("1,0","0,1").isEmpty());
+        QVERIFY(modified("IsAttribute(ATTRIBUTE_WATER)","IsCode(e:GetLabel())").first().text.isEmpty());
+        QCOMPARE(modified("PHASE_END,2","PHASE_END,n").first().expiry,Restriction::Unknown);
+        QCOMPARE(modified("Duel.RegisterEffect(b,tp)","if ok then\n Duel.RegisterEffect(b,tp)\n end").first().trigger,Restriction::None);
+        QVERIFY(modified("IsAttribute(ATTRIBUTE_WATER)","IsRace(RACE_INSECT+RACE_PLANT)").first().text.contains("昆虫族或植物族"));
+        const auto own=QByteArray::fromHex("2800"),other=QByteArray::fromHex("2801");
+        const auto declare=QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000200000002000000000001");
+        const auto paid=QByteArray::fromHex("4701"),end=QByteArray::fromHex("4a");
+        const auto disabled=QByteArray::fromHex("4c01"),negated=QByteArray::fromHex("4b01");
+        DuelSession s;
+        s.restrictionLookup=[rules](quint32){return rules;};
+        auto rows=[&]{return s.info()["ownEffects"].toList();};
+        QVERIFY(s.loadReplay(replayCache({start(),own,draw(0,10001),declare,paid,disabled,end,other,own})));
+        s.seekReplay(4);QVERIFY(rows().isEmpty());
+        s.seekReplay(5);QCOMPARE(rows().size(),1);QVERIFY(rows().first().toMap()["inferred"].toBool());
+        QCOMPARE(rows().first().toMap()["duration"].toString(),QStringLiteral("至下回合结束"));
+        s.seekReplay(8);QCOMPARE(rows().first().toMap()["duration"].toString(),QStringLiteral("至本回合结束"));
+        s.seekReplay(9);QVERIFY(rows().isEmpty());
+        s.leave();
+        QVERIFY(s.loadReplay(replayCache({start(),own,draw(0,10001),declare,paid,negated,end})));
+        s.seekReplay(7);QVERIFY(rows().isEmpty());
+        auto op=modified("SetCost","SetOperation");
+        s.restrictionLookup=[op](quint32){return op;};
+        const auto resolving=QByteArray::fromHex("4801"),solved=QByteArray::fromHex("4901");
+        s.leave();
+        QVERIFY(s.loadReplay(replayCache({start(),own,draw(0,10001),declare,paid,resolving,solved,end})));
+        s.seekReplay(6);QVERIFY(rows().isEmpty());
+        s.seekReplay(7);QCOMPARE(rows().size(),1);
+        s.leave();
+        QVERIFY(s.loadReplay(replayCache({start(),own,draw(0,10001),declare,paid,resolving,disabled,solved,end})));
+        s.seekReplay(9);QVERIFY(rows().isEmpty());
+        QByteArray snapshot=wire::restrictionHeader;
+        wire::u8(snapshot,0);wire::u32(snapshot,10001);wire::u16(snapshot,22);wire::u32(snapshot,0);
+        wire::u8(snapshot,0);wire::u32(snapshot,0x70000200);wire::u32(snapshot,1);wire::u8(snapshot,0);
+        s.leave();
+        QVERIFY(s.loadReplay(replayCache({start(),wire::restrictionHeader,own,snapshot,other,wire::restrictionHeader})));
+        QCOMPARE(s.replayLength(),3);
+        s.seekReplay(2);QCOMPARE(rows().size(),1);QVERIFY(!rows().first().toMap()["inferred"].toBool());
+        QCOMPARE(rows().first().toMap()["duration"].toString(),QStringLiteral("至本回合结束"));
+        s.swapReplayView();QVERIFY(rows().isEmpty());QCOMPARE(s.info()["opponentEffects"].toList().size(),1);
+        s.swapReplayView();s.seekReplay(3);QVERIFY(rows().isEmpty());
+        s.seekReplay(2);QCOMPARE(rows().size(),1);
+        DuelState remote;
+        QVERIFY_THROWS_EXCEPTION(wire::Error,remote.apply(snapshot));
+    }
+    void attachedRestrictions() {
+        // 有真实的公开衍生物出现才能推断分支。移走对应实例后，另一只同名衍生物不延长期限。
+        const QString script=QStringLiteral(R"lua(
+function s.initial_effect(c)
+ local a=Effect.CreateEffect(c)
+ a:SetType(EFFECT_TYPE_IGNITION)
+ a:SetOperation(s.create)
+ c:RegisterEffect(a)
+end
+function s.create(e,tp)
+ if ok then
+  local token=Duel.CreateToken(tp,10002)
+  Duel.SpecialSummonStep(token,0,tp,tp,false,false,POS_FACEUP)
+  local b=Effect.CreateEffect(e:GetHandler())
+  b:SetType(EFFECT_TYPE_FIELD)
+  b:SetRange(LOCATION_MZONE)
+  b:SetProperty(EFFECT_FLAG_PLAYER_TARGET)
+  b:SetCode(EFFECT_CANNOT_SPECIAL_SUMMON)
+  b:SetAbsoluteRange(tp,1,0)
+  b:SetReset(RESET_EVENT+RESETS_STANDARD)
+  token:RegisterEffect(b,true)
+ end
+end
+)lua");
+        const auto restrictions=parseRestrictions(10001,script,{});
+        QCOMPARE(restrictions.size(),1);
+        QCOMPARE(restrictions.first().tokenCode,10002u);
+        QCOMPARE(restrictions.first().trigger,Restriction::Operation);
+        DuelSession s;
+        s.cardType=[](quint32 id)->quint32{return id==10002?0x4001:1;};
+        s.restrictionLookup=[&](quint32 code){return code==10001?restrictions:QList<Restriction>{};};
+        const auto declare=QByteArray(1,70)+wire::integer(10001)+QByteArray::fromHex("000200000002000000000001");
+        auto rows=[&]{return s.info()["ownEffects"].toList();};
+        const auto resolving=QByteArray::fromHex("4801"),solved=QByteArray::fromHex("4901"),end=QByteArray::fromHex("4a");
+        const QList<QByteArray> open{start(),QByteArray::fromHex("2800"),draw(0,10001),declare,QByteArray::fromHex("4701"),resolving};
+        QVERIFY(s.loadReplay(replayCache(open+QList<QByteArray>{solved,end})));
+        s.seekReplay(s.replayLength());QVERIFY(rows().isEmpty());
+        s.leave();
+        const auto summon=QByteArray(1,62)+wire::integer(10002)+QByteArray::fromHex("00040001");
+        QVERIFY(s.loadReplay(replayCache(open+QList<QByteArray>{
+            move(0,0,0,0,4,0,1,10002),summon,QByteArray::fromHex("3f"),solved,end,
+            QByteArray::fromHex("2801"),move(0,0,0,0,4,1,1,10002),move(0,4,0,0,0,0,0,10002)})));
+        s.seekReplay(s.replayLength()-1);
+        QCOMPARE(rows().size(),1);QVERIFY(rows().first().toMap()["inferred"].toBool());
+        QCOMPARE(rows().first().toMap()["duration"].toString(),QStringLiteral("衍生物在场期间"));
+        s.seekReplay(s.replayLength());QVERIFY(rows().isEmpty());
+    }
     void playerEffectDurationsAndPerspective() {
         const auto hint=[](int type,int code,int slot) {
             QByteArray b=QByteArray::fromHex("a500");wire::u8(b,type);wire::u32(b,code*16+slot);return b;

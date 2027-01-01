@@ -70,7 +70,7 @@ Item {
                             id: sourceName
                             objectName: "effectSource-" + row.index
                             width: parent.width - duration.width - 10 * tip.unit
-                            text: row.modelData.source || ""
+                            text: (row.modelData.source || "") + (row.modelData.inferred ? " · 推断" : "")
                             color: "#bbd5f3"; font.family: "Microsoft YaHei UI"
                             font.pixelSize: 14 * tip.unit; textFormat: Text.PlainText
                             wrapMode: Text.Wrap

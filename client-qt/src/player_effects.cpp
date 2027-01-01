@@ -75,26 +75,121 @@ QString duration(Until until,const DuelState& state,int side,int startTurn) {
     default:return {};
     }
 }
+
+QString expiryText(const Restriction& rule,const DuelState& state,int side) {
+    using R=Restriction;
+    const bool own=state.turnPlayer==(side^state.perspectivePlayer);
+    const auto now=QStringLiteral("至本回合结束"),next=QStringLiteral("至下回合结束");
+    switch(rule.expiry) {
+    case R::Field:
+        if(rule.tokenCode)return QStringLiteral("衍生物在场期间");
+        if(rule.fieldZone==0x200)return QStringLiteral("灵摆区适用期间");
+        return QStringLiteral("在场适用期间");
+    case R::Duel:return QStringLiteral("至本局结束");
+    case R::Chain:return QStringLiteral("至连锁结束");
+    case R::NextOwn:
+        if(!own)return next;
+        return side?QStringLiteral("至对方下个回合结束"):QStringLiteral("至我方下个回合结束");
+    case R::OwnEnd:case R::OtherEnd: {
+        const bool targetOwn=rule.expiry==R::OwnEnd;
+        if(rule.count==1)return own==targetOwn?now:next;
+        if(rule.count==2 && own==targetOwn)
+            return (side==0)==targetOwn?QStringLiteral("至我方下个回合结束"):QStringLiteral("至对方下个回合结束");
+        return {};
+    }
+    case R::End:
+        if(rule.count==1)return now;
+        if(rule.count==2)return next;
+        if(rule.count==3)return QStringLiteral("至下下回合结束");
+        return {};
+    default:return {};
+    }
+}
+
+void coreExpiry(Restriction& rule,const DuelState::CoreRestriction& entry) {
+    // 核心的重置计数按效果拥有者扣减，可能与受限玩家不同。
+    if(!(entry.flags&0x40000000u))return;
+    rule.expiry=Restriction::Unknown;
+    if((entry.flags&0x3ff)!=0x200 || entry.count<1)return;
+    rule.count=entry.count;
+    const auto turns=entry.flags&0x30000000u;
+    if(turns==0x30000000u)rule.expiry=Restriction::End;
+    else if(turns && entry.owner<2)
+        rule.expiry=((turns==0x10000000u)==(entry.owner==entry.player))?Restriction::OwnEnd:Restriction::OtherEnd;
+}
 }
 
 void DuelSession::appendPlayerHints(QVariantMap& data,int side) const {
-    const auto& hints=state_.playerHints[state_.perspectivePlayer^side];
-    if(hints.isEmpty())return;
+    const int player=state_.perspectivePlayer^side;
+    const auto& hints=state_.playerHints[player];
     QStringList lines;
     QVariantList rows;
+    auto append=[&](quint32 code,const QString& text,const QString& until,bool inferred=false) {
+        if(text.isEmpty() || text=="描述未收录" || text=="效果适用中" || text.contains("尚未识别"))return;
+        auto source=cardName && code?cardName(code):QString{};
+        if(source.startsWith(QStringLiteral("未收录卡片 ")))source.clear();
+        const QVariantMap row{{"source",source},{"text",text},{"duration",until},{"inferred",inferred}};
+        if(!rows.contains(row))rows.append(row);
+    };
     for(auto it=hints.cbegin();it!=hints.cend();++it) {
         const auto id=it.key();
         const auto label=id==question?QStringLiteral("不能查看墓地"):desc(id);
-        // 保留旧接口的原文和份数。记分牌每条描述只显示一次，最后一份移除时才消失。
         lines.append(it->count>1?QStringLiteral("%1 ×%2").arg(label).arg(it->count):label);
-        const auto rule=rules().value(id,{Until::Unknown,label});
-        const auto code=id==question?question:id>>4;
-        auto source=cardName && id>=10000?cardName(code):QString{};
-        if(source.startsWith(QStringLiteral("未收录卡片 ")))source.clear();
-        rows.append(QVariantMap{{"source",source},{"text",rule.text},
-            {"duration",duration(rule.until,state_,side,it->startTurn)}});
+        const auto code=id==question?question:(id>=10000?id>>4:0);
+        // 旧表还包含双方效果、次数记录与复合收益，仅在自动规则没有完整覆盖时使用。
+        const auto legacy=rules().value(id,{Until::Unknown,label});
+        auto text=legacy.text,until=duration(legacy.until,state_,side,it->startTurn);
+        if(restrictionLookup && code && id!=question) {
+            const auto candidates=restrictionLookup(code);
+            for(auto rule:candidates) {
+                if(rule.hint!=id || rule.text.isEmpty() || rule.expiry==Restriction::Unknown || rule.conditional)continue;
+                if(!rules().contains(id) || !legacy.text.contains("。"))text=rule.text;
+                if(!it->startTurn)break;
+                if(rule.expiry==Restriction::End)rule.count-=state_.turn-it->startTurn;
+                if(rule.expiry==Restriction::NextOwn && state_.turn>it->startTurn)rule.expiry=Restriction::OwnEnd;
+                if(rule.expiry==Restriction::OwnEnd || rule.expiry==Restriction::OtherEnd) {
+                    if(state_.turn>it->startTurn && rule.count>1)break;
+                }
+                until=expiryText(rule,state_,side);
+                break;
+            }
+        }
+        if(state_.coreRestrictions && it->count==1) {
+            for(const auto& active:*state_.coreRestrictions) {
+                if(active.player!=player || active.description!=id || !active.count)continue;
+                Restriction actual;
+                coreExpiry(actual,active);
+                const auto remaining=expiryText(actual,state_,side);
+                if(!remaining.isEmpty())until=remaining;
+                break;
+            }
+        }
+        append(code,text,until);
     }
-    data.insert(side?"opponentHints":"ownHints",lines.join("\n"));
-    data.insert(side?"opponentEffects":"ownEffects",rows);
+    if(state_.coreRestrictions && restrictionLookup) {
+        for(const auto& e:*state_.coreRestrictions) {
+            if(e.player!=player || (e.description && hints.contains(e.description)))continue;
+            const auto candidates=restrictionLookup(e.code);
+            std::optional<Restriction> found;
+            for(auto rule:candidates) {
+                if(rule.kind!=e.kind || rule.attached!=e.attached || rule.conditional ||
+                   (rule.hint && rule.hint!=e.description))continue;
+                if(found && found->text!=rule.text) {found.reset();break;}
+                found=rule;
+            }
+            if(!found || found->text.isEmpty())continue;
+            coreExpiry(*found,e);
+            auto until=expiryText(*found,state_,side);
+            if(!until.isEmpty())append(e.code,found->text,until);
+        }
+    } else {
+        const auto inferred=state_.visibleRestrictions(player);
+        for(const auto& rule:inferred) {
+            auto until=expiryText(rule,state_,side);
+            if(!until.isEmpty())append(rule.code,rule.text,until,true);
+        }
+    }
+    if(!lines.isEmpty())data.insert(side?"opponentHints":"ownHints",lines.join("\n"));
+    if(!rows.isEmpty() || !lines.isEmpty())data.insert(side?"opponentEffects":"ownEffects",rows);
 }
 }

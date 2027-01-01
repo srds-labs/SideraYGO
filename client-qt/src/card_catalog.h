@@ -63,6 +63,7 @@ public:
         const auto it=cards_.constFind(code);
         return it==cards_.cend()?QString():it->name;
     }
+    QString seriesName(quint16 id) const { return setNames_.value(id); }
     QStringList seriesNames(quint32 code) const;
     void addDetailLinks(QVariantMap& data) const;
     QVariantMap cardDetails(quint32 code) const;

@@ -580,6 +580,7 @@ void DuelState::resumeTurn(const DuelState& previous) {
     }
 }
 void DuelState::resetFieldCounts(int instance) {
+    inferredRestrictions.removeIf([instance](const auto& e){return instance && e.carrier==instance;});
     // 同一张实体卡离场再登场或盖下再翻开时，保留历史和卡名次数，重置场上单卡次数。
     const auto reset=[instance](QVariantMap& link) {
         if(link.value("instance").toInt()==instance && (link.value("location").toInt()&12))
@@ -656,6 +657,81 @@ QVariantList DuelState::effectUses(quint32 code, int instance, int player,
     }
     return result;
 }
+void DuelState::applyCached(const QByteArray& frame) {
+    if(!frame.startsWith(wire::restrictionHeader)) {apply(frame);return;}
+    Reader input(frame.mid(wire::restrictionHeader.size()));
+    QList<CoreRestriction> entries;
+    while(input.left()) {
+        CoreRestriction e;
+        e.player=input.u8();e.code=input.u32();e.kind=input.u16();e.description=input.u32();
+        e.attached=input.u8()!=0;e.flags=input.u32();e.count=input.i32();e.owner=input.u8();
+        if(e.player>1 || !e.code || entries.size()>=4096)throw Error("限制快照无效");
+        entries.append(e);
+    }
+    coreRestrictions=entries;
+    inferredRestrictions.clear();
+}
+
+void DuelState::inferRestrictions(int link,Restriction::Trigger trigger) {
+    if(coreRestrictions || !restrictionLookup || !chainLinks_.contains(link))return;
+    const auto& item=chainLinks_.value(link);
+    const auto code=item.value("code").toUInt();
+    const int player=item.value("player").toInt();
+    if(!code || player<0 || player>1 || item.value("negated").toBool())return;
+    const auto rules=restrictionLookup(code);
+    for(auto candidate:rules) {
+        if(candidate.trigger!=trigger || candidate.description!=item.value("description").toUInt() ||
+           candidate.text.isEmpty() || candidate.conditional || candidate.clientHint || (candidate.attached && !candidate.tokenCode))continue;
+        if(candidate.expiry==Restriction::NextOwn) {
+            candidate.expiry=Restriction::OwnEnd;
+            candidate.count=turnPlayer==player?2:1;
+        }
+        if(candidate.tokenCode) {
+            const auto summons=item.value("restrictionTokens").toList();
+            for(const auto& v:summons) {
+                const auto token=v.toMap();
+                if(token.value("code").toUInt()==candidate.tokenCode)
+                    inferredRestrictions.append({player,link,candidate,token.value("id").toInt()});
+            }
+        } else inferredRestrictions.append({player,link,candidate});
+    }
+}
+
+QList<Restriction> DuelState::visibleRestrictions(int player) const {
+    QList<Restriction> result;
+    for(const auto& entry:inferredRestrictions)
+        if(entry.player==player && !entry.carrier)result.append(entry.rule);
+    if(!restrictionLookup)return result;
+    // 只看公开表侧卡。衍生物按场上实例跟踪，不把同名的另一只当成原效果的载体。
+    for(int controller:{0,1})for(int location:{4,8}) {
+        const auto& cards=zone(controller,location);
+        for(int slot=0;slot<cards.size();++slot) {
+            const auto& c=cards[slot];
+            if(!c.code || !(c.position&5) || (c.values.value("status").toUInt()&1))continue;
+            if(location==4)for(const auto& entry:inferredRestrictions)
+                if(entry.carrier==c.id && entry.player==player && c.code==entry.rule.tokenCode)result.append(entry.rule);
+            if(controller!=player)continue;
+            for(const auto& effect:restrictionLookup(c.code)) {
+                if(!effect.fieldZone || effect.conditional || effect.clientHint || effect.text.isEmpty())continue;
+                if(effect.fieldZone==location || (effect.fieldZone==0x100 && location==8 && slot==5) ||
+                   (effect.fieldZone==0x200 && location==8 && (slot==0 || slot==4 || slot>=6) &&
+                    cardType && (cardType(c.code)&0x1000000)))result.append(effect);
+            }
+        }
+    }
+    return result;
+}
+
+void DuelState::finishRestrictionTurn() {
+    for(auto& entry:inferredRestrictions) {
+        const auto until=entry.rule.expiry;
+        const bool own=entry.player==turnPlayer;
+        const bool due=until==Restriction::End || (own && until==Restriction::OwnEnd) ||
+                       (!own && until==Restriction::OtherEnd);
+        if(due)--entry.rule.count;
+    }
+    inferredRestrictions.removeIf([](const auto& entry){return entry.rule.count<=0;});
+}
 void DuelState::apply(const QByteArray& b) {
     auto next = *this;
     Reader r(b); next.parse(r); r.end();
@@ -682,7 +758,9 @@ void DuelState::parse(Reader& r) {
     switch(msg) {
     case 4: {
         const auto types=cardType;
+        const auto lookup=restrictionLookup;
         *this = DuelState{};
+        restrictionLookup=lookup;
         cardType=types;
         const int player = r.u8(); perspectivePlayer = player & 1; rule = r.u8();
         spectator_=player&0x10;
@@ -804,7 +882,17 @@ void DuelState::parse(Reader& r) {
             // 特召消息没有召唤方式。仅使用本次公开的卡号和移动来源，避免把苏生播成额外召唤。
             specialSound="specialsummon";
             const auto type=code && cardType ? cardType(code&0x7fffffffu) : 0u;
-            if(type&0x4000)specialSound="token";
+            if(type&0x4000) {
+                specialSound="token";
+                if(!coreRestrictions && (pos&5) && !c.previousZone) {
+                    for(auto& link:chainLinks_) {
+                        if(!link.value("resolving").toBool() || link.value("player").toInt()!=p)continue;
+                        auto tokens=link.value("restrictionTokens").toList();
+                        tokens.append(QVariantMap{{"code",c.code},{"id",c.id}});
+                        link["restrictionTokens"]=tokens;
+                    }
+                }
+            }
             else if((type&0x1000000) && c.fromFaceUpExtra && !chainCount && mayPendulumSummon(p))
                 specialSound="pendulum";
             else if(c.previousZone==64 && !c.fromFaceUpExtra) {
@@ -856,6 +944,7 @@ void DuelState::parse(Reader& r) {
     }
     case 40:
         clearAttackDeclaration();
+        if(turn)finishRestrictionTurn();
         turnPlayer=r.u8(); key(turnPlayer,1); ++turn; phase=0; resetTurnUses();break;
     case 41:
         phase=r.u16();
@@ -1021,6 +1110,7 @@ void DuelState::parse(Reader& r) {
     case 71: {
         const int link=r.u8();
         if(!chainLinks_.contains(link))break;
+        if(!chainLinks_[link].value("confirmed").toBool())inferRestrictions(link,Restriction::Cost);
         chainLinks_[link]["confirmed"]=true;
         if(link==chainCount && !pendingTargets_.isEmpty()) {
             chainLinks_[link]["targeted"]=true;
@@ -1038,6 +1128,9 @@ void DuelState::parse(Reader& r) {
         if(activeEffect_==chainCards_.value(link)) activeEffect_=0;
         if(chainLinks_.contains(link)) {
             auto& entry=chainLinks_[link];
+            if(msg==73 && entry.value("resolving").toBool() && entry.value("confirmed").toBool())
+                inferRestrictions(link,Restriction::Operation);
+            if(msg==75)inferredRestrictions.removeIf([link](const auto& e){return e.link==link && e.rule.oath;});
             entry["solved"]=msg==73;
             entry["resolving"]=false;
             if(msg!=73) entry["negated"]=true;
@@ -1047,6 +1140,8 @@ void DuelState::parse(Reader& r) {
         break;
     }
     case 74:
+        inferredRestrictions.removeIf([](const auto& e){return e.rule.expiry==Restriction::Chain;});
+        for(auto& e:inferredRestrictions)e.link=0;
         // 连锁结束才归档，保留本环最终的选项和发动无效状态。录像跳转随决斗状态一起重建。
         for(const auto& link:std::as_const(chainLinks_))
             if(link.value("confirmed").toBool()) turnEffects_.append(link);
@@ -1101,6 +1196,7 @@ void DuelState::parse(Reader& r) {
     case 162: {
         resetTurnUses();
         for(auto& hints:playerHints)hints.clear();
+        inferredRestrictions.clear();coreRestrictions.reset();
         zones_.clear(); started=true; rule=r.u8(); chainCount=0;chainCards_.clear();activeEffect_=0;resolvingEffect_=false;
         chainLinks_.clear();chainTargets_.clear();cardTargets_.clear();equipTargets_.clear();deckReversed=false;disabledField=0;cannotCheckGrave_[0]=cannotCheckGrave_[1]=false;
         for(int p=0;p<2;++p) {

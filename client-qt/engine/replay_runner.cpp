@@ -2,6 +2,7 @@
 #include "content.h"
 #include "data_manager.h"
 #include "../../ocgcore/duel.h"
+#include "../../ocgcore/card.h"
 #include "../../ocgcore/effect.h"
 #include "../../ocgcore/field.h"
 #include "../../ocgcore/interpreter.h"
@@ -67,6 +68,36 @@ void loadReplayDecks(intptr_t duel,const ReplaySetup& setup,QByteArray* body=nul
         }
     }
 }
+// 只读已有场地效果，绝不调用 is_available 或目标回调，避免 UI 查询改变 Lua 状态。
+// 临时缓存按批保存变化后的完整集合，重复实例保留到最后一份移除。
+QByteArray restrictionSnapshot(intptr_t handle) {
+    QByteArray data=wire::restrictionHeader;
+    auto* field=reinterpret_cast<duel*>(handle)->game_field;
+    for(auto [kind,e]:field->effects.aura_effect) {
+        switch(kind) {
+        case EFFECT_CANNOT_SPECIAL_SUMMON:case EFFECT_CANNOT_SUMMON:case EFFECT_CANNOT_MSET:
+        case EFFECT_CANNOT_ACTIVATE:case EFFECT_CANNOT_TO_HAND:case EFFECT_CANNOT_DRAW:
+        case EFFECT_CANNOT_BP:case EFFECT_CANNOT_REMOVE:break;
+        default:continue;
+        }
+        if(!e->owner || !e->owner->data.code || e->condition || e->copy_id ||
+           !e->is_flag(EFFECT_FLAG_PLAYER_TARGET) || e->type!=EFFECT_TYPE_FIELD)continue;
+        const bool attached=!e->is_flag(EFFECT_FLAG_FIELD_ONLY);
+        if(attached) {
+            auto* c=e->handler;
+            if(!c || !(c->current.location&LOCATION_ONFIELD) || !e->in_range(c) ||
+               !c->get_status(STATUS_EFFECT_ENABLED) || !(c->current.position&POS_FACEUP) ||
+               c->get_status(STATUS_BATTLE_DESTROYED|STATUS_DISABLED|STATUS_FORBIDDEN))continue;
+        }
+        const int player=e->is_target_player(0)?0:1;
+        if(!e->is_target_player(player) || e->is_target_player(1-player))continue;
+        wire::u8(data,player);wire::u32(data,e->owner->data.code);wire::u16(data,kind);
+        wire::u32(data,e->description);wire::u8(data,attached);
+        wire::u32(data,e->reset_flag);wire::u32(data,e->reset_count);
+        wire::u8(data,e->get_owner_player());
+    }
+    return data;
+}
 QString coreError;
 // 核心可能在发出提示后、执行费用前暂停，下一次 Lua 调用的参数已入队。
 // 查询攻守等属性也会调用 Lua。保留本批事件，等参数消费后再取完整场面。
@@ -124,6 +155,7 @@ class PracticeRunner {
     int response=0;
     bool waiting=false;
     QHash<int,QByteArray> snapshots;
+    QByteArray lastRestrictions;
     QByteArray replayBody;
     quint32 replaySeed=0;
     ReplaySetup origin{};
@@ -214,6 +246,7 @@ public:
         if(takeover)for(int p:{0,1})for(const auto& deck:origin.decks[p])wire::u16(initial,deck.size());
         else {wire::u16(initial,main.size());wire::u16(initial,extra.size());wire::u16(initial,40);wire::u16(initial,15);}
         frame(initial);
+        lastRestrictions.clear();
         start_duel(duel,takeover?origin.options:5<<16);
     } else if(history.size()>response)answer(QByteArray::fromBase64(history[response++].toString().toLatin1()));
     waiting=false;
@@ -247,6 +280,8 @@ public:
         }
         if(additions.size()==before)return false;
         if(canQueryField(duel))refresh();
+        const auto restrictions=restrictionSnapshot(duel);
+        if(restrictions!=lastRestrictions) {frame(restrictions);lastRestrictions=restrictions;}
         return refreshIdleCommand(duel);
     };
     bool complete=false;
@@ -264,6 +299,8 @@ public:
             else if(kind!=163 && kind!=164 && kind!=170){frame(cachedEvent(duel,message));won|=kind==5;}
         }
         if(canQueryField(duel))refresh();
+        const auto restrictions=restrictionSnapshot(duel);
+        if(restrictions!=lastRestrictions) {frame(restrictions);lastRestrictions=restrictions;}
         checkCore();
         if(won || (result&PROCESSOR_END)){complete=true;break;}
         if(request.isEmpty())continue;
@@ -313,7 +350,8 @@ void replay(const QString& file,const QString& output,const QString& playerRoot)
     auto write=[&](const QByteArray& b){if(out.size()+b.size()>64*1024*1024 || out.write(b)!=b.size())throw wire::Error("录像缓存写入失败或超出限制");};
     write("YGEC1\n");const auto meta=QJsonDocument(QJsonObject{{"players",setup.players()},{"chat",setup.chat}}).toJson(QJsonDocument::Compact);write(wire::integer(meta.size()));write(meta);
     int playbackStep=0;QJsonArray decisions;
-    auto frame=[&](const QByteArray& b){if(quint8(b[0])!=6 || !playbackStep)++playbackStep;write(wire::integer(b.size()));write(b);};
+    QByteArray lastRestrictions;
+    auto frame=[&](const QByteArray& b){if((quint8(b[0])!=6 && !b.startsWith(wire::restrictionHeader)) || !playbackStep)++playbackStep;write(wire::integer(b.size()));write(b);};
     QByteArray initial;wire::u8(initial,4);wire::u8(initial,0);wire::u8(initial,(setup.options>>16)&255);wire::u32(initial,setup.lp);wire::u32(initial,setup.lp);
     for(int p:{0,1})for(const auto& deck:decks[p])wire::u16(initial,deck.size());frame(initial);
     QByteArray buffer(2*1024*1024,0);
@@ -351,6 +389,8 @@ void replay(const QString& file,const QString& output,const QString& playerRoot)
             for(int p=0;p<2;++p)for(int l:{1,2,4,8,16,32,64})refreshZone(p,l,0x00efffff);
         }
         checkCore();
+        const auto restrictions=restrictionSnapshot(duel);
+        if(restrictions!=lastRestrictions) {frame(restrictions);lastRestrictions=restrictions;}
         if(won || (result&PROCESSOR_END)){if(response!=responses.size())throw wire::Error("录像结束时仍有未使用的响应");complete=true;break;}
         if(waiting) {
             const int before=addition;

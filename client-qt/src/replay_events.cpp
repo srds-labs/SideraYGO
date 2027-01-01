@@ -234,6 +234,7 @@ bool ReplayEvents::appendPractice(const QByteArray& cache) {
             const auto size=input.u32();
             if(!size || size>2*1024*1024+4 || ++n>200000)throw wire::Error("练习帧无效");
             auto b=input.take(size);
+            if(b.startsWith(wire::restrictionHeader))continue;
             if(b.size()>=3 && b[0]==90 && b.size()==11+4*quint8(b[2]) && b.mid(b.size()-8,4)=="DSRC")
                 b.chop(8);
             record(b);
