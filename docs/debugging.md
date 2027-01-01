@@ -259,7 +259,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 用 `DeckSearch` 检查先选大类、卡框取并集、特性取交集、等级双向拖选和种族弹层。带本地测试卡库时设置 `YGO_TEST_CAPTURE_DIR`，查看 `effect-levels.png`、`races-1100.png` 和 `filters-1440.png`。在卡库截取前 200 条结果前应用全部条件，避免界面先取结果再过滤时漏卡。
 
-决斗盘的 `dockSurface` 在空闲和有内容时保持可见。回合、阶段、投掷结果、响应、选项和服务器等待提示共用 `responseDock`。短提示两侧使用 `DockAccent`，操作项共用 `DockFace`。底栏内的 `ResponseDialog` 将题目与选项左右排列，单卡效果确认把回答放在正文右侧，卡名宣言并排显示输入和结果。对照 `dock-idle.png`、`duel-reply-wait.png`、`dock-14.png`、`dock-140.png`、`dock-declare.png` 和 `trigger-effect.png` 检查外框、内容边界与操作位置。以 `test_duelBannerFollowsDock`、`test_dockChoicesAndResultFit` 和 `test_zLiveLayoutAndGraveRefresh` 核对小窗、缩放和阶段切换，检查阶段播报短暂停留后给询问让位。卡片大图仍按投影后的中央格定位。
+决斗盘的 `dockSurface` 在空闲和有内容时保持可见。回合、阶段、投掷结果、响应、选项和服务器等待提示共用 `responseDock`。短提示两侧使用 `DockAccent`，操作项共用 `DockFace`。底栏内的 `ResponseDialog` 将题目与选项左右排列，单卡效果确认把回答放在正文右侧，卡名宣言并排显示输入和结果。对照 `dock-idle.png`、`duel-reply-wait.png`、`dock-14.png`、`dock-140.png`、`dock-declare.png` 和 `trigger-effect.png` 检查外框、内容边界与操作位置。以 `test_duelBannerFollowsDock`、`test_dockChoicesAndResultFit` 和 `test_zLiveLayoutAndGraveRefresh` 核对小窗、缩放和阶段切换，检查阶段播报完整退场后再出询问。卡片大图仍按投影后的中央格定位。
 
 场地与决斗盘之间始终保留分界线。我方操作时下沿光条与分界线重合，对方思考时上沿亮起。两侧光效和分界线独立于牌桌的裁剪区。用 `test_tableDividerAndEdgeGlow` 检查两侧贴边、对方思考、关闭装饰光效及窗口缩放。阶段在额外怪兽区左侧，左下角显示时点文字，右下角依次放整理手牌、忽略、全部和可用。底栏的响应询问按收到请求时的连锁状态区分首次发动和继续连锁，青色光条和左下角「自由行动」表示可以正常行动。发动和连锁询问使用两侧渐隐的金色光线。可选连锁显示发动卡名和对应效果，整行文字不接收悬停和点击，不切换卡片详情。连锁、自由时点、诱发和单卡效果确认用右键跳过。连锁提示在当前环右侧，无连锁时在底栏居中。浏览卡堆和选卡优先占用提示区域，收起后继续等待响应。「不连锁」「不发动」「跳过」和无可发动时的「继续」是纯提示，必须发动时隐藏。独立场地测试没有底栏时，场上「选卡」按钮按卡片实际投影排除重叠部分。用 `test_chainCueHugsVisibleContent` 检查留白及额外怪兽区占用变化，用 `test_chainCuePassesClicksToAdjacentCards` 检查两侧守备怪兽、下方怪兽的边缘点击、卡名与右键提示重叠卡面时的穿透和选卡入口布局。黄光只反映卡片是否可用。单卡诱发确认显示卡图和动作，通用是非题保留原文。用 `test_zLiveLayoutAndGraveRefresh` 中的 `checkTimingTransition` 检查准备阶段、特召成功、墓地响应、额外卡组仅查看和恢复特殊召唤。场上直选不重复显示底栏列表。右键优先收起当前卡片菜单或列表，仅在服务器提供放弃选项时才能跳过响应。动作按卡片实例分组，仍按原始序号提交。用 `test_actionMenuFollowsContentAndKeepsCardClear` 验证菜单随内容收放、消除重复说明并避开悬停卡名。用 `test_galleryRestoresChoicesAndKeepsOriginalIndex` 检查卡堆操作分组、选卡恢复及响应索引，用 `test_zLiveLayoutAndGraveRefresh` 检查悬停连锁时的流光转移。对象离区后移除相应关系，来源的历史记录仍保留。另有 `test_graveScrollFollowsOnlyCardChanges` 和 `test_fieldCornersTrackOccupiedExtraZone` 覆盖墓地末排及共享格归属。
 
@@ -327,7 +327,7 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 联机单张飞牌持续 167 毫秒，通常等 50 毫秒。一次抽多张错开 36 毫秒，累计错开至多 240 毫秒，整组等待至多 200 毫秒。洗主卡组动画 240 毫秒，不单独阻塞。
 
-练习和联机的抽卡、准备、主要阶段 1、战斗、主要阶段 2、结束播报各用 400 毫秒。联机回合首阶段保留 180 毫秒，后续阶段 140 毫秒后可接续非询问消息。询问须等当前播报结束。伤害步骤和伤害计算不重新播报，录像仍按原阶段时长与倍速播放。用 `phasePrecedesQuickResponse` 和 `TimedInput::test_sequentialTargetsAndResults` 检查。
+抽卡、准备、主要阶段 1、战斗、主要阶段 2、结束统一使用小号光带，中文阶段名下方显示英文。每段含入场和淡出共 400 毫秒，录像按播放倍速缩放。联机和练习以实际退场交帧为准，即使服务器已经开始扣时，也要逐段播完再接续动作或询问。计时确认和聊天不受影响。伤害步骤和伤害计算不重复播报。用 `phasePrecedesQuickResponse`、`TimedInput::test_answerDuringPresentation` 和 `test_duelBannerFollowsDock` 检查。
 
 练习和联机中，同一效果的对象按消息顺序逐张展示。场上每张 400 毫秒，洋红边框亮起，四角向内收拢后淡回静态关联框。卡面、底色和攻守保持不变。墓地和除外区每张从原牌堆移出 80 毫秒，停稳 400 毫秒，再用 80 毫秒收回。跨区域也等上一张收回再显示下一张，里侧和推测的卡不显示正面。最后一张播完并交帧后再出询问，扣时也不提前。用 `targetsFollowMessageOrderAcrossZones`、`test_targetFlashByLocation`、`test_stationaryFieldHint`、`TimedInput::test_revealBeforeChain` 和 `TimedInput::test_sequentialTargetsAndResults` 核对。
 
@@ -335,9 +335,9 @@ Qt 的 `Overlay.overlay` 跟随当前工作区或全屏组卡层，子项按布�
 
 LP 从当前读数滚动 240 毫秒，联机等待 100 毫秒，变化量多留 1.3 秒。350 毫秒内同一方同类连续变化可以合计，换人、支付与伤害切换、其他演出或询问会中断合计。逐笔结算和记录不变。用 `test_continuousLifeRoll` 核对。
 
-联机和练习的「决斗开始」入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。联机发起手牌可与横幅同时进行，首阶段和询问等横幅退场并交帧。用 `test_openingThroughDealAndFirstPhase` 和 `test_startRibbonSharesDealOnly` 检查。回合数和归属跟随首个实际阶段，跳过抽卡时也只播一次。
+联机和练习的「决斗开始」入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。联机发起手牌可与横幅同时进行，首阶段和询问等横幅退场并交帧。用 `test_openingThroughDealAndFirstPhase` 和 `test_startRibbonSharesDealOnly` 检查。回合数和归属保留在场边。
 
-随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。检查时分别观察被选中的牌移向哪里、卡片上的指示物数量如何变化。
+随机选中由卡片脚本的 `Group:RandomSelect` 触发，例如「元素英雄 水波新宇侠」随机破坏对方手牌。`MSG_ADD_COUNTER` 和 `MSG_REMOVE_COUNTER` 是另一类消息，例如「魔导战士 破坏者」放置和移除魔力指示物。实战两类提示都在卡片原位亮一次，持续 220 毫秒。随机选中的多张牌同时亮起，交帧后才移动。指示物数量立即更新，亮起本身不阻塞后续动作。用 `test_openingThroughDealAndFirstPhase` 和 `test_onlyCurrentChainSourceHasBlueRim` 核对。
 
 同一次投出的硬币或骰子按原顺序并排显示，重复的结果也保留。连续投掷按次播放，每次停稳 400 毫秒。骰子用 300 毫秒落定，再在停稳后淡出 80 毫秒。投币结果和对方的短选择结果各自入场 100 毫秒、停稳 400 毫秒、淡出 180 毫秒。选择文本含「已选择：」超过 22 字时停稳 600 毫秒，入场和退场不变。停留从最后一颗落定或文字完全亮起的帧算起，跨帧差额从淡出段补足。
 

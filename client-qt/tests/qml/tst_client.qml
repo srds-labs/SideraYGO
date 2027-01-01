@@ -5434,8 +5434,12 @@ Item {
             const current=id=>findChild(tile(id),"cardActivityLoader")
             const links=[991,993,994].map(id=>({instance:id,traceInstance:id}))
             field.chainLinks=links
-            field.fieldHints=[{instance:994,motion:"highlight"}]
-            tryVerify(()=>current(994).item?.effectActive)
+            field.fieldHints=[{instance:994,motion:"highlight",progress:0.3}]
+            const flash=findChild(tile(994),"cardFlash")
+            tryVerify(()=>flash.item?.opacity===1)
+            verify(!current(994).active)
+            field.fieldHints=[{instance:994,motion:"highlight",progress:0.9}]
+            verify(flash.item.opacity>0 && flash.item.opacity<0.2)
             for (const id of [991,992,993]) {
                 verify(!current(id).active)
                 verify(!findChild(tile(id),"pendingEffectRim"),"等待处理的环不再绘制独立的淡蓝流光")
@@ -5446,10 +5450,13 @@ Item {
                 wait(400)
                 grabImage(board).save(captureDirectory+"/current-chain-rim.png")
             }
-            field.fieldHints=[{instance:991,motion:"highlight"}]
+            field.fieldHints=[]
+            verify(!flash.active)
+            field.fieldHints=[{instance:991,motion:"highlight",progress:0.3}]
             field.chainLinks=[Object.assign({},links[0],{resolving:true}),
                 Object.assign({},links[1],{solved:true}),Object.assign({},links[2],{negated:true})]
-            tryVerify(()=>current(991).item?.effectActive && !current(993).active && !current(994).active)
+            tryVerify(()=>findChild(tile(991),"cardFlash").active && !current(993).active && !current(994).active)
+            verify(!current(991).item?.effectActive)
             tile(991).activatable=false
             field.fieldHints=[]
             field.chainLinks=[]
@@ -5954,15 +5961,15 @@ Item {
             const ribbon=findChild(surface,"duelBanner")
             function phase(p,previous,rate=1) {
                 surface.play({kind:"banner",style:"phase",phase:p,previousPhase:previous,
-                    text:"阶段",playbackRate:rate,duration:Math.round(480/rate)})
+                    text:"阶段",playbackRate:rate,duration:Math.round(400/rate)})
             }
             phase(1,0)
-            compare(ribbon.duration,820)
+            compare(ribbon.duration,400)
             phase(4,2)
-            compare(ribbon.duration,735)
+            compare(ribbon.duration,400)
             compare(ribbon.subtitle,"MAIN PHASE 1")
             phase(8,4,2)
-            compare(ribbon.duration,400)
+            compare(ribbon.duration,200)
             compare(ribbon.text,"战斗阶段")
             tryCompare(ribbon,"opacity",1)
             verify(!surface.transitionBusy && !surface.presentationBusy && !ribbon.enabled)
@@ -5977,7 +5984,7 @@ Item {
             phase(256,128)
             compare(ribbon.subtitle,"MAIN PHASE 2")
             phase(512,256,4)
-            compare(ribbon.duration,158)
+            compare(ribbon.duration,100)
             tryVerify(()=>ribbon.opacity>0)
             tryCompare(ribbon,"opacity",0)
             phase(4,2)
@@ -6201,9 +6208,9 @@ Item {
                                 text:"抽卡阶段",playbackRate:0.25})
                 tryCompare(banner, "opacity", 1)
                 tryCompare(banner, "slide", 0)
-                const line=findChild(banner,"phaseTurnLine")
-                verify(line.visible)
-                compare(line.text,"第 3 回合 · 对方")
+                const line=findChild(banner,"phaseCaption")
+                verify(line.visible && !findChild(banner,"phaseTurnLine"))
+                compare(line.text,"DRAW PHASE")
                 compare(banner.text,"抽卡阶段")
                 verify(!animation.transitionBusy)
                 for(const size of test_layout_data()) {
@@ -6216,12 +6223,15 @@ Item {
                 }
                 animation.play({kind:"banner",style:"phase",phase:2,previousPhase:0,turn:4,turnPlayer:0,text:"准备阶段"})
                 tryCompare(banner,"opacity",1)
-                compare(line.text,"第 4 回合 · 我方")
+                compare(line.text,"STANDBY PHASE")
                 verify(line.visible)
-                compare(banner.duration,570)
+                compare(banner.duration,400)
+                const size=[banner.width,banner.height,findChild(banner,"phaseTitle").font.pixelSize]
                 animation.play({kind:"banner",style:"phase",phase:4,previousPhase:2,turn:4,turnPlayer:0,text:"主要阶段 1"})
                 tryCompare(banner,"opacity",1)
-                verify(!line.visible)
+                verify(line.visible)
+                compare(line.text,"MAIN PHASE 1")
+                compare([banner.width,banner.height,findChild(banner,"phaseTitle").font.pixelSize],size)
                 animation.dismissPhase()
                 compare(banner.opacity,0)
             } finally {

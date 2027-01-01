@@ -12,7 +12,7 @@ Item {
     property bool phase: false
     property bool result: false
     property bool opening: false
-    property bool light: false
+    property bool tablePhase: false
     property int duration: 500
     property real rate: 1
     property real slide: 0
@@ -30,7 +30,7 @@ Item {
         else if(fade===1 && resultKind)fadeAfter=Date.now()+readTime
     }
     property bool parallel: false
-    readonly property bool interruptible: phase || (parallel && !opening)
+    readonly property bool interruptible: (phase && !tablePhase) || (parallel && !opening)
     readonly property bool playing: timeline.running
     readonly property bool blocking: playing && !phase && !parallel
     property real phaseUnit: 1
@@ -73,7 +73,7 @@ Item {
         opening=!phase && !result && !!event.resetOverlays
         if (result && event.duration===0) return clear()
         parallel=event.hold===0
-        light=false
+        tablePhase=phase && !!event.tableTiming
         text=event.text
         subtitle=""
         accent=Theme.own
@@ -84,13 +84,10 @@ Item {
             subtitle=({1:"DRAW PHASE",2:"STANDBY PHASE",4:"MAIN PHASE 1",8:"BATTLE PHASE",
                        16:"BATTLE PHASE",256:"MAIN PHASE 2",512:"END PHASE"})[p] || ""
             if (!subtitle) return clear()
-            light=p===1 || p===2 || p===512
             if (p===8 || p===16) text="战斗阶段"
             announcement.code=p
             announcement.away=event.turnPlayer===1
-            announcement.firstTurn=event.previousPhase===0 ? event.turn || 0 : 0
-            const ms=({1:820,2:570,4:735,8:800,16:800,256:735,512:630})[p]
-            duration=event.tableTiming ? event.duration : Math.round(ms/rate)
+            duration=event.duration ?? Math.round(400/rate)
         } else {
             duration=event.duration ?? 500
             if (result) {
@@ -111,7 +108,6 @@ Item {
         unit: notice.phaseUnit
         heading: notice.text
         caption: notice.subtitle
-        light: notice.light
         slide: notice.slide
     }
     DockAccent {
@@ -121,7 +117,6 @@ Item {
         ink: notice.accent
         reach: Math.max(12,(notice.width-width)/2)
         progress: 1-notice.slide*0.88
-        opacity: notice.light ? 0.65 : 1
     }
     DuelPromptGlass {
         id: bannerGlass
@@ -166,7 +161,7 @@ Item {
             horizontalAlignment: Text.AlignHCenter
             // 选择光带在未受限时总能放下最小字号。只比较上限，避免切换提示时从自身字宽反推字号。
             readonly property bool multiline: notice.selection && smallest.advanceWidth > notice.maximumWidth-160
-            font.pixelSize: notice.docked ? (notice.light ? 34 : notice.subtitle ? 44 : 32)
+            font.pixelSize: notice.docked ? (notice.subtitle ? 44 : 32)
                 : notice.opening ? 26 : multiline ? smallest.font.pixelSize : normal.font.pixelSize
             fontSizeMode: notice.docked && !notice.subtitle ? Text.Fit
                 : notice.selection && !multiline ? Text.HorizontalFit : Text.FixedSize
@@ -187,7 +182,7 @@ Item {
             visible: text.length>0
             text: notice.subtitle
             font.family: numbers.name
-            font.pixelSize: notice.docked ? (notice.light ? 15 : 18) : notice.light ? 11 : 13
+            font.pixelSize: notice.docked ? 18 : 13
             font.letterSpacing: 3
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter

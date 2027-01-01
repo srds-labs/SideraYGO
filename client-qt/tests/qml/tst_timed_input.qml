@@ -189,8 +189,29 @@ Item {
                 tryCompare(layer,"tableDisplay","phase")
                 compare(banner.text,"抽卡阶段")
                 verify(s.request.serial===undefined)
-                tryVerify(()=>item("chainDecline").visible)
+                tryVerify(()=>item("chainDecline").visible && item("chainDecline").enabled)
                 verify(!banner.playing)
+                mouseClick(item("chainDecline"))
+                tryVerify(()=>s.request.serial===undefined)
+                // 随机破坏和移入墓地紧接到达，先在手牌原位亮完。
+                const selected=client.scene.ownHand[1].instance
+                send("51010100020100")
+                send("32a3a95705000201000010000141000000")
+                tryCompare(layer,"tableDisplay","random")
+                const highlight=layer.flights.find(f=>f.randomSelection)
+                const travel=findChild(highlight,"cardFlightTravel")
+                travel.pause()
+                compare(highlight.instance,selected)
+                compare(highlight.duration,220)
+                verify(!highlight.presentedCard.effectActive)
+                verify(findChild(highlight.presentedCard,"cardFlash").active)
+                wait(270)
+                compare(client.scene.ownHand.length,5)
+                compare(client.scene.ownGrave.length,0)
+                travel.resume()
+                tryVerify(()=>client.scene.ownGrave.length===1)
+                compare(client.scene.ownGrave[0].instance,selected)
+                verify(!layer.flights.some(f=>f.randomSelection))
             } finally {s.leave();s.chainMode=oldMode}
         }
         function test_sequentialTargetsAndResults() {
@@ -307,7 +328,10 @@ Item {
                 tryVerify(()=>s.request.serial===undefined)
             } finally {s.leave();s.chainMode=oldMode}
         }
-        function test_answerDuringPresentation() {
+        function test_answerDuringPresentation_data() {
+            return [{tag:"phases",phases:true},{tag:"dice",phases:false}]
+        }
+        function test_answerDuringPresentation(data) {
             client.enableHome()
             const session=client.session
             const send=hex=>testDriver.roomPacket(1,hex)
@@ -328,8 +352,41 @@ Item {
                 tryVerify(()=>session.info.gameNumber===1 && !findChild(ui.contentItem,"homeTransition").moving,5000)
                 session.chainMode=3
                 testDriver.enablePracticeAnimations()
-                // 计时先确认。即使骰子暂停超过标称时长，询问也要等实际退场。
+                if(data.phases) {
+                    // 即使计时先到，六个阶段也要逐段播放。暂停第一段验证按实际退场放行。
+                    const banner=animations.tableBanner, ribbon=findChild(banner,"ribbonTimeline")
+                    const phases=["DRAW PHASE","STANDBY PHASE","MAIN PHASE 1","BATTLE PHASE","MAIN PHASE 2","END PHASE"]
+                    for(const code of ["0100","0200","0400","0800","0001","0002"])send("29"+code)
+                    clock()
+                    send("5a0001a3a95705")
+                    send("10000101"+"00".repeat(10)+"a3a957050002000000000000")
+                    tryCompare(animations,"tableDisplay","phase")
+                    tryCompare(banner,"opacity",1)
+                    ribbon.pause()
+                    animations.dismissPhase()
+                    wait(430)
+                    compare(session.info.timePlayer,0)
+                    compare(session.info.ownTime,5)
+                    compare(banner.subtitle,phases[0])
+                    verify(banner.playing && banner.visible)
+                    ribbon.resume()
+                    for(const caption of phases) {
+                        tryCompare(banner,"subtitle",caption)
+                        compare(banner.duration,400)
+                        verify(client.scene.ownHand.length===0 && !decline.visible)
+                    }
+                    tryVerify(()=>decline.visible && decline.enabled)
+                    verify(!banner.playing && session.info.ownTime<5)
+                    compare(client.scene.ownHand.length,1)
+                    mouseClick(decline)
+                    tryVerify(()=>session.request.serial===undefined)
+                    compare(session.info.timePlayer,-1)
+                    return
+                }
                 send("290400")
+                tryCompare(animations,"tableDisplay","phase")
+                tryVerify(()=>!animations.tableBanner.playing)
+                // 单独检查掷骰开始时收到 5 秒计时，阶段内扣时由 phases 覆盖。
                 send("5a0001a3a95705")
                 send("830003010203")
                 clock()

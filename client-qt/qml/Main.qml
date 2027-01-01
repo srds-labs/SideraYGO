@@ -1780,6 +1780,7 @@ ApplicationWindow {
             if(diceFlights.length)return "dice"
             if(gestureResult)return "gesture"
             if(targetHints.length)return "target"
+            if(flights.some(f=>f.randomSelection))return "random"
             if(flights.some(f=>f.activationReveal || f.motion==="showCard"))return "card"
             if(tableBanner.playing && tableBanner.resultKind)return tableBanner.opening ? "opening" : "result"
             if(tableBanner.playing && tableBanner.phase)return "phase"

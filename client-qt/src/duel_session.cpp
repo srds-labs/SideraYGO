@@ -69,7 +69,6 @@ int liveWait(const QByteArray& body,int duration,int moves=1) {
     case 110: return qMin(duration,120);
     case 91: case 92: case 100: // LP 滚动在计分板上独立完成
         return qMin(duration,100);
-    case 81: return qMin(duration,80);
     case 101: case 102: return 0;
     case 2: case 60: case 62: case 64: case 70: // 提示、召唤和发动
     case 130: case 131: case 133: case 160: // 随机结果和回合计数
@@ -661,12 +660,11 @@ void DuelSession::setTableDisplay(const QString& kind) {
 bool DuelSession::waitsForDisplay(quint8 op,const QByteArray& body) const {
     if(!presentationEnabled_ || tableDisplay_.isEmpty())return false;
     const int msg=op==1 && !body.isEmpty()?quint8(body[0]):-1;
-    // 场上原地光效只挡后续亮牌。阶段之间可以接续，但询问不能截断播报。
     // 发起手牌和更新回合可与开局横幅并行，下一条中央提示或询问等它退场。
     if(tableDisplay_=="opening")return msg!=90 && msg!=40;
     if(tableDisplay_=="source")return msg==31;
-    if(tableDisplay_=="phase")return isDuelPrompt(msg) || msg==1 || op==3 || op==4;
-    // 每条结果独立播完。连续的相同结果也不能截断上一条，计时确认和聊天不走此队列。
+    // 阶段播报、随机选中和中央结果都等实际退场交帧，读秒时也不被下一条动作截断。
+    // 计时确认和聊天不走此队列。
     return true;
 }
 void DuelSession::deckFacesReady() {
@@ -1516,15 +1514,11 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
         // 战斗内部步骤不播报，也不延迟响应。直接进入战斗步骤时仍播报一次。
         const int phase=state_.phase;
         if(phase==0x20 || phase==0x40 || phase==0x80 || (phase==0x10 && (before.phase & 0xf8)))return events;
-        // 只保留入场和短暂的阅读时间，余下的淡出可由下一次询问接替。
-        QVariantMap phaseEvent{{"kind","banner"},{"style","phase"},{"duration",480},
+        // 六个阶段共用完整时长。录像在播放时按倍速缩放一次。
+        QVariantMap phaseEvent{{"kind","banner"},{"style","phase"},{"duration",400},
             {"phase",state_.phase},{"previousPhase",before.phase},{"text",info.value("phaseName")},
             {"turn",state_.turn},{"turnPlayer",info.value("turnPlayer")}};
-        if(interactive) {
-            phaseEvent["duration"]=400;
-            phaseEvent["tableTiming"]=true;
-        }
-        if(livePlayer())phaseEvent["hold"]=!interactive || !before.phase ? 180 : 140;
+        if(interactive)phaseEvent["tableTiming"]=true;
         events.append(phaseEvent);
     } else if(msg==110 || msg==111) {
         // 宣言后可能无效、回卷或更换对象。只按伤害计算帧中的双方位置演出碰撞。
@@ -1698,6 +1692,7 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             }
             QVariantMap hint{{"kind",msg==83?"target":"highlight"},{"from",pos},{"to",pos},{"card",card},{"fromCard",card},
                 {"duration",duration},{"delay",delay}};
+            if(msg==81)hint["randomSelection"]=true;
             if(tableTarget)hint["tableTarget"]=true;
             if(slide)hint["travel"]=80;
             if(msg==83 && livePlayer())hint["hold"]=tableTarget?120:l==2?60:duration-16;

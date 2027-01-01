@@ -77,7 +77,7 @@ Item {
     }
     property real phaseUnit: 1
     readonly property bool phaseVisible: banner.phase && banner.visible
-    function dismissPhase() { if (banner.phase) banner.clear() }
+    function dismissPhase() { if (banner.phase && banner.interruptible) banner.clear() }
     property double hintedZones: 0
     Timer {id: zoneHintTimer;interval: 667;onTriggered: animationSurface.hintedZones=0}
     readonly property int activeCount: flights.length
@@ -433,7 +433,7 @@ Item {
         }
         if(event.kind === "chainSolve") return
         if(event.kind === "zones") {hintedZones=event.mask;zoneHintTimer.interval=event.duration || 200;zoneHintTimer.restart();return}
-        if(banner.phase && ["showCard","rps","dice","reveal","attack"].includes(event.kind))banner.clear()
+        if(["showCard","rps","dice","reveal","attack"].includes(event.kind))dismissPhase()
         if(event.kind === "showCard") {
             if(!event.card || !event.card.code) return
             const show=showCardComponent.createObject(animationSurface,{card:displayCard(event.card),style:event.style || "activate",
@@ -482,7 +482,7 @@ Item {
         if (event.kind==="target" || (event.kind==="highlight" && [4,8].includes(event.from.location) && instance)) {
             const hint=fieldHintComponent.createObject(animationSurface,{
                 instance:instance,sourceLocation:event.from,motion:event.kind,duration:event.duration || 167,
-                tableTarget:!!event.tableTarget,travel:event.travel || 0,
+                randomSelection:!!event.randomSelection,tableTarget:!!event.tableTarget,travel:event.travel || 0,
                 delay:event.delay || 0,rate:rate})
             flights=flights.concat([hint])
             return
@@ -503,6 +503,7 @@ Item {
             from: entryDraw ? entryPoint(event.from, from) : motionPoint(event.from,from),
             to: entryDraw ? entryPoint(event.to, to) : motionPoint(event.to,to,event.kind), instance: instance,
             sourceLocation:event.from, destinationLocation:event.to, moveClock:clock, fromReveal:!!shown,
+            randomSelection: !!event.randomSelection,
             initialCard: displayCard(event.fromCard), destination: event.card,
             duration: event.duration || 167, delay: event.delay || 0, motion: event.kind,
             opponentSource: event.from.player===1 && event.from.location===2,
@@ -623,6 +624,7 @@ Item {
             required property string motion
             required property int duration
             required property int delay
+            property bool randomSelection:false
             property bool tableTarget:false
             property int travel:0
             property bool departed:false
@@ -750,7 +752,8 @@ Item {
                     && flight.targetBack && flight.progress<1 ? flight.initialCard
                 : (flight.motion==="shuffleHand" || flight.motion==="shuffleSet") && flight.progress<0.8 ? flight.initialCard
                 : flight.showingFinal || flight.closingReveal ? flight.finalCard : flight.initialCard
-            effectActive: flight?.motion==="highlight"
+            effectActive: false
+            flashProgress: flight?.motion==="highlight" ? flight.progress : -1
             Loader {
                 objectName: "flightGlints"
                 anchors.fill: parent
@@ -820,6 +823,7 @@ Item {
             property bool departed:false
             // 已经摊开的卡在各自原位等待起飞，不再回到牌堆。
             property bool fromReveal: false
+            property bool randomSelection: false
             readonly property bool waitingInPile: !fromReveal && !departed && [1,64].includes(sourceLocation?.location)
             property int instance: 0
             // 批量堆墓时，排队的牌只参与计数与定位。在实际出发的同一帧创建卡面。

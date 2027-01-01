@@ -1089,7 +1089,7 @@ private slots:
                 QByteArray::fromHex("5b00b0040000"),QByteArray::fromHex("5e00401f0000")})));
             s.playReplay(false);
             while(s.replayPosition()<s.replayLength())s.stepReplay();
-            const QList<int> normal{500,500,480,167,167,383,167};
+            const QList<int> normal{500,500,400,167,167,383,167};
             QCOMPARE(animations.size(),normal.size());
             for(int i=0;i<normal.size();++i)
                 QCOMPARE(animations[i][0].toMap()["duration"].toInt(),qRound(normal[i]/speed));
@@ -4493,11 +4493,10 @@ private slots:
         QCOMPARE(times.size(),2);
         QCOMPARE(first["duration"].toInt(),400);
         QCOMPARE(second["duration"].toInt(),400);
-        QCOMPARE(first["hold"].toInt(),180);
-        QCOMPARE(second["hold"].toInt(),140);
-        // 无计时包时仍留一段可读的入场时间，动画尾段不延迟操作。
-        QVERIFY(times[1]-times[0]>=175 && times[1]-times[0]<260);
-        QVERIFY(promptTime-times[1]>=135 && promptTime-times[1]<220);
+        QVERIFY(!first.contains("hold") && !second.contains("hold"));
+        // 连续阶段与下一条询问都等完整播报，不额外追加一次等待。
+        QVERIFY(times[1]-times[0]>=395 && times[1]-times[0]<480);
+        QVERIFY(promptTime-times[1]>=395 && promptTime-times[1]<480);
         QVERIFY(s.answer(s.request()["serial"].toInt(),{0}));
         events.clear();
         peer->write(wire::packet(1,QByteArray::fromHex("290800"))
@@ -4510,7 +4509,7 @@ private slots:
         QCOMPARE(events.size(),1);
         QCOMPARE(events.first()[0].toMap()["phase"].toInt(),8);
         QCOMPARE(events.first()[0].toMap()["duration"].toInt(),400);
-        QCOMPARE(events.first()[0].toMap()["hold"].toInt(),140);
+        QVERIFY(!events.first()[0].toMap().contains("hold"));
         QVERIFY(s.answer(s.request()["serial"].toInt(),{0}));
         events.clear();
         for(const auto& phase:{"290001","290002","2800","290100"})peer->write(wire::packet(1,QByteArray::fromHex(phase)));

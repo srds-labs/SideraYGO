@@ -6,20 +6,18 @@ Item {
     required property real unit
     required property string heading
     required property string caption
-    required property bool light
     required property real slide
     property int code: 0
     property bool away: false
-    property int firstTurn: 0
     readonly property bool battle: code === 8 || code === 16
     readonly property int digit: code === 4 ? 1 : code === 256 ? 2 : 0
     readonly property color owner: away ? "#ff9fb8" : "#96e7ff"
     readonly property color accent: battle ? "#ffd495" : owner
     readonly property color base: battle ? "#382a2a" : away ? "#32263f" : "#0d2a49"
     readonly property color mist: battle ? "#fba746" : away ? "#eb7596" : "#5dc4fb"
-    readonly property real travel: (away ? -1 : 1)*slide*(light ? 34 : 96)*unit
-    implicitWidth: (light ? 382 : 496)*unit
-    implicitHeight: (light ? (firstTurn ? 70 : 61) : 76)*unit
+    readonly property real travel: (away ? -1 : 1)*slide*34*unit
+    implicitWidth: 382*unit
+    implicitHeight: 61*unit
 
     // 光面只在切换阶段、视角或尺寸时重绘，扫过时只移动场景图节点。
     Canvas {
@@ -31,10 +29,8 @@ Item {
         }
         readonly property color mist: band.mist
         readonly property color owner: band.owner
-        readonly property bool light: band.light
         onMistChanged: requestPaint()
         onOwnerChanged: requestPaint()
-        onLightChanged: requestPaint()
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onVisibleChanged: if (visible) requestPaint()
@@ -67,10 +63,10 @@ Item {
                 ctx.transform(1,0,-0.445,1,0.223*h,0)
                 const facet=ctx.createLinearGradient(0.09*w,0,0.19*w,0)
                 facet.addColorStop(0,Qt.alpha(mist,0))
-                facet.addColorStop(1,Qt.alpha(mist,light ? 0.10 : 0.23))
+                facet.addColorStop(1,Qt.alpha(mist,0.10))
                 ctx.fillStyle=facet
                 ctx.fillRect(0.09*w,0,0.10*w,h)
-                ctx.fillStyle=Qt.alpha(mist,light ? 0.22 : 0.5)
+                ctx.fillStyle=Qt.alpha(mist,0.22)
                 ctx.fillRect(0.23*w,0,band.unit,h)
                 ctx.restore()
             }
@@ -95,14 +91,6 @@ Item {
         x: (band.width-width)/2+band.travel
         anchors.verticalCenter: parent.verticalCenter
         spacing: 2*band.unit
-        Text {
-            objectName: "phaseTurnLine"
-            visible: band.firstTurn>0
-            anchors.horizontalCenter: parent.horizontalCenter
-            text: "第 "+band.firstTurn+" 回合 · "+(band.away ? "对方" : "我方")
-            color: band.owner; font.weight: Font.Medium
-            font.pixelSize: Math.round(12*band.unit); font.letterSpacing: band.unit
-        }
         Row {
             id: title
             anchors.horizontalCenter: parent.horizontalCenter
@@ -114,7 +102,7 @@ Item {
                 id: name
                 objectName: "phaseTitle"
                 text: band.digit ? "主要阶段" : band.heading
-                font.pixelSize: Math.round((band.light ? 25 : band.battle ? 34 : 33)*band.unit)
+                font.pixelSize: Math.round(25*band.unit)
                 font.weight: Font.Bold; font.letterSpacing: 1.5*band.unit
                 color: "#f4faff"
                 style: Text.Raised; styleColor: "#900b1c33"
@@ -124,12 +112,11 @@ Item {
                 anchors.verticalCenter: name.verticalCenter
                 text: band.digit
                 font.family: "Arial"; font.weight: Font.ExtraBold
-                font.pixelSize: Math.round(name.font.pixelSize*1.08)
+                font.pixelSize: name.font.pixelSize
                 color: band.accent
             }
         }
         Row {
-            visible: !band.firstTurn
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 9*band.unit
             component Rule: Rectangle {
@@ -143,6 +130,7 @@ Item {
             }
             Rule {}
             Text {
+                objectName: "phaseCaption"
                 text: band.caption
                 font.family: "Segoe UI"; font.pixelSize: Math.round(10*band.unit)
                 font.letterSpacing: 2.4*band.unit; font.weight: Font.DemiBold

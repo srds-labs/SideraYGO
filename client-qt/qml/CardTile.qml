@@ -44,7 +44,8 @@ AbstractButton {
     readonly property bool effectQuestion: !!cardData.instance && client.session.request.highlightInstance === cardData.instance
     property bool traceable: true
     property bool effectActive: trace ? traceable && trace.traceInstance===cardData.instance
-        : fieldHint?.motion === "highlight" || (cardData.effectActive === true && client.session.active)
+        : cardData.effectActive === true && client.session.active
+    property real flashProgress: fieldHint?.motion==="highlight" ? (fieldHint.progress ?? 0) : -1
     property color edgeColor: "#354254"
     readonly property real markerScale: Math.min(width/80, height/(80*254/177))
     readonly property bool operable: selectable && !chosen && !activatable && !selectingCandidate
@@ -253,6 +254,22 @@ AbstractButton {
                 else if (tile.operable) Rim.operable(ctx, w, h, Theme.operable)
                 if (tile.hoverRim) Rim.hover(ctx, w, h, inset ? 2.5 : 0)
             }
+        }
+    }
+    // 随机选中与指示物只亮一次，跟随消息自身的进度，不复用连锁流光。
+    Loader {
+        objectName: "cardFlash"
+        anchors.fill: parent
+        active: tile.flashProgress>=0
+        enabled: false
+        z: 2
+        sourceComponent: Rectangle {
+            readonly property real t: tile.flashProgress
+            opacity: Math.max(0,Math.min(1,t/0.18,(1-t)/0.62))
+            color: Qt.alpha(Theme.gold,0.3)
+            border.color: "#fff2bf"
+            border.width: Math.max(1,2.5*tile.markerScale)
+            radius: 3*tile.markerScale
         }
     }
     Loader {
