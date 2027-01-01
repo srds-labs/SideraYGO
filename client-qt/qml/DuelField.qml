@@ -123,6 +123,12 @@ Item {
         }
         return false
     }
+    // 索引 0 在最底层，往右露边。宿主与整叠素材合计最多额外占 9 像素。
+    function materialOffset(count, index, defense) {
+        const half = Math.min(4.5, count * 2.25)
+        if (index < 0) return defense ? 0 : -half
+        return half * (1 - 2 * index / Math.max(1, count))
+    }
     function pointFor(location, target) {
         const p = location.player, l = location.location & 0x7f, s = location.sequence
         let x, y
@@ -136,15 +142,22 @@ Item {
         else if(l === 16) { x = p === 0 ? 820 : 52; y = p === 0 ? 424 : 168 }
         else if(l === 32) { x = p === 0 ? 820 : 52; y = 296 }
         else return null
+        const overlay = (location.location & 128) !== 0
+        if (l === 4 || (l === 8 && s < 5)) {
+            const row = l === 4 ? (p ? scene.opponentMonsters : scene.ownMonsters)
+                                : (p ? scene.opponentSpells : scene.ownSpells)
+            const host = s >= 5 ? scene.extraMonsters?.[p ? 6 - s : s - 5] : row?.[s]
+            const index = overlay ? (location.sub ?? location.position ?? 0) : -1
+            x += materialOffset(Math.max(host?.overlayCards?.length || 0, index + 1), index,
+                                l === 4 && (location.position & 12))
+        }
         const isPile = [1,16,32,64].indexOf(l) >= 0
         const key = (p === 0 ? "own" : "opponent") + ({1:"Deck",16:"Grave",32:"Banished",64:"Extra"})[l]
         const count = location.count ?? (scene[key] || []).length
         const depth = isPile ? Geometry.stackDepth(count, 113) : 0
         const lift = Geometry.stackLift(depth, x + 64, y + 64, tiltDegrees, cameraDistance)
         const h = (isPile ? 113 : 116) * lift.scale, w = h * (isPile ? Geometry.sleeveAspectRatio() : 177 / 254)
-        const overlay = (location.location & 128) !== 0
-        const offset = overlay ? 3*((location.sub === undefined ? location.position : location.sub)+1) : 0
-        const cx = x + 64 + lift.x-offset, cy = y + 64 + lift.y+offset
+        const cx = x + 64 + lift.x, cy = y + 64 + lift.y
         const angle = (p === 1 ? 180 : 0) - (l===32 || !overlay && l === 4 && (location.position & 12) ? 90 : 0)
         function project(rotation, centerX=cx, centerY=cy, width=w, height=h) {
             const flat = Geometry.rectangle(centerX-width/2,centerY-height/2,width,height,rotation)
@@ -396,12 +409,14 @@ Item {
                                         required property var modelData
                                         required property int index
                                         height: 116;width: height*177/254
-                                        x: (128-width)/2-(index+1)*3;y: (128-height)/2+(index+1)*3
+                                        x: (128-width)/2 + field.materialOffset(materialStack.count, index, false)
+                                        y: (128-height)/2
                                         rotation: materialStack.opponent?180:0;compact: true
                                         backIndex: Theme.backIndex(materialStack.opponent ? 1 : 0, 128, cardData)
                                         cardData: Object.assign({},client.cardInfo(modelData.code),modelData)
                                         fieldHint: field.hintFor(modelData.instance)
                                         visible: field.movingInstances.indexOf(modelData.instance)<0
+                                        Rectangle { anchors.fill: parent; z: 5; color: "#3008182d" }
                                         onClicked: field.cardActivated(modelData.instance,this)
                                     }
                                 }
@@ -419,7 +434,7 @@ Item {
                                             required property int index
                                             readonly property real lift: fieldCard.strike?.lean || 0
                                             anchors.centerIn: parent
-                                            anchors.horizontalCenterOffset: fieldCard.advanceX+2+lift*5
+                                            anchors.horizontalCenterOffset: fieldCard.anchors.horizontalCenterOffset+fieldCard.advanceX+2+lift*5
                                             anchors.verticalCenterOffset: fieldCard.advance+3+lift*9
                                             width: fieldCard.width+index*(2+lift*3)
                                             height: fieldCard.height+index*(2+lift*3)
@@ -434,7 +449,7 @@ Item {
                                         readonly property real progress: fieldCard.charging ? (strike?.flow || 0) : 0
                                         readonly property real travel: Math.min(350, (strike?.distance || 0)+60)
                                         anchors.centerIn: parent
-                                        anchors.horizontalCenterOffset: fieldCard.advanceX-(width*.5-122)*Math.cos(strike?.heading || 0)
+                                            anchors.horizontalCenterOffset: fieldCard.anchors.horizontalCenterOffset+fieldCard.advanceX-(width*.5-122)*Math.cos(strike?.heading || 0)
                                         anchors.verticalCenterOffset: fieldCard.advance-(width*.5-122)*Math.sin(strike?.heading || 0)
                                         rotation: (strike?.heading || 0)*180/Math.PI
                                         width: visible ? travel+122 : 0
@@ -459,6 +474,7 @@ Item {
                                             readonly property var strike: fieldCard.strike
                                             readonly property real lag: (2-index)*Math.min(42,(strike?.distance || 0)*0.17)*Math.min(1,(strike?.drive || 0)*3)
                                             anchors.centerIn: parent
+                                            anchors.horizontalCenterOffset: fieldCard.anchors.horizontalCenterOffset
                                             width: fieldCard.width; height: fieldCard.height
                                             rotation: fieldCard.rotation; scale: fieldCard.scale
                                             cardData: fieldCard.cardData; compact: true; enabled: false
@@ -474,6 +490,9 @@ Item {
                                         id: fieldCard
                                         backIndex: Theme.backIndex(materialStack.opponent ? 1 : 0, zoneRow.modelData.location, cardData)
                                         anchors.centerIn: parent
+                                        anchors.alignWhenCentered: materialStack.count === 0
+                                        anchors.horizontalCenterOffset: field.materialOffset(materialStack.count, -1,
+                                            zoneRow.modelData.location === 4 && slotCell.modelData.defensePosition)
                                         onHoveredChanged:{
                                             if(!hovered) {
                                                 if(field.hoveredCenterCard===fieldCard)field.hoveredCenterCard=null
@@ -546,6 +565,7 @@ Item {
                                 }
                                 CardStatus {
                                     id: fieldStatus
+                                    hostHovered: fieldCard.hovered
                                     onMaterialsRequested: field.interaction?.browseMaterials(cardData.instance,opponent ? 1 : 0)
                                     opacity: fieldCard.charging ? 1-fieldCard.strike.lean : Math.max(0,1-fieldCard.impact/12)
                                     z: 1 // 冲刺卡重新挂回格子后，攻守数值仍在卡面上方。
@@ -835,6 +855,7 @@ Item {
                         }
                         Text {anchors.centerIn: parent;visible: parent.slotCard.zoneDisabled===true;text: "╳";color: "#9ba8b2";font.pixelSize: 100}
                         FieldCard {
+                            id: spellCard
                             anchors.centerIn: parent; height: 116; width: height * 177 / 254
                             cardData: parent.slotCard
                             backIndex: Theme.backIndex(parent.player, 8, cardData)
@@ -849,6 +870,7 @@ Item {
                         }
                         CardStatus {
                             id: spellStatus
+                            hostHovered: spellCard.hovered
                             onMaterialsRequested: field.interaction?.browseMaterials(cardData.instance,opponent ? 1 : 0)
                             anchors.fill: parent
                             cardData: parent.slotCard

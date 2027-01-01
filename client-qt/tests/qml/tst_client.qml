@@ -3557,7 +3557,39 @@ Item {
             const a=board.field.pointFor({player:0,location:132,sequence:2,sub:0,position:1},board)
             const b=board.field.pointFor({player:0,location:132,sequence:2,sub:4,position:8},board)
             compare(a.rotation,0);compare(b.rotation,0)
-            verify(b.center.x<a.center.x);verify(b.center.y>a.center.y)
+            verify(b.center.x<a.center.x);fuzzyCompare(b.center.y,a.center.y,0.01)
+        }
+        function test_overlayStackMatchesFieldPose() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const layers=Array.from({length:10},(_,i)=>({code:10045474,instance:960+i,location:128}))
+            for (const opponent of [false,true]) for (const defense of [false,true]) {
+                const player=opponent ? 1 : 0
+                const host={code:84013237,instance:950,known:true,defensePosition:defense,
+                            type:0x800021,overlayCount:layers.length,overlayCards:layers}
+                const row=[{empty:true},host,{empty:true},{empty:true},{empty:true}]
+                board.field.scene=opponent ? {opponentMonsters:row} : {ownMonsters:row}
+                const card=findChild(board.field,"card-950")
+                const slot=findChild(board.field,"fieldSlot-"+player+"-4-1")
+                const center=item=>item.mapToItem(slot,item.width/2,item.height/2)
+                const origin=center(card)
+                fuzzyCompare(origin.x,defense ? 64 : 59.5,0.01)
+                let previous=59.5
+                for(let i=layers.length-1;i>=0;--i) {
+                    const tile=findChild(board.field,"card-"+layers[i].instance)
+                    compare(tile.rotation,opponent ? 180 : 0)
+                    const current=center(tile)
+                    verify(current.x>previous && current.x<=68.51)
+                    fuzzyCompare(current.x,68.5-0.9*i,0.01)
+                    fuzzyCompare(current.y,origin.y,0.01)
+                    const pose=board.field.pointFor({player:player,location:132,sequence:1,sub:i},slot)
+                    fuzzyCompare(pose.center.x,current.x,0.01)
+                    fuzzyCompare(pose.center.y,current.y,0.01)
+                    previous=current.x
+                }
+                const pose=board.field.pointFor({player:player,location:4,sequence:1,position:defense?4:1},slot)
+                fuzzyCompare(pose.center.x,origin.x,0.01)
+                fuzzyCompare(pose.center.y,origin.y,0.01)
+            }
         }
         function test_legacyPresentationsReleaseTheirItems() {
             const animation=createTemporaryObject(animationComponent,ui.contentItem,
@@ -5511,6 +5543,38 @@ Item {
             field.fieldHints=[]
             field.chainLinks=[]
             verify(!current(991).active)
+        }
+        function test_overlayButtonFollowsCardHover() {
+            const board=createTemporaryObject(boardFixture,ui.contentItem)
+            const host={code:84013237,instance:990,known:true,type:0x800021,attack:2500,defense:2000,
+                overlayCount:2,overlayCards:[{code:10045474,instance:993},{code:46986414,instance:994}]}
+            board.field.scene={ownMonsters:[{empty:true},{empty:true},host,{empty:true},{empty:true}]}
+            const card=findChild(board.field,"card-990")
+            const badge=findChild(board.field,"viewMaterials-990")
+            const stats=findChild(board.field,"fieldStats-990")
+            waitForRendering(badge)
+            mouseMove(board,50,80)
+            tryCompare(badge,"expansion",0)
+            const right=()=>badge.mapToItem(stats.parent,badge.width,0).x
+            const edge=right(), compact=badge.width
+            verify(compact<stats.width/2)
+            verify(badge.mapToItem(stats.parent,0,badge.height).y<stats.y)
+            mouseMove(card,card.width/2,card.height/3)
+            tryCompare(badge,"expansion",1)
+            verify(!badge.containsMouse && badge.width>=stats.width*stats.scale)
+            fuzzyCompare(right(),edge,0.01)
+            mouseClick(card,card.width/2,card.height/3)
+            verify(!board.control.pileView.opened)
+            mouseMove(badge,6,badge.height/2)
+            tryCompare(badge,"highlight",1)
+            compare(badge.expansion,1)
+            mouseClick(badge,6,badge.height/2)
+            tryCompare(board.control.pileView,"opened",true)
+            compare(board.control.pileView.entries.length,2)
+            mouseMove(board,50,80)
+            tryCompare(badge,"expansion",0)
+            compare(badge.width,compact)
+            fuzzyCompare(right(),edge,0.01)
         }
         function test_viewOverlayFromCount() {
             const board=createTemporaryObject(boardFixture,ui.contentItem)

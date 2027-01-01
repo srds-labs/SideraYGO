@@ -67,7 +67,7 @@ qt_add_qml_module(SideraYGO
     qml/ImpermanenceColumn.qml
     qml/HistoryEntry.qml qml/HistoryCard.qml qml/HistoryBranches.qml
     qml/DiceRoll.qml qml/OpeningDuel.qml qml/OpeningCard.qml qml/OpeningArt.js
-    qml/ConnectionDialog.qml qml/RoomDirectory.qml qml/HomeRoomBar.qml qml/MyCardDialog.qml qml/MyCardMonth.qml qml/PracticeOpeningDialog.qml qml/DeckStorageBox.qml qml/DeckTitle.qml qml/ResponseDialog.qml qml/DuelInteraction.qml qml/CardStatus.qml qml/TimingControls.qml qml/DuelStatusPanel.qml qml/DuelAnimations.qml qml/AttackEffects.js qml/FieldPrompt.qml qml/ControlIcon.qml
+    qml/ConnectionDialog.qml qml/RoomDirectory.qml qml/HomeRoomBar.qml qml/MyCardDialog.qml qml/MyCardMonth.qml qml/PracticeOpeningDialog.qml qml/DeckStorageBox.qml qml/DeckTitle.qml qml/ResponseDialog.qml qml/DuelInteraction.qml qml/CardStatus.qml qml/MaterialButton.qml qml/TimingControls.qml qml/DuelStatusPanel.qml qml/DuelAnimations.qml qml/AttackEffects.js qml/FieldPrompt.qml qml/ControlIcon.qml
     qml/Theme.js qml/AstralGlass.qml qml/UiButton.qml qml/ClientUpdateCheck.qml qml/IconAction.qml qml/NumberStepper.qml qml/HomeHeader.qml qml/HomeIcon.qml qml/HomeActionButton.qml qml/DeckProjection.qml qml/DeckCaseButton.qml qml/DeckBoxPicker.qml qml/ChatPanel.qml qml/ChatMessage.qml qml/MetricBadge.qml qml/CardGeometry.js qml/CardPile.qml qml/AnimatedDialog.qml qml/FieldGrid.qml qml/CardActivity.qml qml/CardRim.js qml/SelectionOutline.qml qml/AccountAvatar.qml qml/AccountRating.qml qml/DeckEditorDialog.qml
     qml/CardFace.qml qml/DeckThumbnail.qml
     qml/DeckQuickHints.qml qml/DeckAction.qml qml/DeckZoneBand.qml qml/DeckZoneIcon.qml qml/DeckDivider.qml qml/DeckGlow.qml

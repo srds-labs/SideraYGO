@@ -5,6 +5,7 @@ Item {
     id: cardStatus
     property var cardData: ({})
     signal materialsRequested()
+    property bool hostHovered: false
     property bool monsterZone: true
     property bool opponent: false
     property int pendulumSide: -1
@@ -110,54 +111,28 @@ Item {
             }
         }
     }
-    MetricBadge {
-        id: materials
-        readonly property int count: cardStatus.cardData.overlayCount || 0
+    Loader {
+        id: materialEntry
         // 里侧宿主的身份可能未知，已公开的叠放素材仍可查看。
-        visible: count > 0 && (cardStatus.visibleStatus || !!cardStatus.cardData.overlayCards?.length)
-        x: cardStatus.along(parent.width - width, width)
-        y: cardStatus.fromTitle(seal.visible || newName.visible ? 25 : 0, height)
-        textSize: 15
-        horizontalPadding: 6
-        border.color: materialButton.containsMouse ? "#bdeaff" : "#6095cfff"
-        Row {
-            spacing: 4
-            Item {
-                width: 15; height: 15
-                anchors.verticalCenter: parent.verticalCenter
-                Rectangle {
-                    x: 1; y: 2; width: 9; height: 12; radius: 1.5
-                    rotation: -16
-                    color: "#376798"
-                    border.color: "#89caff"
-                }
-                Rectangle {
-                    x: 5; y: 1; width: 10; height: 13; radius: 1.5
-                    color: "#15345a"
-                    border.color: "#bdeaff"
-                }
-            }
-            Text {
-                objectName: "fieldMaterials-" + (cardStatus.cardData.instance || 0)
-                text: materials.count
-                font.family: materials.numberFamily
-                font.pixelSize: materials.textSize
-                font.weight: Font.DemiBold
-                color: "#bdeaff"
-                Accessible.name: "超量素材 " + text
+        readonly property bool browsable: !!cardStatus.cardData.overlayCards?.length
+        active: cardStatus.cardData.overlayCount > 0 && (cardStatus.visibleStatus || browsable)
+        visible: active
+        readonly property real inset: changes.visible ? changes.inset + changes.height + 2
+            : stats.visible ? stats.height * stats.scale + 2 : scaleBadge.visible ? scaleBadge.height + 2 : 2
+        anchors.fill: parent
+        sourceComponent: Item {
+            MaterialButton {
+                instance: cardStatus.cardData.instance || 0
+                count: cardStatus.cardData.overlayCount || 0
+                enabled: materialEntry.browsable
+                hostHovered: cardStatus.hostHovered
+                statsWidth: stats.visible ? stats.width * stats.scale : 0
+                numberFamily: stats.numberFamily
+                x: (parent.width + fullWidth) / 2 - width
+                y: cardStatus.opponent ? materialEntry.inset : parent.height - materialEntry.inset - height
+                onRequested: cardStatus.materialsRequested()
             }
         }
-    }
-    MouseArea {
-        id: materialButton
-        objectName: "viewMaterials-" + (cardStatus.cardData.instance || 0)
-        anchors.fill: materials
-        visible: materials.visible && !!cardStatus.cardData.overlayCards?.length
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        Accessible.role: Accessible.Button
-        Accessible.name: "查看超量素材 " + materials.count + " 张"
-        onClicked: cardStatus.materialsRequested()
     }
     Loader {
         id: seal
