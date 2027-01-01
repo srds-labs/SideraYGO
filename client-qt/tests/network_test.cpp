@@ -1314,6 +1314,16 @@ private slots:
         QCOMPARE(dice["duration"].toInt()-dice["settle"].toInt()-80,400);
         QCOMPARE(events[2][0].toMap()["text"].toString(),QStringLiteral("投掷硬币：正面 · 正面 · 反面 · 反面 · 正面"));
         for(int i:{1,2,3})QCOMPARE(events[i][0].toMap()["duration"].toInt(),680);
+        // 含「已选择：」前缀的 22 字仍属短句，第 23 字起多留 200 毫秒。
+        s.description=[](quint32 size){return QString(size,QChar(0x5361));};
+        for(int size:{18,19,40}) {
+            events.clear();
+            peer->write(wire::packet(1,QByteArray::fromHex("020401")+wire::integer(size)));
+            QTRY_COMPARE(events.size(),1);
+            const auto selection=events.first()[0].toMap();
+            QCOMPARE(selection["text"].toString().size(),size+4);
+            QCOMPARE(selection["duration"].toInt()-100-180,size==18?400:600);
+        }
     }
     void attackCollidesOnlyAtBattleCalculation() {
         const auto declare=QByteArray::fromHex("6e0004000101040001");

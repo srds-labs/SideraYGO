@@ -1842,8 +1842,8 @@ QVariantList DuelSession::visualEvents(const QByteArray& message,const DuelState
             const auto text=event.value("text").toString();
             if(interactive && msg==4)event["duration"]=420;
             else if(interactive && (msg==2 || msg==130 || msg==131)) {
-                // 入场 100、退场 180 都不计入文字停稳时间。长句沿用原来的读秒。
-                const int readMs=msg!=130 && text.size()>22?(msg==2?1170:1020):400;
+                // 入场 100、退场 180 另计。长选择留 600 毫秒，投币仍按整组计时。
+                const int readMs=text.size()<=22 ? 400 : msg==2 ? 600 : msg==131 ? 1020 : 400;
                 event["duration"]=100+readMs+180;
                 event["resultKind"]=msg;
             } else event["duration"]=500;
