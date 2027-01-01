@@ -450,6 +450,7 @@ private:
     bool serverTips_=false;
     QTimer tipTimer_;
     QList<bool> pendingTips_; // 同一连接按发送顺序区分自动和手动 /tip
+    bool afterAutoTip_=false; // 仅检查紧邻自动回复的下一条聊天消息
     void setReplyWaitSeconds(int seconds);
     void restartReplyWait();
     void clearReplyWait();

@@ -29,6 +29,16 @@ std::array<qint64,2> sumValues(quint32 value) {
 bool isDuelPrompt(int msg) {
     return (msg>=10 && msg<=26) || msg==132 || (msg>=140 && msg<=143);
 }
+bool isChatRestriction(int player,const QString& text) {
+    if(player==14)return text==QStringLiteral("[Server]: 本房间禁止聊天。")
+        || text==QStringLiteral("[Server]: Chat is disabled in this room.");
+    if(player!=11)return false;
+    // 禁言原因由服务器追加，兼容中英文标点，不依赖邮箱验证等具体原因。
+    static const QRegularExpression banned(QStringLiteral(
+        R"(^(?:\[Server\]: )?(?:[你您]已被禁言[！!。]?|You are banned from chatting\.|)"
+        R"(Estas Prohibido chatear\.|채팅이 금지되어 있습니다\.|貴方のチャットは禁止されています。)(?:[:：，,]\s*.*)?$)"));
+    return banned.match(text).hasMatch();
+}
 // 联机放行和画面时长分开。会占用同一位置的动作仍按批次保留间隔。
 int liveWait(const QByteArray& body,int duration,int moves=1) {
     constexpr int moveWait=50;
@@ -289,7 +299,7 @@ bool DuelSession::join(const QString& address,int port,const QString& nickname,c
     gameNumber_=0;matchWins_[0]=matchWins_[1]=matchDraws_=0;
     resultPending_=duelEnded_=drainingDisconnect_=false;
     siding_=sideSubmitted_=false;deck_={};matchDeck_={};pendingDeck_={};createPacket_.clear();
-    waiting_=tagWaitingForClock_=serverTips_=false;pendingTips_.clear();
+    waiting_=tagWaitingForClock_=serverTips_=false;pendingTips_.clear();afterAutoTip_=false;
     tagSwapPending_=false;
     eventText_.clear();selectionHint_=0;summoning_=false;chainCode_=0;
     for(int i=0;i<4;++i) {names_[i].clear(); readiness_[i]=false;}
@@ -435,6 +445,7 @@ bool DuelSession::sendChat(const QString& message) {
 }
 bool DuelSession::sendChatMessage(const QString& message,bool automatic) {
     if(!active_ || !joined_ || reconnecting() || message.trimmed().isEmpty() || message.size()>255 || message.contains(QChar(0))) return false;
+    afterAutoTip_=false;
     if(serverTips_ && message.trimmed()==QStringLiteral("/tip")) {
         // 命令和回包没有请求号。行动切换时仍要识别迟到的自动回复。
         if(pendingTips_.size()>=256)pendingTips_.removeFirst();
@@ -1106,6 +1117,8 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
     case 0x19: {
         const int player=r.u16();
         auto text=wire::text(r.take(r.left()));
+        // srvpro 先处理 /tip，再检查聊天限制。第二条回执不能消耗下一次请求。
+        if(std::exchange(afterAutoTip_,false) && isChatRestriction(player,text))return;
         // srvpro 开启 display_watchers 时用 9 号发送“昵称: 正文”。
         // 7 号只有匿名正文，不能用相同的分隔符猜发言人。
         QString watcher;
@@ -1132,7 +1145,10 @@ void DuelSession::handle(quint8 op,const QByteArray& body,QVariantList* landingC
                 // 前缀只用于识别支持探测的房间。其余系统消息按发送顺序匹配一次。
                 if(!serverTips_ && player==8 && (text.startsWith("Tip:",Qt::CaseInsensitive)
                     || text.startsWith(QStringLiteral("Tip："),Qt::CaseInsensitive)))enableServerTips();
-                if(!match.hasMatch() && !pendingTips_.isEmpty() && pendingTips_.takeFirst())return;
+                if(!match.hasMatch() && !pendingTips_.isEmpty() && pendingTips_.takeFirst()) {
+                    afterAutoTip_=player==8;
+                    return;
+                }
                 chatNotice_=text;
                 emit chatNoticeReceived(text);
             }

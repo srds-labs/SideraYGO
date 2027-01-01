@@ -3851,6 +3851,50 @@ end
         QCOMPARE(sounds.size(),5);
         for(const auto& sound:sounds)QCOMPARE(sound[0].toString(),QStringLiteral("chatmessage"));
     }
+    void automaticTipWithChatRestrictionIsSilent() {
+        QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
+        QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
+        QTRY_VERIFY(server.hasPendingConnections());auto peer=server.nextPendingConnection();
+        s.enableServerTips();
+        QSignalSpy sent(&s,&DuelSession::packetSent),sounds(&s,&DuelSession::soundRequested),
+            notices(&s,&DuelSession::chatNoticeReceived);
+        peer->write(room(0)+wire::packet(0x15)+wire::packet(1,start())+wire::packet(1,QByteArray(1,3)));
+        const auto disabled=chatPacket(14,"[Server]: 本房间禁止聊天。");
+        const auto banned=chatPacket(11,"[Server]: 您已被禁言！: 请先验证邮箱");
+        for(int i=1;i<=3;++i) {
+            QTRY_COMPARE(sent.size(),i);
+            QCOMPARE(wire::text(sent.last()[1].toByteArray()),QStringLiteral("/tip"));
+            peer->write(chatPacket(8,"Tip: auto")+banned
+                +wire::packet(0x18,QByteArray::fromHex("01003c00")));
+        }
+        peer->write(chatPacket(8,"notice"));
+        QTRY_COMPARE(s.chatNotice(),QStringLiteral("notice"));
+        QCOMPARE(notices.size(),1);
+        QCOMPARE(sounds.size(),1);
+        // 自动回复附带的限制不能占用排在后面的手动请求。手动回复和限制照常显示。
+        QTRY_COMPARE(sent.size(),4);
+        QVERIFY(s.sendChat("/tip"));
+        peer->write(chatPacket(8,"no prefix")+disabled+chatPacket(8,"Tip: manual")+banned);
+        QTRY_COMPARE(notices.size(),3);
+        QCOMPARE(notices[1][0].toString(),QStringLiteral("Tip: manual"));
+        QCOMPARE(notices[2][0].toString(),QStringLiteral("[Server]: 您已被禁言！: 请先验证邮箱"));
+        QCOMPARE(sounds.size(),3);
+        // 不吞掉自动回复之后同色的独立系统公告或玩家发言收到的限制提示。
+        QTRY_COMPARE(sent.size(),6);
+        peer->write(chatPacket(8,"Tip: auto")+chatPacket(11,"[Server]: 你已被禁言：邮箱未验证")
+            +chatPacket(8,"notice 2"));
+        QTRY_COMPARE(s.chatNotice(),QStringLiteral("notice 2"));
+        QCOMPARE(notices.size(),4);
+        QTRY_COMPARE(sent.size(),7);
+        peer->write(chatPacket(8,"Tip: auto")+chatPacket(11,"[Server]: notice"));
+        QTRY_COMPARE(s.chatNotice(),QStringLiteral("[Server]: notice"));
+        QVERIFY(s.sendChat("hello"));
+        peer->write(banned);
+        QTRY_COMPARE(notices.size(),6);
+        QCOMPARE(notices.last()[0].toString(),QStringLiteral("[Server]: 您已被禁言！: 请先验证邮箱"));
+        QCOMPARE(sounds.size(),6);
+        QVERIFY(s.chatMessages().isEmpty());
+    }
     void opponentTipsAreSilentAndDoNotMaskActionWait() {
         QTcpServer server;QVERIFY(server.listen(QHostAddress::LocalHost,0));DuelSession s;
         QVERIFY(s.join("127.0.0.1",server.serverPort(),"tester",""));
