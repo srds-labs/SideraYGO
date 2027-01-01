@@ -2196,6 +2196,7 @@ bool DuelSession::prompt(const QByteArray& body,PromptMode mode) {
             || wire::Reader(body.mid(3)).u32()!=summonDraft_.hint)summonDraft_={};
     }
     if(!isDuelPrompt(msg)) return false;
+    if(msg==10 || msg==11)state_.beginFreeAction();
     if(observer()) throw Error("观战连接收到了需要对战玩家响应的请求");
     const auto previous=nextSynchro_;
     const auto draft=summonDraft_;

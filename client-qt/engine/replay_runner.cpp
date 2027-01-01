@@ -75,7 +75,7 @@ QByteArray restrictionSnapshot(intptr_t handle) {
     auto* field=reinterpret_cast<duel*>(handle)->game_field;
     for(auto [kind,e]:field->effects.aura_effect) {
         switch(kind) {
-        case EFFECT_CANNOT_SPECIAL_SUMMON:case EFFECT_CANNOT_SUMMON:case EFFECT_CANNOT_MSET:
+        case EFFECT_CANNOT_SPECIAL_SUMMON:case EFFECT_CANNOT_SUMMON:case EFFECT_CANNOT_MSET:case EFFECT_CANNOT_SSET:
         case EFFECT_CANNOT_ACTIVATE:case EFFECT_CANNOT_TO_HAND:case EFFECT_CANNOT_DRAW:
         case EFFECT_CANNOT_BP:case EFFECT_CANNOT_REMOVE:break;
         default:continue;

@@ -1,0 +1,231 @@
+#include "duel_state.h"
+#include <algorithm>
+#include <utility>
+
+namespace sidera {
+namespace {
+using R=Restriction;
+constexpr quint32 material=0x8, synchro=0x80000, linkMaterial=0x10000000, procedure=0x800;
+bool active(const DuelCard& card) {
+    return card.id && (card.position&5) && !(card.values.value("status").toUInt()&1);
+}
+}
+
+void DuelState::beginResolution(int link) {
+    resolution_={};
+    if(coreRestrictions || !restrictionLookup || !chainLinks_.contains(link))return;
+    auto& facts=resolution_;
+    facts.link=link;
+    facts.player=chainLinks_.value(link).value("player").toInt();
+    const auto targets=chainTargets_.value(link);
+    if(targets.isEmpty() || chainLinks_.value(link).value("unknownTarget").toBool())return;
+    // 在处理开始时冻结对象的当前数值。此后送墓、回手会解除原对象关系。
+    bool incomplete=false;
+    for(int p:{0,1})for(int location:{4,16}) {
+        if(location==16 && cannotCheckGrave_[perspectivePlayer])continue;
+        for(const auto& c:std::as_const(*this).zone(p,location)) {
+            if(!targets.contains(c.id) || !(c.position&5))continue;
+            if(!c.code || c.handGuess) {incomplete=true;continue;}
+            if(location==4) {
+                const auto race=c.values.value("currentRace").toUInt();
+                if(!race)incomplete=true;
+                facts.races|=race;
+            }
+            if(targets.size()!=1)continue;
+            facts.target=c.id;
+            facts.targetCode=c.code;
+            facts.attribute=c.values.value("currentAttribute").toUInt();
+            facts.linkValue=c.values.value("link").toUInt();
+        }
+    }
+    if(incomplete)facts.races=0;
+}
+
+void DuelState::restrictionMove(const DuelCard& card,int p,int l,int np,int nl,int pos,quint32 code,quint32 reason) {
+    if(coreRestrictions || !restrictionLookup)return;
+    // 素材只属于紧随其后的出场。插入另一张非素材卡的移动时，不能向后借用召唤方式。
+    if((batch_.materials || batch_.procedure) && batch_.announced.isEmpty() &&
+       !(l==4 && (reason&(material|procedure))) && !(l==64 && nl==4))batch_={};
+    if(l==4 && nl!=4) {
+        if((reason&0x1a)==0x1a)batch_.tribute[p]=true;
+        if(reason==procedure && nl==16)++batch_.procedure;
+        const auto method=reason&(synchro|linkMaterial);
+        if(method && (reason&material)) {
+            batch_.method|=method;
+            ++batch_.materials;
+        }
+        if(std::any_of(batch_.announced.cbegin(),batch_.announced.cend(),[&](const Summon& s){return s.id==card.id;})) {
+            batch_={};afterChain_.reset();
+        }
+    }
+    auto& f=resolution_;
+    if(!f.link || p!=np)return;
+    if(l==1 && nl==2 && (reason&0x40))f.deckToHand[p]=card.id;
+    if(l==1 && nl==16 && (reason&0x41)==0x41 && code && !cannotCheckGrave_[perspectivePlayer] &&
+       !f.revealed[p].contains(code))f.revealed[p].append(code);
+    if(p!=f.player)return;
+    if(l==1 && nl==8 && (pos&10))f.setInstance=card.id;
+    if(!(reason&0x40))return;
+    if(l==16 && nl==2 && f.target==card.id && chainTargets_.value(f.link).contains(card.id))
+        f.returned=f.targetCode;
+    if(l==4 && f.target==card.id && (reason&2))f.released=true;
+    if((l==1 || l==16) && nl==2) {
+        f.hand=f.hand?-1:card.id;
+        f.handZone=l;
+    }
+    if(l==2 && nl==32 && (pos&5))f.banished=f.banished?0xffffffffu:code;
+    if(l==1 && nl==16 && !cannotCheckGrave_[perspectivePlayer])f.grave=f.grave?0xffffffffu:code;
+}
+
+void DuelState::restrictionSuccess(bool special) {
+    const auto batch=std::exchange(batch_,Batch{});
+    if(coreRestrictions || !restrictionLookup)return;
+    auto& f=resolution_;
+    if(!special) {
+        auto pending=std::exchange(afterChain_,std::nullopt);
+        if(batch.announced.size()!=1)return;
+        const auto& s=batch.announced.first();
+        if(f.link && s.player==f.player) {
+            f.normal=s;f.opponentMaterial=batch.tribute[1-s.player];
+        } else if(pending && pending->player==s.player && s.from==2 &&
+                  (pending->rule.evidence!=R::OpponentTribute || batch.tribute[1-s.player])) {
+            if(pending->rule.parameter==R::Race)pending->values.label=s.code;
+            pending->link=0;
+            inferredRestrictions.append(*pending);
+        }
+        return;
+    }
+    afterChain_.reset();
+    if(f.link)f.summons+=batch.announced;
+    if(batch.announced.size()!=1)return;
+    const auto& s=batch.announced.first();
+    const bool extra=s.from==64 && s.owner==s.player && (s.reason&procedure);
+    const bool link=extra && batch.materials && batch.method==linkMaterial;
+    const bool synch=extra && batch.materials && batch.method==synchro;
+    for(auto candidate:restrictionLookup(s.code)) {
+        if(candidate.trigger!=R::SummonSuccess || candidate.text.isEmpty())continue;
+        int player=s.player;
+        switch(candidate.evidence) {
+        case R::LinkSummon:if(!link)continue;break;
+        case R::SynchroSummon:if(!synch)continue;break;
+        case R::HandProcedure:
+            if(chainCount || s.reason!=procedure || s.from!=2 || s.owner!=player || batch.materials)continue;
+            break;
+        case R::ExtraProcedure:
+            if(chainCount || s.reason!=procedure || s.from!=64 || s.owner!=1-player ||
+               batch.materials || batch.procedure!=candidate.materialCount)continue;
+            player=s.owner;break;
+        default:continue;
+        }
+        InferredRestriction entry{player,0,candidate};
+        if(candidate.parameter==R::Specials)entry.values.specials=1;
+        inferredRestrictions.append(entry);
+    }
+    if(!link)return;
+    for(int p:{0,1})for(const auto& c:std::as_const(*this).zone(p,8)) {
+        if(!active(c) || !c.code)continue;
+        for(const auto& candidate:restrictionLookup(c.code))
+            if(candidate.trigger==R::SummonSuccess && candidate.evidence==R::FieldLink && !candidate.text.isEmpty())
+                inferredRestrictions.append({s.player,0,candidate,c.id});
+    }
+}
+
+void DuelState::countActivation(int link,bool undo) {
+    const auto item=chainLinks_.value(link);
+    for(auto& entry:inferredRestrictions) {
+        if(entry.rule.parameter!=R::Activations || entry.player!=item.value("player").toInt() ||
+           entry.values.activations<0)continue;
+        // 存在种族例外时，协议未必给出发动瞬间的有效种族，只写上限。
+        if(!entry.rule.activationException.isEmpty())continue;
+        entry.values.activations=qMax(0,entry.values.activations+(undo?-1:1));
+    }
+}
+
+bool DuelState::observeRestriction(InferredRestriction& entry,const QVariantMap& item) {
+    const auto& r=entry.rule;
+    auto& value=entry.values.label;
+    const int p=item.value("player").toInt(),source=item.value("instance").toInt();
+    const auto& f=resolution_;
+    const auto& summons=f.summons;
+    const auto only=summons.size()==1?summons.first():Summon{};
+    const auto alive=[&](int location) {
+        if(item.value("fieldReset").toBool())return false;
+        for(const auto& c:std::as_const(*this).zone(p,location))if(c.id==source && active(c))return true;
+        return false;
+    };
+    switch(r.evidence) {
+    case R::Direct:
+        if(r.parameter==R::Activations && r.activationException.isEmpty())entry.values.activations=0;
+        return true;
+    case R::SpecialSuccess:return item.value("specialSuccess").toBool();
+    case R::ConfirmedHand:value=item.value("confirmedHand").toUInt();return value;
+    case R::GraveMove:value=item.value("sentToGrave").toUInt();return value;
+    case R::PendulumIgnition:case R::FieldDeclaration: {
+        const int slot=item.value("sequence").toInt();
+        if(!item.contains("cardActivation") || item.value("cardActivation").toBool() || !alive(8))return false;
+        if(r.evidence==R::PendulumIgnition)return (slot==0 || slot==4 || slot>=6) && cardType && (cardType(r.code)&0x1000000);
+        return slot==5 && item.value("declaredCode").toUInt() && item.value("discardedSpellTrap").toBool();
+    }
+    case R::Granted:
+        entry.marked=source;
+        return item.value("grantedHint").toUInt()==r.requiredHint && item.value("halfPaid").toBool() && alive(4);
+    case R::SelectedOption:return f.option==r.option;
+    case R::EmptyFieldBanish:
+        if(!item.value("emptyOpponent").toBool() || f.banished==0xffffffffu)return false;
+        value=f.banished;return value;
+    case R::AddedOrSummoned:
+        if(f.added && f.hand>0 && (f.handZone&r.fromZones) && summons.isEmpty()) {value=f.added;return true;}
+        if(f.hand)return false;
+        [[fallthrough]];
+    case R::SummonedName:case R::SummonedAttribute:
+        if(only.player!=p || only.owner!=p || !(only.from&(r.evidence==R::SummonedAttribute?2:r.fromZones)))return false;
+        value=only.code;return value;
+    case R::Equipped:value=f.equipped;return value;
+    case R::GraveCondition: {
+        if(cannotCheckGrave_[perspectivePlayer] || !cardType)return false;
+        bool found=false;
+        for(const auto& c:std::as_const(*this).zone(p,16))if(c.code && (cardType(c.code)&6))found=true;
+        if(!found)return false;
+        if(chainTargets_.value(f.link).contains(f.target)) {value=f.targetCode;return value;}
+        [[fallthrough]];
+    }
+    case R::ReturnedTarget:value=f.returned;return value;
+    case R::TargetAttribute:case R::TargetOriginalRace:
+        if(!f.added || f.hand<=0 || f.handZone!=1 || !f.target)return false;
+        value=r.evidence==R::TargetAttribute?f.attribute:f.targetCode;return value;
+    case R::TargetRaces:value=f.races;return value;
+    case R::SecondSummonRace:
+        if(summons.size()!=2 || summons.first().from!=2 || summons.first().player!=1-p ||
+           summons.last().from!=1 || summons.last().player!=p || summons.first().owner!=p || summons.last().owner!=p)return false;
+        value=summons.last().code;return value;
+    case R::DeckGrave:
+        if(!alive(4) || !f.grave || f.grave==0xffffffffu || !cardType || !(cardType(f.grave)&1))return false;
+        value=f.grave;return true;
+    case R::DeckSet:return f.sets==1;
+    case R::DeckReveals:
+        for(auto id:f.revealed[entry.player]) {
+            entry.values.label=id;
+            inferredRestrictions.append(entry);
+        }
+        return false;
+    case R::ReleasedLink:
+        if(!f.released || !f.linkValue || summons.size()!=f.linkValue)return false;
+        for(const auto& token:summons)if(token.player!=p || token.code!=r.createdToken || token.from)return false;
+        value=f.linkValue;return true;
+    case R::ExtraCarrier:case R::SelfCarrier:
+        if(only.player!=p || only.owner!=p)return false;
+        if(r.evidence==R::SelfCarrier ? only.from!=8 || only.id!=source : only.from!=64)return false;
+        for(const auto& card:std::as_const(*this).zone(p,4))if(card.id==only.id && (card.position&5)) {
+            if(r.needsOverlay && card.overlays.isEmpty())return false;
+            entry.carrier=only.id;return true;
+        }
+        return false;
+    case R::FollowNormal:case R::OpponentTribute:
+        // Duel.Summon 在环处理完成后执行。等待只跨过本次连锁收尾，不能吃到下一次主动召唤。
+        if(!f.normal.id) {afterChain_=entry;return false;}
+        if(r.evidence==R::OpponentTribute)return f.opponentMaterial;
+        value=f.normal.code;return value;
+    default:return false;
+    }
+}
+}

@@ -192,7 +192,7 @@ void DuelSession::appendPlayerHints(QVariantMap& data,int side) const {
             if(!until.isEmpty())append(e.code,found->text,until);
         }
     } else {
-        const auto inferred=state_.visibleRestrictions(player,cardName,originalRace);
+        const auto inferred=state_.visibleRestrictions(player,cardName,originalRace,originalAttribute);
         for(const auto& rule:inferred) {
             auto until=expiryText(rule,state_,side);
             if(!until.isEmpty())append(rule.code,rule.text,until,true);

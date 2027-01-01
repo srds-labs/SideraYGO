@@ -7,11 +7,20 @@ namespace sidera {
 // 规则只描述一个注册点。相同卡名、不同选项不能共用生效状态。
 struct Restriction {
     enum Expiry { Unknown, End, OwnEnd, OtherEnd, NextOwn, Duel, Chain, Field };
-    enum Trigger { None, Cost, Operation };
+    enum Trigger { None, Cost, Operation, SummonSuccess };
     enum Parameter { Fixed, CardName, Declaration, Race, DeclaredRace, Attribute, Link,
                      Summons, Specials, Activations, MarkedMonster };
-    enum Evidence { Direct, SpecialSuccess, ConfirmedHand, GraveMove };
+    enum Evidence { Direct, SpecialSuccess, ConfirmedHand, GraveMove,
+        PendulumIgnition, FieldDeclaration, Granted, SelectedOption, EmptyFieldBanish,
+        SummonedName, SummonedAttribute, AddedOrSummoned, Equipped, ReturnedTarget, GraveCondition,
+        TargetAttribute, TargetRaces, TargetOriginalRace, SecondSummonRace, DeckGrave, DeckSet,
+        DeckReveals, ReleasedLink, ExtraCarrier, SelfCarrier, FollowNormal, OpponentTribute,
+        LinkSummon, SynchroSummon, HandProcedure, ExtraProcedure, FieldLink };
     Evidence evidence=Direct;
+    QList<quint32> otherDescriptions;
+    quint32 option=0, requiredHint=0, createdToken=0;
+    int fromZones=0, materialCount=0;
+    bool needsOverlay=false;
     enum Guard { Always, SameController, SelfSummoned, ChainCounter, Unsupported };
     Parameter parameter=Fixed;
     Guard guard=Always;

@@ -53,12 +53,14 @@ public:
     std::optional<QList<CoreRestriction>> coreRestrictions;
     QList<InferredRestriction> inferredRestrictions;
     QList<Restriction> visibleRestrictions(int player,const RestrictionName& name={},
-                                           const std::function<quint32(quint32)>& race={}) const;
+                                           const std::function<quint32(quint32)>& race={},
+                                           const std::function<quint32(quint32)>& attribute={}) const;
     void recordDeclaration(int player,int type,quint32 value);
     void resumeTurn(const DuelState& previous);
     bool isImpermanenceHint(int player, quint32 mask) const;
     bool selectChainOption(int player, quint32 option);
     void recordChainChoice(int player, const QString& label);
+    void beginFreeAction() {afterChain_.reset();batch_={};}
     void selectHandSummon(int instance) { selectedHandSummon_=instance; }
     void selectActivation(int instance, bool idle, const QString& triggerType = {}) {
         activationInstance_=instance;
@@ -165,6 +167,33 @@ private:
     } summonAttempt_;
     bool mayPendulumSummon(int player) const;
     void resetTurnUses();
+    // 只在本环处理期间保留证据，不写入回合记录或录像。实例跨区时随即解除对象关系。
+    struct Summon {
+        int id=0,player=-1,from=0,owner=-1;
+        quint32 code=0,reason=0;
+    };
+    struct Resolution {
+        int link=0,player=-1,target=0,hand=0,sets=0,setInstance=0;
+        quint32 attribute=0,races=0,targetCode=0,linkValue=0,returned=0,equipped=0;
+        quint32 banished=0,grave=0,option=0,added=0;
+        int handZone=0,deckToHand[2]={};
+        bool released=false,opponentMaterial=false;
+        Summon normal;
+        QList<Summon> summons;
+        QList<quint32> revealed[2];
+    } resolution_;
+    struct Batch {
+        quint32 method=0;
+        int materials=0,procedure=0;
+        bool tribute[2]={};
+        QList<Summon> announced;
+    } batch_;
+    std::optional<InferredRestriction> afterChain_;
+    void beginResolution(int link);
+    void restrictionMove(const DuelCard& card,int p,int l,int np,int nl,int pos,quint32 code,quint32 reason);
+    void restrictionSuccess(bool special);
+    bool observeRestriction(InferredRestriction& entry,const QVariantMap& item);
+    void countActivation(int link,bool undo);
     void inferRestrictions(int link,Restriction::Trigger trigger);
     void countRestrictionSummon(bool special);
     int summoningPlayer_=-1;

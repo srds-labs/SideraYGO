@@ -5624,6 +5624,28 @@ Item {
                             if(size.tag==="minimum")grabImage(ui.contentItem).save(captureDirectory+"/restrictions-"+n+"-"+size.tag+".png")
                         }
                     }
+                    const observed=[rows[0],
+                        {source:"命运之抽卡",duration:"至本回合结束",text:"不能盖放魔法、陷阱卡",inferred:true},
+                        {source:"命运之抽卡",duration:"至本回合结束",text:"本回合还可发动 1 次卡的效果",inferred:true},
+                        {source:"恩底弥翁的盗贼",duration:"至本回合结束",text:"不能发动本效果盖放的卡及同名卡的效果",inferred:true}]
+                    state.value=Object.assign({},info,{opponentEffects:observed})
+                    tryVerify(()=>findChild(tip,"effectBody-3")?.text===observed[3].text)
+                    waitForRendering(tip)
+                    verify(!tip.overflow)
+                    for(let i=1;i<observed.length;++i) {
+                        const source=findChild(tip,"effectSource-"+i),duration=findChild(tip,"effectDuration-"+i)
+                        compare(source.text,observed[i].source+" · 推断")
+                        verify(source.x+source.width<duration.x)
+                        compare(duration.text,observed[i].duration)
+                    }
+                    if(captureDirectory) {
+                        let saved=false
+                        const path=captureDirectory+"/observed-"+size.tag+".png"
+                        verify(tip.grabToImage(result=>{saved=result.saveToFile(path)},
+                                               Qt.size(Math.ceil(tip.width*tip.unit),Math.ceil(tip.height*tip.unit))))
+                        tryVerify(()=>saved)
+                        if(size.tag==="minimum")grabImage(ui.contentItem).save(captureDirectory+"/observed-scene.png")
+                    }
                     state.value=info
                     tryVerify(()=>!findChild(tip,"effectBody-4"))
                     mouseMove(item("playerPortrait-0"))

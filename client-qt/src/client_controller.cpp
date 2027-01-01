@@ -140,6 +140,7 @@ ClientController::ClientController(QObject* parent):QObject(parent),session_(thi
         card.insert("script",effectContext(code,0).value("source"));
         return card;
     };
+    session_.originalAttribute=[this](quint32 id){return catalog_.originalAttribute(id);};
     session_.originalRace=[this](quint32 id){return catalog_.originalRace(id);};
     session_.cardType=[this](quint32 id){return catalog_.cardType(id);};
     session_.hintDescription=[this](int type,quint32 value){return type==6?catalog_.raceName(value):catalog_.attributeName(value);};

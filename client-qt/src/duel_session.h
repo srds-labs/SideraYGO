@@ -227,7 +227,7 @@ public:
     bool quickAnimation=true,drawSingleChain=false;
     std::function<QString(quint32)> cardName;
     RestrictionLookup restrictionLookup;
-    std::function<quint32(quint32)> originalRace;
+    std::function<quint32(quint32)> originalRace, originalAttribute;
     std::function<QString(quint32)> description;
     std::function<quint32(quint32)> cardType;
     std::function<QVariantMap(quint32)> materialInfo;

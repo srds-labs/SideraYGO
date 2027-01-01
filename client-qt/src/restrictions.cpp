@@ -26,7 +26,7 @@ const Map labels{
 };
 const QHash<QString,int> kinds{
     {"EFFECT_CANNOT_SPECIAL_SUMMON",22},{"EFFECT_CANNOT_SUMMON",20},{"EFFECT_CANNOT_MSET",23},
-    {"EFFECT_CANNOT_DRAW",25},{"EFFECT_CANNOT_TO_HAND",65},{"EFFECT_CANNOT_ACTIVATE",6},
+    {"EFFECT_CANNOT_SSET",24},{"EFFECT_CANNOT_DRAW",25},{"EFFECT_CANNOT_TO_HAND",65},{"EFFECT_CANNOT_ACTIVATE",6},
     {"EFFECT_CANNOT_BP",185},{"EFFECT_CANNOT_REMOVE",67}
 };
 QString compact(QString s) {
@@ -155,7 +155,7 @@ QString activate(QString expr,const Series& series) {
 }
 QString meaning(int kind,QString callback,const Map& functions,const Series& series,const QString& text,const QString& labelObject) {
     if(callback.isEmpty() || callback=="aux.TRUE") {
-        static const QHash<int,QString> direct{{22,"不能特殊召唤"},{20,"不能召唤"},{23,"不能盖放怪兽"},
+        static const QHash<int,QString> direct{{22,"不能特殊召唤"},{20,"不能召唤"},{23,"不能盖放怪兽"},{24,"不能盖放魔法、陷阱卡"},
             {185,"不能进入战斗阶段"},{25,"不能抽卡"},{65,"除抽卡外，不能把卡加入手牌"},{67,"不能除外卡片"}};
         return direct.value(kind);
     }
@@ -462,8 +462,10 @@ void parameters(R& r,const Effect& e,const Map& functions,const QString& callbac
     m=full(callback,R"(function\(\w+,(\w+)\)returnnot\(\1:IsAttribute\(([\w+|]+)\)\)end)");
     if(m.hasMatch())body="returnnotc:IsAttribute("+m.captured(2)+")";
     m=full(callback,R"(([\w.]+)\(\w+:GetOriginalRace\(\)\))");
-    if(r.kind==22 && m.hasMatch() && functions.value(m.captured(1))=="returnfunction(e,c)returnnotc:IsRace(race)end")
+    if(r.kind==22 && m.hasMatch() && functions.value(m.captured(1))=="returnfunction(e,c)returnnotc:IsRace(race)end") {
+        r.parameter=R::Race;r.format="只能特召%1怪兽";
         r.text="只能特召与对象怪兽原本种族相同的怪兽";
+    }
     if(body.startsWith("ifnotcthenreturnfalseend"))body.remove(0,QStringLiteral("ifnotcthenreturnfalseend").size());
     if(r.kind==6 && body=="localc=re:GetHandler()returne:GetLabel()~=c:GetFieldID()" &&
        registration.contains("localc=e:GetHandler()") && label=="c:GetFieldID()")r.text="除这张卡外，不能发动其他卡的效果";
@@ -644,27 +646,189 @@ bool publicBranch(R& r,const Effect& e,const QString& body) {
     }
     return false;
 }
-void trigger(R& r,const Effect& e,const QList<Effect>& effects,const QString& body) {
-    if(r.conditional || r.clientHint || r.expiry==R::Unknown)return;
-    if(r.attached ? !r.tokenCode : !e.straight && !publicBranch(r,e,body))return;
-    // 相同回调常被克隆后分别绑定召唤和特召成功，只有相同描述对应不同操作才有歧义。
-    QHash<quint32,QSet<QString>> uses;
+// 用赋值、来源区域和处理顺序识别公开分支。这里只选择要核对的证据，不据此宣告生效。
+bool eventBranch(R& r,const Effect& e,const QString& body) {
+    if(e.start<0)return false;
+    const auto before=body.left(e.start);
+    const auto label=e.get("Label");
+    const auto requiresEvent=[&](R::Evidence evidence){r.evidence=evidence;return true;};
+    if(r.guard==R::SameController && e.get("Range")=="LOCATION_MZONE" &&
+       before.contains("LOCATION_EXTRA") && before.contains("Duel.SpecialSummon("+e.host+",")) {
+        r.needsOverlay=before.contains("Duel.Overlay("+e.host+",");
+        return requiresEvent(R::ExtraCarrier);
+    }
+    if(r.attached)return false;
+    if(r.parameter==R::CardName) {
+        if(before.contains("Duel.SSet(tp,tc)~=0") && before.contains("LOCATION_DECK,0,1,1,") && label=="tc:GetCode()") {
+            r.text="不能发动本效果盖放的卡及同名卡的效果";
+            return requiresEvent(R::DeckSet);
+        }
+        if(before.contains("Duel.Equip(tp,tc,sc)") && before.contains("Duel.SpecialSummon(sc,") && label=="tc:GetCode()")
+            return requiresEvent(R::Equipped);
+        if(before.contains("Duel.SendtoHand(tc,nil,REASON_EFFECT)") && label=="tc:GetCode()") {
+            if(before.contains("Duel.GetFirstTarget()") && before.contains("tc:IsRelateToEffect(e)")) {
+                if(before.endsWith("LOCATION_GRAVE,0,1,nil,TYPE_SPELL+TYPE_TRAP)then"))return requiresEvent(R::GraveCondition);
+                if(before.endsWith("Duel.SendtoHand(tc,nil,REASON_EFFECT)>0then"))return requiresEvent(R::ReturnedTarget);
+            }
+            if(before.contains("Duel.SpecialSummon(tc,0,tp,tp,") && before.contains("Duel.ConfirmCards(1-tp,tc)")) {
+                if(before.contains("LOCATION_DECK+LOCATION_GRAVE,0,1,1,"))r.fromZones=1|16;
+                else if(before.contains("LOCATION_DECK,0,1,1,"))r.fromZones=1;
+                if(r.fromZones)return requiresEvent(R::AddedOrSummoned);
+            }
+        }
+        if(before.contains("Duel.SpecialSummon(g,0,tp,tp,") && before.contains("LOCATION_HAND+LOCATION_GRAVE,0,1,1,")
+           && label=="g:GetFirst():GetOriginalCodeRule()") {
+            r.fromZones=2|16;
+            return requiresEvent(R::SummonedName);
+        }
+        if(before.contains("Duel.Remove(tc,POS_FACEUP,REASON_EFFECT)") && before.contains("LOCATION_HAND,0,1,1,")
+           && before.endsWith("ife:GetLabel()==1ande:IsHasType(EFFECT_TYPE_ACTIVATE)then") && label=="tc:GetOriginalCodeRule()")
+            return requiresEvent(R::EmptyFieldBanish);
+        if(before.contains("Duel.SendtoGrave(g,REASON_EFFECT)") && before.contains("LOCATION_DECK,0,1,1,") &&
+           before.contains("g:GetFirst():IsLocation(LOCATION_GRAVE)andc:IsFaceup()") && label=="g:GetFirst():GetCode()")
+            return requiresEvent(R::DeckGrave);
+        if(before.contains("Duel.ConfirmCards(1-tp,g1)Duel.ConfirmCards(tp,g2)") && before.count("LOCATION_DECK,0,1,1,")==2 &&
+           before.contains("localtc1=g1:GetFirst()localtc2=g2:GetFirst()") && label==(r.opponent?"tc2:GetCode()":"tc1:GetCode()"))
+            return requiresEvent(R::DeckReveals);
+    }
+    if(r.parameter==R::Attribute) {
+        if(before.contains("Duel.SpecialSummon(g,0,tp,tp,") && before.contains("LOCATION_HAND,0,1,1,") &&
+           label=="g:GetFirst():GetOriginalAttribute()")return requiresEvent(R::SummonedAttribute);
+        if(before.contains("local"+label+"=tc:GetAttribute()") && before.contains("Duel.GetFirstTarget()") &&
+           before.endsWith("Duel.ConfirmCards(1-tp,g)"))return requiresEvent(R::TargetAttribute);
+    }
+    if(r.parameter==R::Race) {
+        if(before.contains("Duel.GetTargetsRelateToChain():Filter(Card.IsFaceup,nil)") &&
+           before.contains(label+"="+label+"|tc:GetRace()"))return requiresEvent(R::TargetRaces);
+        if(before.contains("Duel.SpecialSummonStep(tc,0,tp,1-tp,") && before.contains("Duel.SpecialSummonStep(sc,0,tp,tp,") &&
+           before.contains("LOCATION_DECK,0,nil,") && before.contains("localsc=g:Select(tp,1,1,nil)") && label=="sc:GetOriginalRace()")return requiresEvent(R::SecondSummonRace);
+        if(before.contains("Duel.GetFirstTarget()") && before.contains("Duel.ConfirmCards(1-tp,g)") &&
+           e.get("Target").endsWith("(tc:GetOriginalRace())"))return requiresEvent(R::TargetOriginalRace);
+    }
+    if(r.parameter==R::Link && before.contains("Duel.Release(tc,REASON_EFFECT)") &&
+       before.contains("fori=1,"+label+"do") && before.contains("Duel.SpecialSummonComplete()")) {
+        r.createdToken=before.section("Duel.CreateToken(tp,",1,1).section(')',0,0).toUInt();
+        return r.createdToken && requiresEvent(R::ReleasedLink);
+    }
+    if(e.depth==1 && before.contains("ifop==1then") && !before.section("ifop==1then",1).contains("elseif")) {
+        const auto match=QRegularExpression(R"(op=Duel\.SelectOption\(tp,(aux\.Stringid\(\w+,\d+\)),aux\.Stringid\(\w+,\d+\)\)\+1)").match(before);
+        if(match.hasMatch() && before.contains("op=Duel.SelectOption(tp,"+match.captured(1)+")+1")) {
+            r.option=description(match.captured(1),r.code).value_or(0);
+            return r.option && requiresEvent(R::SelectedOption);
+        }
+    }
+    return false;
+}
+
+// 连锁外只接受确定的成功事件与召唤手续。连续效果本身没有 MSG_CHAINING。
+bool summonTrigger(R& r,const Effect& e,const QList<Effect>& effects,const Map& functions) {
+    const auto body=functions.value(e.fn);
     for(const auto& origin:effects) {
-        if(!origin.fn.endsWith(".initial_effect") || origin.host!="c")continue;
-        const auto type=origin.get("Type");
-        if(!type.contains("ACTIVATE") && !type.contains("IGNITION") && !type.contains("QUICK_") && !type.contains("TRIGGER_"))continue;
+        if(origin.get("Operation")!=e.fn)continue;
+        const auto event=origin.get("Code"),condition=functions.value(origin.get("Condition"));
+        if(event=="EVENT_SUMMON_SUCCESS" && origin.host=="Duel" && functions.value(origin.fn).contains("Duel.Summon(tp,")) {
+            if(r.parameter==R::Race && e.get("Label").endsWith(":GetOriginalRace()") && body.contains("eg:GetFirst()"))
+                r.evidence=R::FollowNormal;
+            else if(r.guard==R::ChainCounter && body.contains(":GetMaterial()") &&
+                    functions.value(body.section(":IsExists(",1,1).section(',',0,0))=="returnc:IsPreviousControler(1-tp)")
+                r.evidence=R::OpponentTribute;
+            else continue;
+            return true;
+        }
+        if(!origin.fn.endsWith(".initial_effect") || origin.host!="c" || !e.straight)continue;
+        if(event=="EVENT_SPSUMMON_SUCCESS" && origin.get("Type").contains("EFFECT_TYPE_CONTINUOUS")) {
+            if(origin.get("Type").contains("EFFECT_TYPE_SINGLE") && !r.attached) {
+                if(condition=="returne:GetHandler():IsSummonType(SUMMON_TYPE_LINK)" ||
+                   condition=="returnbit.band(e:GetHandler():GetSummonType(),SUMMON_TYPE_LINK)==SUMMON_TYPE_LINK")r.evidence=R::LinkSummon;
+                if(condition=="returne:GetHandler():IsSummonType(SUMMON_TYPE_SYNCHRO)")r.evidence=R::SynchroSummon;
+            } else if(r.endsOnLeave && origin.get("Range")=="LOCATION_SZONE" &&
+                      condition.endsWith(",1,nil,tp)") && functions.value(condition.section("eg:IsExists(",1,1).section(',',0,0))==
+                      "returnc:IsSummonType(SUMMON_TYPE_LINK)andc:IsSummonPlayer(tp)") {
+                // 只有另一侧也有对称的过滤和注册时才可同时追踪双方。
+                for(const auto& other:effects) {
+                    if(other.fn!=origin.fn || other.get("Code")!=event ||
+                       functions.value(other.get("Condition"))!=QString(condition).replace(",nil,tp)",",nil,1-tp)"))continue;
+                    if(functions.value(other.get("Operation"))==QString(body).replace(":SetTargetRange(1,0)",":SetTargetRange(0,1)"))
+                        r.evidence=R::FieldLink;
+                }
+            }
+        } else if(event=="EFFECT_SPSUMMON_COST") {
+            for(const auto& proc:effects)
+                if(proc.fn==origin.fn && proc.get("Range")=="LOCATION_HAND" && proc.get("Code")=="EFFECT_SPSUMMON_PROC" &&
+                   proc.get("TargetRange").isEmpty())r.evidence=R::HandProcedure;
+        }
+        else if(event=="EFFECT_SPSUMMON_PROC" && origin.get("Range")=="LOCATION_EXTRA" &&
+                origin.get("TargetRange")=="POS_FACEUP,1" && body.contains("Duel.SendtoGrave(g,REASON_SPSUMMON)") &&
+                r.parameter==R::Specials && r.allowance==2) {
+            auto size=QRegularExpression(R"(:CheckSubGroup\([\w.]+,(\d+),\1,tp,c\))").match(condition);
+            r.materialCount=size.captured(1).toInt();
+            if(r.materialCount>0)r.evidence=R::ExtraProcedure;
+        }
+        if(r.evidence!=R::Direct) {r.trigger=R::SummonSuccess;return true;}
+    }
+    return false;
+}
+
+void trigger(R& r,const Effect& e,const QList<Effect>& effects,const Map& functions) {
+    if(r.guard==R::Unsupported || r.clientHint || r.expiry==R::Unknown)return;
+    const auto body=functions.value(e.fn);
+    const bool follow=summonTrigger(r,e,effects,functions);
+    if(r.trigger==R::SummonSuccess)return;
+    if(r.guard==R::SelfSummoned && e.fn.endsWith(".initial_effect") && e.host=="c")r.evidence=R::SelfCarrier;
+    else if(!follow && r.guard!=R::ChainCounter && !r.tokenCode && (r.attached || !e.straight) &&
+            !eventBranch(r,e,body) && !publicBranch(r,e,body))return;
+    if(r.guard==R::ChainCounter && !follow &&
+       (e.depth || !body.contains("ifnote:IsHasType(EFFECT_TYPE_ACTIVATE)thenreturnend") || body.count("return")!=1))return;
+    QHash<quint32,QSet<QString>> uses,ignitions;
+    QList<quint32> matches;
+    for(const auto& origin:effects) {
+        const auto type=origin.get("Type"),operation=origin.get("Operation");
         const auto desc=description(origin.get("Description"),r.code);
         if(!desc)continue;
-        uses[*desc].insert(origin.get("Cost")+"|"+origin.get("Target")+"|"+origin.get("Operation"));
-        const bool declared=r.parameter==R::DeclaredRace && origin.get("Target")==e.fn;
-        if(!e.straight && !r.attached && (origin.get("Operation")!=e.fn ||
-           (body.contains("e:IsHasType(EFFECT_TYPE_ACTIVATE)") && type!="EFFECT_TYPE_ACTIVATE")))continue;
-        if(!declared && origin.get("Cost")!=e.fn && origin.get("Operation")!=e.fn)continue;
-        if(r.trigger!=R::None && r.description!=*desc) {r.trigger=R::None;return;}
-        r.description=*desc;
-        r.trigger=declared || origin.get("Cost")==e.fn?R::Cost:R::Operation;
+        if(!origin.fn.endsWith(".initial_effect") || origin.host!="c") {
+            if(*desc && operation==e.fn && origin.host!="Duel" && type=="EFFECT_TYPE_IGNITION" &&
+               origin.get("Range")=="LOCATION_MZONE" && e.get("Label")=="c:GetFieldID()" &&
+               functions.value(origin.get("Cost")).contains("Duel.PayLPCost(tp,math.floor(Duel.GetLP(tp)/2))")) {
+                const auto hint=functions.value(origin.fn).section("EFFECT_FLAG_CLIENT_HINT,1,0,",1,1).section("))",0,0)+")";
+                r.requiredHint=description(hint,r.code).value_or(0);
+                if(r.requiredHint) {
+                    r.trigger=R::Operation;r.description=*desc;r.evidence=R::Granted;
+                    r.text="只能发动获得本效果的那只怪兽的效果";
+                    return;
+                }
+            }
+            continue;
+        }
+        if(!type.contains("ACTIVATE") && !type.contains("IGNITION") && !type.contains("QUICK_") && !type.contains("TRIGGER_"))continue;
+        const auto callbacks=origin.get("Cost")+"|"+origin.get("Target")+"|"+operation;
+        uses[*desc].insert(callbacks);
+        if(type=="EFFECT_TYPE_IGNITION")ignitions[*desc].insert(callbacks);
+        bool cost=origin.get("Cost")==e.fn || (r.parameter==R::DeclaredRace && origin.get("Target")==e.fn);
+        if(follow) {
+            bool found=false;
+            for(const auto& handler:effects)
+                if(handler.fn==operation && handler.get("Operation")==e.fn && handler.get("Code")=="EVENT_SUMMON_SUCCESS")found=true;
+            if(!found)continue;
+        } else if(r.evidence==R::SelfCarrier) {
+            if(type!="EFFECT_TYPE_ACTIVATE" || !functions.value(operation).contains("Duel.SpecialSummon(c,SUMMON_VALUE_SELF,tp,tp,"))continue;
+        } else if(!cost && operation!=e.fn)continue;
+        if(body.contains("e:IsHasType(EFFECT_TYPE_ACTIVATE)") && type!="EFFECT_TYPE_ACTIVATE")continue;
+        if(r.evidence==R::EmptyFieldBanish && !functions.value(origin.get("Target")).contains(
+           "ifDuel.GetFieldGroupCount(tp,0,LOCATION_ONFIELD)==0thene:SetLabel(1)elsee:SetLabel(0)end"))continue;
+        if(type=="EFFECT_TYPE_IGNITION" && origin.get("Range")=="LOCATION_PZONE" && cost)r.evidence=R::PendulumIgnition;
+        if(type=="EFFECT_TYPE_IGNITION" && origin.get("Range")=="LOCATION_FZONE" &&
+           functions.value(origin.get("Cost")).contains("Duel.DiscardHand(") && body.contains("CHAININFO_TARGET_PARAM"))
+            r.evidence=R::FieldDeclaration;
+        const auto timing=cost?R::Cost:R::Operation;
+        if(r.trigger!=R::None && r.trigger!=timing) {r.trigger=R::None;return;}
+        r.trigger=timing;
+        if(!matches.contains(*desc))matches.append(*desc);
     }
-    if(uses.value(r.description).size()!=1)r.trigger=R::None;
+    // 共用费用可以对应多个描述。冲突编号不借用其他编号的生效状态。
+    const bool zoneIgnition=r.evidence==R::PendulumIgnition || r.evidence==R::FieldDeclaration;
+    matches.removeIf([&](quint32 id){return (zoneIgnition?ignitions:uses).value(id).size()!=1;});
+    if(matches.isEmpty())r.trigger=R::None;
+    else {r.description=matches.takeFirst();r.otherDescriptions=matches;}
 }
 }
 
@@ -679,7 +843,7 @@ QString restrictionText(const Restriction& r,const RestrictionValues& v,const Re
         if(v.checkedMark && !v.markedCode)return "不能发动怪兽效果";
         value=named(v.markedCode,name);break;
     case R::Activations:
-        if(v.activations<0)return {};
+        if(v.activations<0)return r.text;
         if(!r.activationException.isEmpty())return v.activations?"本回合只能发动"+r.activationException:
             "除"+r.activationException+"外，本回合还可发动 1 次效果";
         return v.activations?"不能再发动卡的效果":"本回合还可发动 1 次卡的效果";
@@ -737,12 +901,14 @@ QList<Restriction> parseRestrictions(quint32 code,QString script,const QString& 
         auto s=compact(line);
         if(!depth && s=="end") {fn.clear();continue;}
         functions[fn]+=s;
-        auto control=branch.globalMatch(line);
+        // 单行匿名谓词的 return 属于内层函数，不会中断外层注册。
+        static const QRegularExpression predicate(R"(^\w+:Set(?:Target|Value)\(function\([^)]*\)return[^;]+end\)$)");
+        auto control=branch.globalMatch(predicate.match(s).hasMatch()?QString{}:line);
         while(control.hasNext()) {
             const auto word=control.next().captured(1);
             if(word=="return" || word=="goto") {
                 const auto& prefix=functions[fn];
-                if(!prefix.startsWith("ifchk==0thenreturn") || prefix.count("return")>1 || word=="goto")early=true;
+                if(!prefix.contains(QRegularExpression(R"(^(?:local\w+=Duel\.GetFieldGroup\([^)]*\))?ifchk==0thenreturn)")) || prefix.count("return")>1 || word=="goto")early=true;
             } else if(word=="end" || word=="until")--depth;
             else ++depth;
         }
@@ -754,7 +920,8 @@ QList<Restriction> parseRestrictions(quint32 code,QString script,const QString& 
         }
         m=clone.match(s);
         if(m.hasMatch() && vars.contains(m.captured(2))) {
-            auto e=vars.value(m.captured(2));e.name=m.captured(1);e.straight=false;e.start=-1;
+            auto e=vars.value(m.captured(2));e.name=m.captured(1);
+            e.straight=e.straight && !depth && !early && !fn.endsWith(".initial_effect");
             vars.insert(e.name,e);continue;
         }
         m=setter.match(s);
@@ -810,9 +977,11 @@ QList<Restriction> parseRestrictions(quint32 code,QString script,const QString& 
                 }
             }
         }
-        const bool counted=r.parameter==R::Summons || r.parameter==R::Specials;
-        if(!source.contains("EFFECT_FLAG_CLIENT_HINT") && (!source.contains(":Reset(") ||
-           (counted && !functions.value(e.fn).contains(":Reset("))))trigger(r,e,effects,functions.value(e.fn));
+        const auto body=functions.value(e.fn);
+        // 其他回调的提示或清除操作不能否决本效果。保留同一处理内的提示优先级。
+        if(!body.contains("EFFECT_FLAG_CLIENT_HINT") && !body.contains(e.name+":Reset(") &&
+           (!body.contains(":Reset(") || body.endsWith("e:Reset()")))
+            trigger(r,e,effects,functions);
         result.append(r);
     }
     return result;
