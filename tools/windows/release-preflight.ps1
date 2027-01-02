@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 if ($PSCmdlet.ParameterSetName -eq 'Source') {
-    $prior = $BuildNumber - 1
+    $prior = if ($BuildNumber -eq 30) { 28 } else { $BuildNumber - 1 }
     if (!$PreviousRelease) { $PreviousRelease = "$env:LOCALAPPDATA/SRDS/SideraYGO-Releases/win-$prior" }
     $folder = (Resolve-Path -LiteralPath $PreviousRelease).Path
     $envelope = Get-Content -Raw -LiteralPath "$folder/assets/sidera-win-x64.json" | ConvertFrom-Json
@@ -28,10 +28,10 @@ if ($PSCmdlet.ParameterSetName -eq 'Source') {
         @'
 import json, sys
 from pathlib import Path
-from tools.check_release_source import check_source_features, digest, git, losses, read_archive
+from tools.check_release_source import check_source_features, digest, git, losses, previous_build, read_archive
 
 folder, number = Path(sys.argv[1]), int(sys.argv[2])
-prior = number - 1
+prior = previous_build(number)
 meta = json.loads((folder / 'inputs.json').read_text(encoding='utf-8-sig'))
 raw = (folder / f'source-{prior}.zip').read_bytes()
 if meta['build'] != prior or digest(raw) != meta['sourceSha256'].lower():

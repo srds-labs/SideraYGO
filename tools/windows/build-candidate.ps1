@@ -11,8 +11,8 @@ $ErrorActionPreference = 'Stop'
 if ($DownloadOnly -and $UseDownloadedPrevious) { throw '不可同时下载和复用前版归档' }
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 Set-Location $root
-# Build 20 和 26 未正式发行，仅它们的后一版跳过对应的构建号。
-$prior = if ($BuildNumber -eq 21) { 19 } elseif ($BuildNumber -eq 27) { 25 } else { $BuildNumber - 1 }
+# Build 20、26 和 29 未正式发行，仅它们的后一版跳过对应的构建号。
+$prior = if ($BuildNumber -eq 21) { 19 } elseif ($BuildNumber -eq 27) { 25 } elseif ($BuildNumber -eq 30) { 28 } else { $BuildNumber - 1 }
 $previous = "$root/build/prior-$prior"
 $target = "$root/build/candidate"
 $feed = 'sidera-win-x64.json'

@@ -54,6 +54,9 @@ class ReleaseSourceTest(unittest.TestCase):
     def test_only_build_27_skips_unreleased_26(self):
         self.check_predecessors(((26, 25), (27, 25), (28, 27)), (19, 24, 25, 26, 27))
 
+    def test_only_build_30_skips_unreleased_29(self):
+        self.check_predecessors(((29, 28), (30, 28), (31, 30)), (25, 27, 28, 29, 30))
+
     def check_predecessors(self, builds, predecessors):
         exe = " ".join(check.REQUIRED).encode("utf-16-le")
         old = archive({"client-qt/main.qml": b"unchanged"})

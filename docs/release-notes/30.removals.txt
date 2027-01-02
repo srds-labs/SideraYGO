@@ -1,0 +1,20 @@
+# 停用的桌面牌堆展开逻辑已移除。墓地、除外、额外仍从牌堆进入中央浏览，保留叠放与点击操作。
+file:client-qt/qml/PileLayout.js
+file:client-qt/qml/PileSpread.qml
+qml:spreadMotion
+# 桌面牌堆保持叠放，无需核对旧版展开牌组的额外卡、墓地间距。叠放落点、位置与中央操作由 pilePerspectiveAndLanding、pileTargetTravel、tabKeepsPilesStacked、graveBrowserActions 等覆盖。
+test:client-qt/tests/qml/tst_client.qml:opponentExtraLandsBesideStack
+test:client-qt/tests/qml/tst_client.qml:gravesClearDeck
+test:client-qt/tests/qml/tst_client.qml:gravesClearDeck_data
+# 相应用例已更新为 pileMotionAfterResize、graveBrowserActions 和 trayChoiceAcrossZones。
+test:client-qt/tests/qml/tst_client.qml:openPileMotion
+test:client-qt/tests/qml/tst_client.qml:spreadActionRequiresMenuConfirmation
+test:client-qt/tests/qml/tst_client.qml:spreadDirectChoiceAcrossZones
+# 回合数与归属常驻场边，中央仅播报阶段。开局提示不再被询问抢先收起，改由 startRibbonSharesDealOnly 检查。
+qml:phaseTurnLine
+test:client-qt/tests/practice-qml/tst_opening_duel.qml:startRibbonYieldsImmediately
+# 手牌发动完成后再交给玩家输入，两项更名为 zHandActivationFinishesBeforeInput 及其数据集。
+test:client-qt/tests/practice-qml/tst_practice.qml:zHandActivationYieldsCenter
+test:client-qt/tests/practice-qml/tst_practice.qml:zHandActivationYieldsCenter_data
+# 未排名不再等于查分失败，改为 accountRatingHidesInvalidAndIgnoresOldReply，并加测 unrankedPlayerRating。
+test:client-qt/tests/qml/tst_client.qml:accountRatingHidesMissingAndIgnoresOldReply

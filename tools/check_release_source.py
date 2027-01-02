@@ -73,11 +73,15 @@ def check_package(exe):
         raise ValueError("client missing required features: " + ", ".join(missing))
 
 
+def previous_build(build):
+    # Builds 20, 26 and 29 were never published. Only their successors skip them.
+    return {21: 19, 27: 25, 30: 28}.get(build, build - 1)
+
+
 def prepare(previous_dir, build, exe):
     inputs = json.loads((previous_dir / "inputs.json").read_text(encoding="utf-8-sig"))
     number = inputs["build"]
-    # Builds 20 and 26 were never published. Only their successors skip them.
-    expected = {21: 19, 27: 25}.get(build, build - 1)
+    expected = previous_build(build)
     if number != expected:
         raise ValueError(f"expected the preceding release (Build {expected})")
     raw = (previous_dir / f"source-{number}.zip").read_bytes()
