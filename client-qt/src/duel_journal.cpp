@@ -133,6 +133,50 @@ QVariantMap* DuelJournal::find(int serial) {
     markChanged();
     return get_if<QVariantMap>(&rows_[index]);
 }
+void DuelJournal::noteResolutionCard(const DuelState& state,int p,int l,int s,int sub,bool applied) {
+    const auto code=state.historyCode(p,l,s,sub);
+    if(!code)return;
+    const int id=state.instanceAt(p,l,s,sub);
+    for(auto& card:resolutionCards_)if(card.instance==id) {
+        if(applied)card.applied=true;
+        return;
+    }
+    resolutionCards_.append({code,p^state.perspectivePlayer,id,next_,applied});
+}
+void DuelJournal::finishResolution() {
+    if(resolutionCards_.isEmpty())return;
+    const int serial=links_.value(resolving_);
+    const auto* link=find(serial);
+    if(!link || link->value("invalid").toBool() || link->value("replaced").toBool())return;
+
+    // 只为没有更具体结果的选卡补行。按实例去重，不能把同名卡或另一环的移动算进来。
+    const auto targets=link->value("targets").toList();
+    QHash<int,int> recorded;
+    for(auto it=rows_.crbegin();it!=rows_.crend();++it) {
+        const auto& row=get<QVariantMap>(*it);
+        const int event=row.value("serial").toInt();
+        if(event<resolutionCards_.first().firstResult)break;
+        if(row.value("linkSerial").toInt()!=serial || row.value("detail").toBool())continue;
+        for(const auto& ref:row.value("cardRefs").toList())
+            if(const int id=ref.toMap().value("instance").toInt();id && !recorded.contains(id))recorded.insert(id,event);
+    }
+    const auto side=link->value("side");
+    QVariantMap selected,applied;
+    for(const auto& card:std::as_const(resolutionCards_)) {
+        if(!card.applied && (targets.contains(card.instance) || recorded.value(card.instance)>=card.firstResult))continue;
+        addHistoryCard(card.applied?applied:selected,card.code,card.side,card.instance);
+    }
+    const auto appendResult=[&](QVariantMap row,const QString& label) {
+        if(row.isEmpty())return;
+        row["kind"]="resolution";
+        row["number"]=resolving_;
+        row["side"]=side;
+        row["label"]=label;
+        append(row);
+    };
+    appendResult(applied,QStringLiteral("效果适用"));
+    appendResult(selected,QStringLiteral("选择"));
+}
 QVariantList DuelJournal::groups() const {
     if(grouped_)return *grouped_;
     QVariantList result;
@@ -157,7 +201,7 @@ QVariantList DuelJournal::groups() const {
             links.insert(row.value("serial").toInt(),result.size());
         }
         if(links.contains(link) && (kind=="move" || kind=="summon" || kind=="set"
-                                    || kind=="selection" || kind=="reveal" || kind=="draw" || kind=="roll")) {
+                                    || kind=="selection" || kind=="resolution" || kind=="reveal" || kind=="draw" || kind=="roll")) {
             auto& parent=get<QVariantMap>(result[links.value(link)]);
             const auto cards=row.value("cards").toList();
             if(cost && row.value("paidBySource").toBool() && cards.size()==1)continue;
@@ -334,6 +378,7 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
         links_.clear();summons_.clear();handMoves_.clear();arrivals_.clear();pendingSets_.clear();
         resetDrawEffects();
         declaring_=resolving_=attack_=move_=turn_=0;battle_=damageStep_=false;
+        resolutionCards_.clear();
     }
     if(!state.turn)return; // 起手抽牌、载入初始场面均不入表。
     const auto side=[&](int p){return p^state.perspectivePlayer;};
@@ -400,15 +445,34 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
         break;
     }
     case 83: {
-        if(!declaring_)break;
+        if(!declaring_ && !resolving_)break;
         // 先保存当时可见的身份和选择顺序，等发动确认后再按实例写入，避免费用短暂闪成对象。
         const int count=r.u8();
         for(int i=0;i<count;++i) {
             const int p=r.u8(),l=r.u8(),s=r.u8(),sub=r.u8();
+            if(!declaring_) {
+                noteResolutionCard(state,p,l,s,sub,false);
+                continue;
+            }
             const auto code=state.historyCode(p,l,s,sub);
             const int id=state.instanceAt(p,l,s,sub);
             pendingTargets_.append({code,side(p),id});
         }
+        break;
+    }
+    case 160: { // MSG_CARD_HINT：新增的描述必须属于正在处理的效果，移除和计数都不算。
+        if(!resolving_)break;
+        const int p=r.u8(),l=r.u8(),s=r.u8(),sub=r.u8();
+        if(r.u8()!=6)break;
+        const auto source=r.u32()>>4;
+        const auto* link=find(links_.value(resolving_));
+        if(!source || !link || (source!=link->value("source").toUInt()
+           && source!=(link->value("description").toUInt()>>4)))break;
+        // 发动卡给自身添加的次数、选项等内部标记不能证明另选了一张卡。
+        const int id=state.instanceAt(p,l,s,sub);
+        if(id==link->value("instance").toInt()
+           && std::none_of(resolutionCards_.cbegin(),resolutionCards_.cend(),[id](const auto& card){return card.instance==id;}))break;
+        noteResolutionCard(state,p,l,s,sub,true);
         break;
     }
     case 71: {
@@ -428,8 +492,15 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
     }
     case 72: case 73: case 75: case 76: {
         const int n=r.u8();
-        if(msg==72)resolving_=n;
-        if(msg==73)resolving_=0;
+        if(msg==72) {
+            resolving_=n;
+            resolutionCards_.clear();
+        }
+        if(msg==73 && resolving_==n) {
+            finishResolution();
+            resolutionCards_.clear();
+            resolving_=0;
+        }
         auto* row=find(links_.value(n));
         if(!row)break;
         if((msg==75 || msg==76) && !row->value("invalid").toBool()) {
@@ -471,7 +542,7 @@ void DuelJournal::record(const QByteArray& message,const DuelState& state,int ga
         }
         break;
     }
-    case 74: links_.clear();declaring_=resolving_=0;break;
+    case 74: links_.clear();resolutionCards_.clear();declaring_=resolving_=0;break;
     case 50: {
         const auto raw=r.u32()&0x7fffffffu;
         const int p=r.u8(),l=r.u8();r.skip(2);

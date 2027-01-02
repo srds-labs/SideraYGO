@@ -2030,6 +2030,81 @@ private slots:
         for(int i=0;i<4;++i)session.stepReplay();
         check();
     }
+    void journalResolutionCardsFollowLinkAndReplayView() {
+        const auto hex=[](const char* s){return QByteArray::fromHex(s);};
+        const auto hint=hex("a00104010106")+wire::integer(98829635*16+1);
+        // C2 只选中，C1 对同名的两张卡分别发出提示，适用提示可能重复或晚到。
+        const QList<QByteArray> frames{start(),hex("2800"),move(0,0,0,0,4,0,1,111),
+            move(0,0,0,1,4,1,1,111),move(0,0,0,0,8,0,1,98829635),move(1,0,0,1,8,0,1,333),
+            hex("46")+wire::integer(98829635)+hex("000800010008003054405e01"),hex("4701"),
+            hex("46")+wire::integer(333)+hex("010800010108000000000002"),hex("4702"),
+            hex("4802"),hex("530100040001"),hint,hex("4902"),
+            hex("4801"),hex("530101040101"),hex("530100040001"),hint,hint,
+            hex("a00004000106")+wire::integer(98829635*16+1),hex("4901"),hex("4a")};
+        DuelSession s;
+        QVERIFY(s.loadReplay(replayCache(frames)));
+        s.playReplay(false);
+        const auto check=[&](int view) {
+            const auto rows=s.historyGroups();
+            QCOMPARE(rows.size(),3);
+            const auto first=rows.at(1).toMap(),second=rows.at(2).toMap();
+            QVERIFY(!first.contains("targets") && !second.contains("targets"));
+            const auto branches=first["branches"].toList(),other=second["branches"].toList();
+            QCOMPARE(branches.size(),1);
+            QCOMPARE(other.size(),1);
+            QCOMPARE(other.first().toMap()["label"].toString(),QStringLiteral("选择"));
+            QCOMPARE(other.first().toMap()["cards"].toList(),QVariantList{111u});
+            const auto applied=branches.first().toMap();
+            QCOMPARE(applied["label"].toString(),QStringLiteral("效果适用"));
+            QCOMPARE(applied["cards"].toList(),QVariantList({111u,111u}));
+            const auto refs=applied["cardRefs"].toList();
+            QCOMPARE(refs.size(),2);
+            QCOMPARE(refs.first().toMap()["player"].toInt(),1^view);
+            QCOMPARE(refs.last().toMap()["player"].toInt(),view);
+            QCOMPARE(refs.first().toMap()["instance"].toInt(),s.state().instanceAt(1,4,1));
+            QCOMPARE(refs.last().toMap()["instance"].toInt(),s.state().instanceAt(0,4,0));
+            QCOMPARE(s.duelHistory().last().toMap()["linkSerial"],first["serial"]);
+        };
+        s.seekReplay(frames.size());check(0);
+        s.swapReplayView();check(1);
+        s.seekReplay(10);
+        QVERIFY(!s.historyGroups().at(1).toMap().contains("branches"));
+        s.seekReplay(frames.size());check(1);
+    }
+    void journalResolutionFiltersDuplicatesAndHiddenCards() {
+        DuelState state;
+        DuelJournal journal;
+        const auto hex=[](const char* s){return QByteArray::fromHex(s);};
+        const auto send=[&](const QByteArray& frame){state.apply(frame);journal.record(frame,state,1);};
+        send(start());send(hex("2800"));
+        send(move(0,0,0,0,8,0,1,12345));
+        send(move(0,0,0,0,4,0,1,111));send(move(0,0,0,0,4,1,1,222));
+        send(move(1,0,0,1,4,0,8,444));
+        const auto chain=hex("46")+wire::integer(12345)+hex("000800010008000000000001");
+        const auto hint=hex("a00004010106")+wire::integer(12345*16+2);
+        send(chain);send(hex("4701"));send(hex("4801"));
+        send(hex("53020004000100040101"));send(hex("530100040101"));
+        send(move(0,4,0,0,16,0,1,111));send(hex("4901"));send(hex("4a"));
+        const auto results=[&]{return journal.groups().last().toMap()["branches"].toList();};
+        QCOMPARE(results().size(),2);
+        QCOMPARE(results().last().toMap()["cards"].toList(),QVariantList{222u});
+        send(chain);send(hex("4701"));send(hex("4801"));
+        send(hint); // 没有单独的选卡提示，也可以从本环添加的状态确定适用。
+        send(hex("a00104000806")+wire::integer(12345*16+2));
+        send(hex("4901"));send(hex("4a"));
+        QCOMPARE(results().size(),1);
+        QCOMPARE(results().first().toMap()["cards"].toList(),QVariantList{222u});
+        QCOMPARE(results().first().toMap()["label"].toString(),QStringLiteral("效果适用"));
+        send(chain);send(hex("4701"));send(hex("4801"));send(hint);
+        send(hex("4c01"));send(hex("4901"));send(hex("4a"));
+        QVERIFY(results().isEmpty());
+        send(chain);send(hex("530100040101"));send(hex("4701"));send(hex("4801"));
+        send(hex("530100040101"));send(hex("a00004010107")+wire::integer(12345*16+2));
+        send(hex("4901"));send(hex("4a"));
+        QCOMPARE(results().size(),1);
+        QCOMPARE(results().first().toMap()["label"].toString(),QStringLiteral("对象"));
+        QVERIFY(!QJsonDocument::fromVariant(journal.entries()).toJson().contains("444"));
+    }
     void journalAllowsTargetingThePaidCardInItsNewZone() {
         DuelState state;
         DuelJournal journal;

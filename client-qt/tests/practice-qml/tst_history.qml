@@ -234,6 +234,35 @@ Item {
             compare(expanded.label,"发动")
             verify(!expanded.cards)
         }
+        function test_resolutionShowsAffectedMonster() {
+            if(testDriver.practiceDataRoot())
+                verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))
+            client.enableHome()
+            testDriver.startSideLobby()
+            tryCompare(client.session,"joined",true)
+            testDriver.sideTransition(true)
+            const u32=n=>[0,8,16,24].map(b=>((n>>>b)&255).toString(16).padStart(2,"0")).join("")
+            const crown=98829635,monster=63977008
+            for(const frame of ["040005401f0000401f000028000f0028000f00","2800","2801","290800","291000",
+                "32"+u32(31425736)+"000000000004010100000000","32"+u32(monster)+"000000000104030100000000",
+                "6e0104030100040101","32"+u32(crown)+"000000000008010100000000",
+                "46"+u32(crown)+"00080101000801"+u32(crown*16)+"01","4701","4801",
+                "530101040301","a00104030106"+u32(crown*16+1),"4901","4a"])
+                testDriver.sendFixtureMessage(frame)
+            const list=item("historyEntries")
+            tryVerify(()=>list.itemAtIndex(list.count-1)?.event.source===crown && list.itemAtIndex(list.count-1).event.done,10000)
+            const row=list.itemAtIndex(list.count-1)
+            compare(row.branches.length,1)
+            compare(row.branches[0].label,"效果适用")
+            compare(row.branches[0].cards,[monster])
+            const thumb=findChild(row,"historyCard-"+monster)
+            verify(thumb && thumb.visible && thumb.nameWidth>0)
+            compare(thumb.previewContext.player,1)
+            compare(thumb.previewContext.instance,ui.scene.opponentMonsters[3].instance)
+            verify(!row.event.targets)
+            const history=client.session.duelHistory
+            compare(history[history.length-1].label,"效果适用")
+        }
         function test_returnHandBeforeRedraw() {
             if(testDriver.practiceDataRoot())
                 verify(client.loadData("file:///"+testDriver.practiceDataRoot().replace(/\\/g,"/")))

@@ -45,6 +45,11 @@ private:
     QMap<int,int> links_;
     struct PendingTarget {quint32 code; int side,instance;};
     QList<PendingTarget> pendingTargets_;
+    // 发动时指定的对象和处理时选中的卡共用消息，但只有后者需要等本环的实际结果。
+    struct ResolutionCard {quint32 code; int side,instance,firstResult; bool applied;};
+    QList<ResolutionCard> resolutionCards_;
+    void noteResolutionCard(const DuelState& state,int p,int l,int s,int sub,bool applied);
+    void finishResolution();
     QMap<int,int> summons_;
     struct Arrival {int zone=0,player=-1;};
     QMap<int,Arrival> arrivals_;
