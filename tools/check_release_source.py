@@ -11,7 +11,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 # Stable automation IDs, not translated labels. These are also embedded by Qt.
 REQUIRED = """showPileCounts handMemory autoRps showKnownArt showImpermanenceColumns
-pauseOnEmptySummon tabFocusTarget chatNoticeLines flashingFace soundVolume
+pauseOnEmptySummon tabFocusTarget chatNoticeLines targetFocus targetCorner- soundVolume
 installedNotesButton videoWithChat clipStart clipEnd importDeckFile copyDeckLink""".split()
 
 
@@ -56,6 +56,15 @@ def losses(previous, base, current):
             # Git base contains all of the published code, even for changed files.
             issues.add("overlay:" + path)
     return issues
+
+
+def check_source_features(tree):
+    """Detect obsolete required markers in the committed UI before tagging."""
+    qml = b"\n".join(data for path, data in tree.items()
+                     if path.startswith("client-qt/qml/") and path.endswith(".qml"))
+    missing = [name for name in REQUIRED if name.encode() not in qml]
+    if missing:
+        raise ValueError("QML missing required features: " + ", ".join(missing))
 
 
 def check_package(exe):

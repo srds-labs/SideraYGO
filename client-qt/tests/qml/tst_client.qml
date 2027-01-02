@@ -2959,7 +2959,19 @@ Item {
                 declaration.value={from:{player:0,location:4,sequence,position:1},
                     to:{player:1,location:2,sequence:0,position:0}}
                 tryVerify(()=>direction.visible && direction.direct && direction.arc)
-                wait(50)
+                // 每条路径都等画布重新绘制并交帧。复用画布时，首帧标志可能来自上一条路径。
+                const canvas=direction.children.find(c=>c instanceof Canvas)
+                const deadline=Date.now()+5000
+                let painted=false
+                const done=()=>{painted=true}
+                canvas.painted.connect(done)
+                try {
+                    tryVerify(()=>painted && canvas.firstFrameReady,5000)
+                    const remaining=deadline-Date.now()
+                    verify(remaining>0 && waitForRendering(canvas,remaining))
+                } finally {
+                    canvas.painted.disconnect(done)
+                }
                 const after=grabImage(ui.contentItem)
                 if(captureDirectory)after.save(captureDirectory+"/attack-prompt-"+sequence+".png")
                 const ratio=after.width/ui.contentItem.width

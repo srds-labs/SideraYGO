@@ -28,7 +28,7 @@ if ($PSCmdlet.ParameterSetName -eq 'Source') {
         @'
 import json, sys
 from pathlib import Path
-from tools.check_release_source import digest, git, losses, read_archive
+from tools.check_release_source import check_source_features, digest, git, losses, read_archive
 
 folder, number = Path(sys.argv[1]), int(sys.argv[2])
 prior = number - 1
@@ -46,6 +46,8 @@ head = git('rev-parse', 'HEAD').decode().strip()
 print(f'Comparing Build {prior} ({revision}) to committed HEAD {head}', flush=True)
 base = read_archive(git('archive', '--format=zip', revision))
 current = read_archive(git('archive', '--format=zip', head))
+check_source_features(current)
+print('Checked required feature markers in committed QML')
 issues = losses(read_archive(raw), base, current)
 review = current.get(f'docs/release-notes/{number}.removals.txt', b'').decode().splitlines()
 accepted = {line.strip() for line in review if line.strip() and not line.startswith('#')}

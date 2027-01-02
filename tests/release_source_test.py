@@ -35,6 +35,19 @@ class ReleaseSourceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "showKnownArt"):
             check.check_package(names.replace("showKnownArt", "").encode("utf-16-le"))
 
+    def test_target_corners_required_in_qml_and_binary(self):
+        names = " ".join(check.REQUIRED)
+        tree = {"client-qt/qml/CardTile.qml": names.encode()}
+        check.check_source_features(tree)
+        for marker in ("targetFocus", "targetCorner-"):
+            with self.subTest(marker=marker):
+                old = names.replace(marker, "flashingFace")
+                with self.assertRaisesRegex(ValueError, marker):
+                    check.check_package(old.encode("utf-16-le"))
+                with self.assertRaisesRegex(ValueError, marker):
+                    check.check_source_features({"client-qt/qml/CardTile.qml": old.encode(),
+                                                 "client-qt/tests/qml/tst_client.qml": names.encode()})
+
     def test_only_build_21_skips_unreleased_20(self):
         self.check_predecessors(((20, 19), (21, 19), (22, 21)), (18, 19, 20, 21))
 
