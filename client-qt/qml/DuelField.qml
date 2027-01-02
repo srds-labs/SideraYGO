@@ -272,6 +272,12 @@ Item {
                                          0, 0, 1, 0,
                                          0, -field.perspective / 720, 0, 1 + field.perspective)
                 }
+                MatBinding {
+                    objectName: "duelMatBinding"
+                    // 窄屏只收窄包边，不动场地和卡位。牌桌到中栏裁切边各留 6。
+                    trim: field.fitScale > 0 ? Math.max(0, Math.ceil(511 - (field.width / 2 + 4) / field.fitScale)) : 0
+                    visible: !field.homeMode
+                }
                 Rectangle {
                     x: 7; y: 10; width: 986; height: 700
                     objectName: "fieldBase"

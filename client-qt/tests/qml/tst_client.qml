@@ -1616,7 +1616,7 @@ Item {
             hud.accountUsername="missing"
             hud.homeProfile=true
             tryCompare(findChild(hud,"playerRating-0"),"points",1000)
-            compare(findChild(hud,"homePoints").text,"D.P —")
+            compare(findChild(hud,"homePoints").text,"D.P 1000")
             compare(findChild(hud,"homeAccountMetric-0").text,"排名 —")
             compare(findChild(hud,"homeAccountMetric-1").text,"胜率 —")
         }
