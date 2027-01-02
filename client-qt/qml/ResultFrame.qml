@@ -6,6 +6,7 @@ Item {
     id: frame
     required property color accent
     property bool finale: false
+    property real spread: 1
     readonly property bool glass: Window.window?.appearance?.glass ?? true
     Rectangle {
         anchors.fill: parent
@@ -27,6 +28,8 @@ Item {
         id: light
         anchors.fill: parent
         anchors.topMargin: -12
+        transform: Scale { origin.x: light.width / 2; xScale: frame.spread }
+        opacity: Math.min(1, frame.spread * 3)
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
         onVisibleChanged: if (visible) requestPaint()

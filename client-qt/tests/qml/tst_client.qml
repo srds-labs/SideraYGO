@@ -1616,7 +1616,7 @@ Item {
             hud.accountUsername="missing"
             hud.homeProfile=true
             tryCompare(findChild(hud,"playerRating-0"),"points",1000)
-            compare(findChild(hud,"homePoints").text,"D.P —")
+            compare(findChild(hud,"homePoints").text,"D.P 1000")
             compare(findChild(hud,"homeAccountMetric-0").text,"排名 —")
             compare(findChild(hud,"homeAccountMetric-1").text,"胜率 —")
         }
@@ -10066,6 +10066,11 @@ Item {
                 if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory + "/duel-settings.png")
                 mouseClick(counts)
                 compare(ui.appearance.showPileCounts, !original)
+                verify(counts.followTrack)
+                mouseClick(counts)
+                tryCompare(counts, "progress", original ? 1 : 0)
+                mouseClick(counts)
+                compare(ui.appearance.showPileCounts, !original)
                 for (const i of [0, 5, 6, 3]) {
                     verify(tab(i).visible)
                     mouseClick(tab(i))
@@ -11030,6 +11035,8 @@ Item {
                 compare(client.engine.error,"")
                 compare(search.text,"practice")
                 compare(library.playbackName,"practice.yrp")
+                compare(library.loadingFile,"")
+                verify(!findChild(list,"replayLoadingArc"))
                 const detail=findChild(failure.contentItem,"replayFailureDetail")
                 verify(!!detail.text && !detail.visible)
                 verify(failure.explain("CallCardFunction: 卡库缺少卡片 101307067").includes("缺少"))

@@ -268,6 +268,26 @@ function impact(c,t,rotation,direct){
     c.globalAlpha=fade**3
     flare(c,(60+135*front)*spread,28,"#ffffff","#c5ffb841","#00ff9b28")
     flare(c,(104+82*front)*spread,3,"#ffffff","#fffef3bb","#00ffad29")
+    // 冲击弧只占余辉的前半段，随命中时钟一起变速，中心留给原有白核。
+    const q=t*2
+    if(q<1){
+        c.save()
+        c.globalAlpha=Math.sin(q*Math.PI)
+        c.strokeStyle="#ffe296"
+        c.lineWidth=.9+3*(1-q)
+        c.scale(1,.73)
+        const radius=36+62*(1-(1-q)**3)
+        for(const mid of [-.63,.63,Math.PI-.63,Math.PI+.63]){
+            c.beginPath()
+            c.arc(0,0,radius,mid-.54,mid+.54)
+            c.stroke()
+        }
+        c.restore()
+        if(q<.53){
+            c.globalAlpha=Math.sin(q*Math.PI/.53)
+            flare(c,115,4,"#ffffff","#e7effcff","#00dcf5ff")
+        }
+    }
     const rnd=i=>{const x=Math.sin(i*99.432+53.78)*1458.894;return x-Math.floor(x)}
     // 光屑分束飞出，在同一气流内保持相近的方向，越小越早散开
     for(let i=0;i<140;i++){

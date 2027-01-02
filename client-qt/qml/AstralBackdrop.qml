@@ -40,10 +40,10 @@ Item {
     property bool showKnownArt: true
     property bool showImpermanenceColumns: true
     readonly property var styles: [
-        {name:"星海", title:"ASTRAL", accent:"#9deafa", panel:"#16223e", tint:"#070e22"},
-        {name:"静夜", title:"NOCTURNE", accent:"#a4e6cb", panel:"#142f34", tint:"#052124"},
-        {name:"脉冲", title:"PULSAR", accent:"#63ffdf", panel:"#0d2a3a", tint:"#012332"},
-        {name:"鎏金", title:"AUREUS", accent:"#ffd59a", panel:"#322635", tint:"#211323"}
+        {name:"星海", title:"ASTRAL", accent:"#9deafa", panel:"#16223e", tint:"#070e22", studyTint:"#00103b5e"},
+        {name:"静夜", title:"NOCTURNE", accent:"#a4e6cb", panel:"#142f34", tint:"#052124", studyTint:"#501a5a4a"},
+        {name:"脉冲", title:"PULSAR", accent:"#63ffdf", panel:"#0d2a3a", tint:"#012332", studyTint:"#43087079"},
+        {name:"鎏金", title:"AUREUS", accent:"#ffd59a", panel:"#322635", tint:"#211323", studyTint:"#47803429"}
     ]
     readonly property var current: styles[variant] || styles[0]
     readonly property color surface: Qt.alpha(current.panel,glass ? 0.88 : 1)
@@ -288,6 +288,7 @@ Item {
     }
     component SettingsSwitch: OptionSwitch {
         flush: true
+        followTrack: true
         accent: settings.highlight
     }
     component SectionTitle: RowLayout {
@@ -397,8 +398,29 @@ Item {
                 font.pixelSize: 25; font.weight: Font.DemiBold; font.letterSpacing: 1
             }
             ColumnLayout {
+                id: navigation
                 x: 12; y: 87; width: settings.railWidth - 24; spacing: 5
+                property real offset: 0
+                function select(button) {
+                    if (button.checked) return
+                    for (let i = 0; i < tabs.count; ++i) {
+                        const old = tabs.itemAt(i)
+                        if (old.checked) {
+                            offset += old.y - button.y
+                            break
+                        }
+                    }
+                    pages.currentIndex = button.page
+                    slide.restart()
+                    reveal.restart()
+                }
+                NumberAnimation {
+                    id: slide
+                    target: navigation; property: "offset"; to: 0
+                    duration: 195; easing.type: Easing.InOutCubic
+                }
                 Repeater {
+                    id: tabs
                     model: [
                         { title: "外观", icon: "spark", page: 0 },
                         { title: "显示", icon: "screen", page: 5 },
@@ -421,7 +443,7 @@ Item {
                         hoverEnabled: true
                         checked: pages.currentIndex === page
                         Accessible.checkable: true
-                        onClicked: pages.currentIndex = page
+                        onClicked: navigation.select(section)
                         background: Rectangle {
                             radius: 10
                             gradient: Gradient {
@@ -432,6 +454,7 @@ Item {
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: section.checked
+                                transform: Translate { y: navigation.offset }
                                 width: 3; height: 18; radius: 1.5; color: section.ink
                             }
                         }
@@ -460,6 +483,14 @@ Item {
             }
             StackLayout {
                 id: pages
+                property real entry: 1
+                transform: Translate { x: 12 * (1 - pages.entry) }
+                opacity: 0.7 + 0.3 * entry
+                NumberAnimation {
+                    id: reveal
+                    target: pages; property: "entry"; from: 0; to: 1
+                    duration: 300; easing.type: Easing.OutCubic
+                }
                 x: settings.railWidth + 30; y: 26
                 width: parent.width - x - 30; height: parent.height - 52
                 ColumnLayout {
@@ -487,15 +518,20 @@ Item {
                                         anchors.centerIn: parent
                                         width: sky.customBackground ? Math.min(parent.width - 10, (parent.height - 10) * sky.backgroundAspect) : parent.width - 10
                                         height: sky.customBackground ? width / sky.backgroundAspect : parent.height - 10
-                                        source: sky.customBackground ? wallpaper.source : field.source
+                                        source: sky.customBackground ? wallpaper.source : "art/observatory/reading.webp"
                                         view: sky.customBackground ? sky.backgroundView : null
-                                        opacity:!sky.stars?0:choice.index===0?0.94:0.6
+                                        opacity: sky.stars ? 0.94 : 0
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            color: choice.modelData.studyTint
+                                        }
                                     }
                                     Rectangle {
                                         anchors.fill:parent;anchors.margins:5
                                         gradient: Gradient {
                                             GradientStop {position:0;color:"transparent"}
-                                            GradientStop {position:0.9;color:choice.modelData.panel}
+                                            GradientStop {position:0.32;color:"transparent"}
+                                            GradientStop {position:0.82;color:choice.modelData.panel}
                                         }
                                     }
                                     Row {
