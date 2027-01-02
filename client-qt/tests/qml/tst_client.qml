@@ -5554,13 +5554,14 @@ Item {
             const stats=findChild(board.field,"fieldStats-990")
             waitForRendering(badge)
             mouseMove(board,50,80)
-            tryCompare(badge,"expansion",0)
+            // tryCompare 对浮点数允许微小误差，宽度断言需要等动画精确到达端点。
+            tryVerify(()=>badge.expansion===0)
             const right=()=>badge.mapToItem(stats.parent,badge.width,0).x
             const edge=right(), compact=badge.width
             verify(compact<stats.width/2)
             verify(badge.mapToItem(stats.parent,0,badge.height).y<stats.y)
             mouseMove(card,card.width/2,card.height/3)
-            tryCompare(badge,"expansion",1)
+            tryVerify(()=>badge.expansion===1)
             verify(!badge.containsMouse && badge.width>=stats.width*stats.scale)
             fuzzyCompare(right(),edge,0.01)
             mouseClick(card,card.width/2,card.height/3)
@@ -5572,7 +5573,7 @@ Item {
             tryCompare(board.control.pileView,"opened",true)
             compare(board.control.pileView.entries.length,2)
             mouseMove(board,50,80)
-            tryCompare(badge,"expansion",0)
+            tryVerify(()=>badge.expansion===0)
             compare(badge.width,compact)
             fuzzyCompare(right(),edge,0.01)
         }
