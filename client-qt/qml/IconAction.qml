@@ -10,6 +10,7 @@ AbstractButton {
     property bool iconAfter: false
     property bool primary: false
     property bool dangerous: false
+    property bool outlined: false
     property color idleInk: Theme.text
     property string hint: text
     property int iconSize: 19
@@ -33,6 +34,7 @@ AbstractButton {
         control: action
         primary: action.primary
         dangerous: action.dangerous
+        outlined: action.outlined
     }
     contentItem: Item {
         Row {

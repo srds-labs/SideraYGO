@@ -11,6 +11,7 @@ Item {
     required property bool canChoose
     readonly property bool selecting: picker.visible
     signal deckChosen(url file)
+    signal newDeckRequested()
     readonly property real sx: width / 1920
     readonly property real sy: height / 1080
     readonly property point lens: Qt.point(x + 1546 * sx, y + 328 * sy)
@@ -196,6 +197,12 @@ Item {
             close()
             if (change) room.deckChosen(file)
         }
+        // 新建入口与旧立体牌桌的「新建卡组」走同一个首页动作：先收起列表，再由首页处理草稿确认并进入组卡器。
+        function createDeck() {
+            if (!room.canChoose) return
+            close()
+            room.newDeckRequested()
+        }
         onClosed: files = []
         contentItem: Column {
             spacing: 6
@@ -235,7 +242,7 @@ Item {
             ListView {
                 id: list
                 objectName: "studyDeckList"
-                width: parent.width; height: parent.height - y
+                width: parent.width; height: parent.height - y - newDeck.height - 6
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 model: picker.query ? picker.files.filter(d => d.name.toLowerCase().includes(picker.query)) : picker.files
@@ -288,6 +295,45 @@ Item {
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     onClicked: picker.selectDeck(modelData.file)
                 }
+            }
+            // 次要操作用浮字：与卡组行共用左对齐和悬停底色，以细线同可选卡组分开。
+            AbstractButton {
+                id: newDeck
+                objectName: "studyNewDeck"
+                width: parent.width; height: 36
+                hoverEnabled: true
+                padding: 0
+                enabled: room.canChoose
+                text: "新建卡组"
+                Accessible.name: "新建卡组"
+                background: Rectangle {
+                    radius: 4
+                    color: newDeck.hovered || newDeck.visualFocus ? "#264665" : "transparent"
+                    Rectangle {
+                        anchors.top: parent.top
+                        width: parent.width; height: 1
+                        color: "#466384"; opacity: newDeck.enabled ? 0.7 : 0.35
+                    }
+                }
+                contentItem: Item {
+                    ControlIcon {
+                        objectName: "studyNewDeckIcon"
+                        kind: "new"; width: 18; height: 18
+                        x: 6; anchors.verticalCenter: parent.verticalCenter
+                        ink: newDeck.hovered || newDeck.visualFocus ? "#fff8e3" : "#bfe4ff"
+                        opacity: newDeck.enabled ? 1 : 0.45
+                    }
+                    Text {
+                        objectName: "studyNewDeckLabel"
+                        x: 26; anchors.verticalCenter: parent.verticalCenter
+                        text: newDeck.text
+                        font.pixelSize: 15; font.bold: true
+                        color: newDeck.hovered || newDeck.visualFocus ? "#fff8e3" : "#bfe4ff"
+                        opacity: newDeck.enabled ? 1 : 0.45
+                    }
+                }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                onClicked: picker.createDeck()
             }
         }
     }

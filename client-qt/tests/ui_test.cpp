@@ -394,6 +394,20 @@ public slots:
     void useTemporaryReplayLibrary(bool enabled) {
         controller_.setManagedUserRoot(enabled?directory_.filePath("saved-games"):QString());
     }
+    // 临时玩家目录：带一份夹具卡组库的可写副本（模拟真实玩家的本地卡组目录，绝不写进夹具源目录）。
+    bool useTemporaryDeckLibrary(bool enabled) {
+        if(!enabled) { controller_.setManagedUserRoot(QString()); return true; }
+        const QString root=directory_.filePath("saved-decks");
+        const QString deckDir=root+"/deck";
+        if(!QDir(deckDir).exists()) {
+            if(!QDir().mkpath(deckDir)) return false;
+            for(const QString& name:{"test-0.ydk","test-1.ydk"}) {
+                if(!QFile::copy(QDir(directory_.filePath("deck")).filePath(name),QDir(deckDir).filePath(name))) return false;
+            }
+        }
+        controller_.setManagedUserRoot(root);
+        return true;
+    }
     void receiveUnsavedReplay() {
         QByteArray replay("yrp1");
         replay.append(28,'\0');

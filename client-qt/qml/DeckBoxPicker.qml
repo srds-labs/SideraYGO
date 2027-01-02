@@ -43,6 +43,9 @@ Item {
     readonly property bool opened:targetOpen && travel===1
     readonly property var contentItem:sourceBox?sourceBox.contentItem:null
     signal deckChosen(var file)
+    signal newDeckRequested()
+    // 仅首页敞开的选择态提供新建；房间内仍只做换组选择。
+    property bool allowNewDeck:false
     objectName:"practiceDeckPicker"
     anchors.fill:parent;z:8
     visible:targetOpen || travel>0
@@ -112,5 +115,20 @@ Item {
         objectName:"deckBoxPickerClose";symbol:"close";text:"关闭卡盒";iconSize:22
         anchors.right:parent.right;anchors.rightMargin:18;anchors.bottom:parent.bottom;anchors.bottomMargin:18
         opacity:picker.zoom;onClicked:picker.close()
+    }
+    // 开盒后桌面左下角留给玩家的入口：新建一副空白卡组并进入组卡界面。
+    // 与「关闭卡盒」共用淡入和底部基线；只在视角、盒盖都到位、卡盒可用且不在房间内时接受点击。
+    IconAction {
+        id:newDeckButton
+        objectName:"deckBoxNewDeck"
+        symbol:"new"; caption:true; text:"新建卡组"; hint:"新建空白卡组并进入组卡编辑"
+        outlined:true; iconSize:17
+        font.pixelSize:15; font.weight:Font.DemiBold
+        implicitHeight:34
+        anchors.left:parent.left;anchors.leftMargin:18;anchors.bottom:parent.bottom;anchors.bottomMargin:18
+        opacity:picker.zoom
+        visible:picker.allowNewDeck && opacity>0
+        enabled:picker.allowNewDeck && picker.opened && !!sourceBox && sourceBox.enabled
+        onClicked:picker.newDeckRequested()
     }
 }
