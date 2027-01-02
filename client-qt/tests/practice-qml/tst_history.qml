@@ -255,8 +255,12 @@ Item {
             compare(row.branches.length,1)
             compare(row.branches[0].label,"效果适用")
             compare(row.branches[0].cards,[monster])
+            // 结算数据先到，首次进入牌桌时分支委托可能要到下一帧才完成布局。
+            tryVerify(()=>{
+                const card=findChild(row,"historyCard-"+monster)
+                return !!card && card.visible && card.nameWidth>0
+            })
             const thumb=findChild(row,"historyCard-"+monster)
-            verify(thumb && thumb.visible && thumb.nameWidth>0)
             compare(thumb.previewContext.player,1)
             compare(thumb.previewContext.instance,ui.scene.opponentMonsters[3].instance)
             verify(!row.event.targets)
