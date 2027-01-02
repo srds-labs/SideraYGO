@@ -12045,6 +12045,8 @@ Item {
             compare(findChild(item("centerOverlay"),"setOpacityControls"),null)
         }
         function checkTimingTransition() {
+            // 与正式客户端一致，等阶段播报退场交帧后才分发下一条消息。
+            testDriver.enablePracticeAnimations()
             const clock=item("timingClock"), question=item("chainQuestionText"), stage=item("duelStage")
             const cue=item("chainQuestion"), decline=item("chainDecline"), control=item("duelInteraction")
             tryCompare(item("responseDialog"),"visible",false)
@@ -12059,16 +12061,22 @@ Item {
             if(captureDirectory) {
                 grabImage(ui.contentItem).save(captureDirectory+"/battle-phase.png")
             }
+            compare(ribbon.duration,400)
             testDriver.sendFixtureMessage("290200")
             testDriver.sendFixtureMessage(response+"a3a957050002000000000000")
+            tryCompare(ribbon,"text","准备阶段")
+            tryCompare(ribbon,"opacity",1)
+            compare(ribbon.duration,400)
+            verify(ribbon.visible && !cue.visible && !decline.visible)
             tryCompare(decline,"visible",true)
+            verify(decline.enabled && !ribbon.playing && !item("duelAnimations").pendingDisplayFrame)
             compare(question.plain,"自由时点，是否发动效果？")
             verify(question.text.includes("自由时点</font>，是否发动效果？"))
             compare(decline.text,"否")
             compare(control.phaseName,"准备阶段")
             compare(item("currentPhaseIndicator").text,"准备阶段")
             verify(!findChild(item("currentPhaseIndicator"),"phaseCaption"),"局数回合牌上方不重复显示中文阶段名")
-            compare(ribbon.opacity,0,"底栏询问立即取代阶段过渡")
+            compare(ribbon.opacity,0,"阶段播报退场后才显示询问")
             verify(cue.visible)
             compare(item("timingEvent").text,"自由时点")
             verify(control.activatable(client.scene.ownHand[0].instance))
