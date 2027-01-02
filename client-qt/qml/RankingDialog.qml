@@ -31,7 +31,21 @@ AnimatedDialog {
     }
     readonly property int selectedIndex: rows.length ? Math.max(0, rows.findIndex(p => p.player === chosen)) : -1
     readonly property var selected: selectedIndex < 0 ? null : rows[selectedIndex]
+    onRowsChanged: glide.stop()
     onTermChanged: Qt.callLater(revealSelection)
+    function selectPlayer(target) {
+        if (target.index === selectedIndex) return
+        const old = list.itemAtIndex(selectedIndex)
+        const start = glide.running ? foil.y : old?.y
+        chosen = target.entry.player
+        if (start !== undefined && start + target.height > list.contentY && start < list.contentY + list.height) {
+            foil.height = target.height - 2
+            glide.from = start
+            glide.to = target.y
+            glide.restart()
+        }
+        if (details.item) details.item.reveal()
+    }
     function revealSelection() {
         list.forceLayout()
         list.positionViewAtBeginning()
@@ -153,6 +167,21 @@ AnimatedDialog {
             currentIndex: -1
             reuseItems: true
             model: dialog.rows.length
+            // 银箔跟随列表的内容坐标。只移动光层，点击区域始终属于各自的玩家。
+            Rectangle {
+                id: foil
+                parent: list.contentItem
+                visible: glide.running
+                x: 6; z: 2
+                width: labels.width - 12
+                color: Qt.alpha(dialog.silver, 0.34)
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(1,-12/Math.max(1,foil.height),0,6, 0,1,0,1, 0,0,1,0, 0,0,0,1)
+                }
+                Rectangle { width: parent.width; height: 1; color: "white" }
+                Rectangle { width: 3; height: parent.height; color: "white" }
+                NumberAnimation on y { id: glide; running: false; duration: 216; easing.type: Easing.InOutCubic }
+            }
             ScrollBar.vertical: SideraScrollBar {}
             delegate: Item {
                 id: row
@@ -160,7 +189,8 @@ AnimatedDialog {
                 objectName: "rankEntry" + index
                 readonly property var entry: dialog.rows[index]
                 readonly property bool selected: dialog.selectedIndex === index
-                readonly property color paper: selected ? dialog.silver : hit.containsMouse ? "#20405a" : "#11263b"
+                readonly property bool lit: selected && !glide.running
+                readonly property color paper: lit ? dialog.silver : hit.containsMouse ? "#20405a" : "#11263b"
                 readonly property bool inView: y + height > list.contentY && y < list.contentY + list.height
                 width: labels.width
                 height: Math.max(list.height / 11, player.implicitHeight + 8, deck.implicitHeight + 8)
@@ -207,7 +237,7 @@ AnimatedDialog {
                         font.family: numberFace.name
                         font.bold: true
                         font.pixelSize: dialog.narrow ? 17 : 20
-                        color: row.selected ? dialog.ink : Number(text) <= 3 ? Theme.gold : "#a8b6d9"
+                        color: row.lit ? dialog.ink : Number(text) <= 3 ? Theme.gold : "#a8b6d9"
                         transform: Matrix4x4 { matrix: Qt.matrix4x4(1,-0.13,0,2, 0,1,0,0, 0,0,1,0, 0,0,0,1) }
                     }
                 }
@@ -221,7 +251,7 @@ AnimatedDialog {
                     font.bold: true
                     fontSizeMode: Text.HorizontalFit
                     minimumPixelSize: 11
-                    color: row.selected ? "#165563" : "#8adad7"
+                    color: row.lit ? "#165563" : "#8adad7"
                 }
                 Caption {
                     id: player
@@ -230,7 +260,7 @@ AnimatedDialog {
                     width: labels.deckX - x - 8
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.entry?.player || ""
-                    color: row.selected ? dialog.ink : "#f6f7fc"
+                    color: row.lit ? dialog.ink : "#f6f7fc"
                     font.weight: row.selected ? Font.Bold : Font.Medium
                     font.pixelSize: dialog.narrow ? (text.length > 15 ? 12 : text.length > 7 ? 13 : 14) : (text.length > 8 ? 15 : 16)
                     wrapMode: Text.WrapAnywhere
@@ -243,7 +273,7 @@ AnimatedDialog {
                     anchors.verticalCenter: parent.verticalCenter
                     text: row.entry?.deck || ""
                     font.pixelSize: text.length > 15 ? (dialog.narrow ? 12 : 13) : (dialog.narrow ? 13 : 14)
-                    color: row.selected ? "#26334e" : "#e1d5c1"
+                    color: row.lit ? "#26334e" : "#e1d5c1"
                     wrapMode: Text.Wrap
                     style: Text.Raised
                     styleColor: Qt.alpha(row.paper, 0.85)
@@ -253,7 +283,7 @@ AnimatedDialog {
                     anchors.fill: parent
                     hoverEnabled: true
                     cursorShape: Qt.PointingHandCursor
-                    onClicked: dialog.chosen = row.entry.player
+                    onClicked: dialog.selectPlayer(row)
                 }
             }
         }
@@ -264,6 +294,7 @@ AnimatedDialog {
             color: Theme.secondary
         }
         Loader {
+            id: details
             x: list.x + list.width + 13
             y: dialog.lead
             width: board.width - x - dialog.inset

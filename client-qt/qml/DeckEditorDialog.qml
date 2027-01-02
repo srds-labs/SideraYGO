@@ -714,7 +714,7 @@ FocusScope {
                                 onClicked: event => {
                                     if (!searchProxy.code || searchProxy.code !== result.modelData.code) return
                                     dialog.forceActiveFocus()
-                                    deckAreas.addCard(searchProxy.code, event.button === Qt.RightButton ? 2 : -1)
+                                    deckAreas.addCard(searchProxy.code, event.button === Qt.RightButton ? 2 : -1, searchProxy)
                                 }
                             }
                         }

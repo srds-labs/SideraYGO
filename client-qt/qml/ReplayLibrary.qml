@@ -81,15 +81,46 @@ AnimatedDialog {
     readonly property var catalog: client.replayIndex
     readonly property color accent: Theme.accent(Window.window)
     property string sourceFilter: ""
-    function filterRows() {
+    function filterRows(changingCategory = false) {
+        // 筛选会重建索引。只记录屏内的文件和当前位置，不依赖委托或行号的复用顺序。
+        const positions = new Map()
+        if (opened) {
+            for (const row of list.contentItem.children) {
+                if (!row.record || row.index < 0 || list.itemAtIndex(row.index) !== row) continue
+                const y = row.y - list.contentY + row.shift
+                if (y < list.height && y + row.height > 0) positions.set(String(row.record.file), {y, record: row.record})
+            }
+        }
         catalog.filter(search.text,sourceFilter)
         list.positionViewAtBeginning()
+        if (!opened || !list.count) return
+        list.forceLayout()
+        let bottom = -Infinity
+        for (let i = 0; i < list.count; ++i) {
+            const row = list.itemAtIndex(i)
+            if (!row || row.y >= list.contentY + list.height) break
+            // 新行与保留行共用进度。向下推开后续行，避免从屏外补入的录像穿过前一行。
+            const key = String(row.record.file)
+            const old = positions.get(key)
+            positions.delete(key)
+            const start = Math.max(bottom, old?.y ?? (row.y - list.contentY + 14))
+            row.arrive(start, !old)
+            bottom = start + row.height + list.spacing
+        }
+        // 只在从全部切到某一类时淡出离场的可见行，输入搜索词时不额外创建卡图。
+        if (changingCategory) {
+            positions.forEach(old => list.delegate.createObject(list.contentItem, {
+                index: -1, record: old.record, departing: true, enabled: false, y: list.contentY + old.y
+            }))
+        }
     }
     readonly property int timeWidth: 232
     readonly property int playerWidth: Math.floor((list.width - timeWidth - 176) / 2)
     readonly property int handWidth: Math.floor(Math.min(playerWidth * 0.555,playerWidth-111))
     property string deleteError: ""
     property bool loading: false
+    property string loadingFile: ""
+    onLoadingChanged: if (!loading) loadingFile = ""
     property bool acceptingInput: false
     signal resourcesRequested()
     property bool restorePlayback: false
@@ -160,6 +191,7 @@ AnimatedDialog {
         fromLibrary=!externalFile
         savedScroll=list.contentY-list.originY
         playbackName = decodeURIComponent(file.toString().split("/").pop())
+        loadingFile = externalFile ? "" : String(file)
         loading = true
         if (!client.engine.openReplay(file))
             failure.show("", "当前无法开始回放，请稍后再试。")
@@ -580,7 +612,11 @@ AnimatedDialog {
                     hoverEnabled: true
                     checked: library.sourceFilter === modelData.origin
                     enabled: !library.loading
-                    onClicked: { library.sourceFilter = modelData.origin; library.filterRows() }
+                    onClicked: {
+                        const narrow = !library.sourceFilter && !!modelData.origin
+                        library.sourceFilter = modelData.origin
+                        library.filterRows(narrow)
+                    }
                     contentItem: Item {
                         Row {
                             anchors.verticalCenter: parent.verticalCenter
@@ -650,8 +686,44 @@ AnimatedDialog {
                 id: row
                 required property int index
                 required property var record
-                ListView.onPooled: if (edit.target === note) edit.close()
-                onRecordChanged: if (note && edit.target === note && String(edit.file) !== String(record.file)) edit.close()
+                property bool departing: false
+                Accessible.ignored: departing
+                Component.onCompleted: if (departing) leave.start()
+                NumberAnimation {
+                    id: leave
+                    target: row; property: "departure"; from: 0; to: 1; duration: 155
+                    easing.type: Easing.OutCubic
+                    onFinished: row.destroy()
+                }
+                property real departure: 0
+                property real entry: 1
+                property real distance: 0
+                property bool entering: false
+                readonly property real shift: distance * (1 - entry)
+                transform: Translate { x: row.departure * 42; y: row.shift }
+                opacity: entering ? entry : 1 - departure
+                function arrive(start, fresh) {
+                    motion.stop()
+                    entering = fresh
+                    distance = start - (y - list.contentY)
+                    entry = Math.abs(distance) < 0.5 ? 1 : 0
+                    if (entry === 0) motion.start()
+                }
+                NumberAnimation {
+                    id: motion
+                    target: row; property: "entry"; to: 1; duration: 300
+                    easing.type: Easing.InOutCubic
+                }
+                ListView.onPooled: {
+                    motion.stop()
+                    entry = 1
+                    if (edit.target === note) edit.close()
+                }
+                onRecordChanged: {
+                    motion.stop()
+                    entry = 1
+                    if (note && edit.target === note && String(edit.file) !== String(record.file)) edit.close()
+                }
                 readonly property string time: record.started || record.modified
                 readonly property bool grouped: !!record.game
                 readonly property bool spectator: !!record.spectator
@@ -832,6 +904,29 @@ AnimatedDialog {
                         anchors.right: actions.left; anchors.rightMargin: 6
                         anchors.verticalCenter: parent.verticalCenter
                         width: 32; height: 32; radius: width/2
+                        Loader {
+                            anchors.centerIn: parent
+                            active: !row.departing && library.loading && library.loadingFile === String(row.record.file)
+                            sourceComponent: Canvas {
+                                objectName: "replayLoadingArc"
+                                width: 42; height: 42
+                                onPaint: {
+                                    const c = getContext("2d")
+                                    c.reset()
+                                    c.strokeStyle = Theme.gold
+                                    c.lineCap = "round"
+                                    c.lineWidth = 2
+                                    c.beginPath()
+                                    c.arc(21,21,19,0,Math.PI * 1.5)
+                                    c.stroke()
+                                    c.fillStyle = "white"
+                                    c.beginPath()
+                                    c.arc(21,2,2,0,Math.PI * 2)
+                                    c.fill()
+                                }
+                                RotationAnimation on rotation { from: 0; to: 360; duration: 830; loops: Animation.Infinite }
+                            }
+                        }
                         color: row.hovered ? stamp.tone : Qt.alpha(stamp.tone,0.1)
                         border.color: Qt.alpha(stamp.tone, row.hovered ? 0.9 : 0.45)
                         ControlIcon {

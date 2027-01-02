@@ -13,6 +13,8 @@ Item {
     property var opening: null
     property var origins: []
     property real travel: 1
+    property real rowEntry: 1
+    readonly property bool editing: !readOnly && !exchanging && travel === 1
     signal inspect(var card)
 
     readonly property bool exchanging: !!opening || !!editor?.siding
@@ -83,9 +85,41 @@ Item {
     function cardAt(zone, index) { return groups.itemAt(zone)?.tiles.itemAt(index) }
 
     // 点击和拖放共用落牌反馈。拖放被接收时，牌组还没校验目标区域和容量。
-    function addCard(code, zone) {
-        if (editor.add(code, zone)) client.playUiSound("carddrop")
+    function addCard(code, zone, source = null) {
+        const counts = source ? sections.map(s => s.cards.length) : []
+        if (!editor.add(code, zone)) return
+        client.playUiSound("carddrop")
+        if (!source || !editing) return
+        const dest = sections.findIndex((s,i) => s.cards.length > counts[i])
+        const tile = cardAt(dest, counts[dest])
+        if (!tile) return
+        flight.start = source.mapToItem(dragLayer, source.width / 2, source.height / 2)
+        flight.end = tile.mapToItem(dragLayer, tile.width / 2, tile.height / 2)
+        flight.targetTile = tile
+        fly.restart()
     }
+    // 搜索添加沿弧线飞到实际入组的位置，结束后直接交还原卡面。
+    Loader {
+        id: flight
+        parent: grid.dragLayer
+        property Item targetTile
+        property point start
+        property point end
+        property real progress: 1
+        active: !!targetTile && grid.visible && grid.editing && progress < 1
+        visible: active
+        z: 900
+        width: grid.tileWidth; height: grid.tileHeight
+        x: start.x + (end.x - start.x) * progress - width / 2
+        y: start.y + (end.y - start.y) * progress - height / 2 - 70 * Math.sin(Math.PI * progress)
+        scale: 1 + 0.09 * Math.sin(Math.PI * progress)
+        sourceComponent: DeckThumbnail { cardData: flight.targetTile?.modelData ?? ({empty:true}) }
+        NumberAnimation on progress {
+            id: fly
+            running: false; from: 0; to: 1; duration: 370; easing.type: Easing.OutCubic
+        }
+    }
+    onSectionsChanged: if (flight) flight.targetTile = null
     function moveCard(from, index, to, before = -1) {
         if (!(opening || editor).move(from, index, to, before)) return false
         client.playUiSound("carddrop")
@@ -104,7 +138,11 @@ Item {
             moveCard(zone, index, target)
         } else if (opening) {
             opening.toggle(zone, index)
-        } else if (right && editor.remove(zone, index)) {
+        } else if (right) {
+            const section = groups.itemAt(zone)
+            const layout = section.currentLayout()
+            if (!editor.remove(zone, index)) return
+            if (editing) section.fillGap(index, layout)
             client.playUiSound("carddrop")
         }
     }
@@ -117,6 +155,22 @@ Item {
             required property int index
             readonly property var modelData: grid.sections[index]
             property alias tiles: tiles
+            property int removedIndex: -1
+            property var previousLayout
+            property real refill: 1
+            function currentLayout() { return {columns: cards.columns, step: cards.step} }
+            function fillGap(at, layout) {
+                previousLayout = layout
+                removedIndex = at
+                closeGap.restart()
+            }
+            onModelDataChanged: removedIndex = -1
+            NumberAnimation on refill {
+                id: closeGap
+                running: false; from: 0; to: 1; duration: 225; easing.type: Easing.OutCubic
+            }
+            readonly property int draggedIndex: grid.editing && drop.insertion >= 0
+                && drop.drag.source?.fromZone === index ? drop.drag.source.fromIndex : -1
             // 卡位与卡片数据分离。拖动换位只更新各位置的内容，增删只影响末尾。
             ListModel { id: slots }
             readonly property int cardCount: {
@@ -230,9 +284,39 @@ Item {
                         z: covered && mouse.containsMouse && !mouse.drag.active ? section.cardCount : index
                         width: grid.tileWidth
                         height: grid.tileHeight
+                        // 卡位和鼠标命中不动。只移动被越过的卡面，跨行时从行端短距离淡入。
+                        property real giveWay: {
+                            const from = section.draggedIndex
+                            if (from < 0) return 0
+                            if (from < index && index < drop.insertion) return -1
+                            if (drop.insertion <= index && index < from) return 1
+                            return 0
+                        }
+                        Behavior on giveWay {
+                            enabled: !drop.committing
+                            NumberAnimation { duration: 118; easing.type: Easing.OutCubic }
+                        }
+                        readonly property int rowNumber: Math.floor(index / cards.columns)
+                        readonly property bool wrap: (giveWay < 0 && index % cards.columns === 0)
+                            || (giveWay > 0 && (index + 1) % cards.columns === 0)
+                        readonly property bool crossed: wrap && Math.abs(giveWay) > 0.5
+                        readonly property real gap: section.removedIndex < 0 || index < section.removedIndex
+                            ? 0 : 1 - section.refill
+                        readonly property bool newRow: gap > 0 && rowNumber !== Math.floor((index + 1) / section.previousLayout.columns)
+                        readonly property real offset: gap > 0
+                            ? gap * (newRow ? 25 : Math.round(((index + 1) % section.previousLayout.columns) * section.previousLayout.step) - x)
+                            : !wrap ? giveWay * cards.step : !crossed ? giveWay * 50
+                            : Math.sign(giveWay) * ((Math.abs(giveWay) - 1) * 50 - (cards.columns - 1) * cards.step)
+                        readonly property real lift: {
+                            if (grid.rowEntry === 1) return 0
+                            const line = rowNumber + (section.index === 0 ? 0 : grid.mainRows + section.index - 1)
+                            return Math.max(0, 1 - Math.max(0, grid.rowEntry - line * 0.058) / 0.69) ** 3
+                        }
                         Item {
                             id: proxy
-                            visible: !grid.opening || grid.opening.movingId !== deckCard.modelData.practiceId
+                            visible: (!grid.opening || grid.opening.movingId !== deckCard.modelData.practiceId)
+                                && !(flight.active && flight.targetTile === deckCard)
+                            opacity: (1 - deckCard.lift) * (deckCard.newRow ? 1 - deckCard.gap : deckCard.wrap ? Math.abs(1 - 2 * Math.abs(deckCard.giveWay)) : 1)
                             // 暂借拖动层越过分区裁剪，落位后仍是同一张卡。拖动自身的 x/y 保持独立。
                             readonly property var startRect: section.moving ? section.startRects[deckCard.index] : null
                             parent: startRect ? grid.dragLayer : deckCard
@@ -244,8 +328,8 @@ Item {
                                 xScale: section.flightScaleX
                                 yScale: section.flightScaleY
                             }, Translate {
-                                x: proxy.startRect ? proxy.startRect.x*(1-section.progress)+(section.landing.x+deckCard.x)*section.progress : 0
-                                y: proxy.startRect ? proxy.startRect.y*(1-section.progress)+(section.landing.y+deckCard.y)*section.progress : 0
+                                x: proxy.startRect ? proxy.startRect.x*(1-section.progress)+(section.landing.x+deckCard.x)*section.progress : deckCard.offset
+                                y: proxy.startRect ? proxy.startRect.y*(1-section.progress)+(section.landing.y+deckCard.y)*section.progress : deckCard.crossed ? Math.sign(deckCard.giveWay) * cards.cellHeight : 12 * deckCard.lift
                             }]
                             property int fromZone: section.zoneIndex
                             property int fromIndex: deckCard.index
@@ -320,6 +404,7 @@ Item {
                 anchors.fill: parent
                 keys: ["deckCard","searchCard"]
                 property int insertion: -1
+                property bool committing: false
                 function indexAt(x, y) {
                     const point = drop.mapToItem(cards.contentItem, x, y)
                     const row = Math.max(0, Math.floor(point.y/cards.cellHeight))
@@ -345,8 +430,10 @@ Item {
                         if (from<0) grid.addCard(code,to)
                         else grid.moveCard(from,at,to,target)
                     })
-                    event.acceptProposedAction()
+                    committing = true
                     insertion = -1
+                    event.acceptProposedAction()
+                    committing = false
                 }
             }
             Rectangle {

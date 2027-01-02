@@ -556,6 +556,13 @@ Item {
                 mouseMove(ui.contentItem,start.x+(end.x-start.x)*i/12,start.y+(end.y-start.y)*i/12,20,Qt.LeftButton)
             const zone=to.objectName.split("-")[1]
             verify(item("editorInsert-"+zone).visible)
+            if (!client.deckEditor.siding) {
+                const neighbor = item("editorCard-"+zone+"-1")
+                const x = neighbor.x
+                tryCompare(neighbor,"giveWay",after ? -1 : 1)
+                compare(neighbor.x,x)
+                compare(item("editorCardMouse-"+zone+"-1").x,x)
+            }
             waitForRendering(ui.contentItem)
             if (captureDirectory) grabImage(ui.contentItem).save(captureDirectory+"/deck-insertion.png")
             mouseRelease(ui.contentItem,end.x,end.y)
@@ -572,6 +579,8 @@ Item {
             const expected = {main:[],extra:[],side:[]}
             expected[["main","extra","side"][data.zone]] = data.order.map(i => codes[i])
             tryCompare(editor, "data", expected)
+            tryCompare(item("editorCard-"+data.zone+"-1"), "giveWay", 0)
+            verify(!item("editorInsert-"+data.zone).visible)
             mouseClick(item("undoDeckEdit"))
             compare(editor.data, original)
         }

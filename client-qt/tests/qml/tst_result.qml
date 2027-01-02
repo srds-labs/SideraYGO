@@ -37,6 +37,8 @@ Item {
             mockSession.resultPending=true
             tryCompare(result,"opened",true)
             verify(result.roundOnly,"两胜仍不能提前当作整场结束")
+            verify(!result.celebrating)
+            compare(result.background.spread,1)
             compare(result.title,"本局胜利")
             result.matchRating={delta:12.5}
             verify(!result.rated,"未确认整场结束不显示积分")
@@ -44,7 +46,10 @@ Item {
             mockSession.finalResultPending=true
             tryCompare(result,"roundOnly",false)
             compare(result.title,"比赛胜利")
+            verify(result.celebrating)
             verify(result.rated)
+            compare(findChild(result.contentItem,"duelResultDelta").text,"+12.50")
+            tryCompare(result.background,"spread",1)
             tryVerify(()=>result.height>roundHeight)
             verify(result.width<=host.width && result.height<=host.height)
             mouseClick(findChild(result.footer,"confirmDuelResult"))

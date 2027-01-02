@@ -6,6 +6,12 @@ Item {
     id: panel
     required property var entry
     signal viewDeck()
+    function reveal() { lift.restart() }
+    NumberAnimation {
+        id: lift
+        target: grid; property: "rowEntry"
+        from: 0; to: 1; duration: 300
+    }
     readonly property bool narrow: width < 695
     readonly property real titleHeight: Math.max(56, height * 0.1)
     readonly property bool available: !!entry?.main?.length

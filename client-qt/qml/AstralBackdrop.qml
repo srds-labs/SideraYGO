@@ -288,6 +288,7 @@ Item {
     }
     component SettingsSwitch: OptionSwitch {
         flush: true
+        followTrack: true
         accent: settings.highlight
     }
     component SectionTitle: RowLayout {
@@ -397,8 +398,29 @@ Item {
                 font.pixelSize: 25; font.weight: Font.DemiBold; font.letterSpacing: 1
             }
             ColumnLayout {
+                id: navigation
                 x: 12; y: 87; width: settings.railWidth - 24; spacing: 5
+                property real offset: 0
+                function select(button) {
+                    if (button.checked) return
+                    for (let i = 0; i < tabs.count; ++i) {
+                        const old = tabs.itemAt(i)
+                        if (old.checked) {
+                            offset += old.y - button.y
+                            break
+                        }
+                    }
+                    pages.currentIndex = button.page
+                    slide.restart()
+                    reveal.restart()
+                }
+                NumberAnimation {
+                    id: slide
+                    target: navigation; property: "offset"; to: 0
+                    duration: 195; easing.type: Easing.InOutCubic
+                }
                 Repeater {
+                    id: tabs
                     model: [
                         { title: "外观", icon: "spark", page: 0 },
                         { title: "显示", icon: "screen", page: 5 },
@@ -421,7 +443,7 @@ Item {
                         hoverEnabled: true
                         checked: pages.currentIndex === page
                         Accessible.checkable: true
-                        onClicked: pages.currentIndex = page
+                        onClicked: navigation.select(section)
                         background: Rectangle {
                             radius: 10
                             gradient: Gradient {
@@ -432,6 +454,7 @@ Item {
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: section.checked
+                                transform: Translate { y: navigation.offset }
                                 width: 3; height: 18; radius: 1.5; color: section.ink
                             }
                         }
@@ -460,6 +483,14 @@ Item {
             }
             StackLayout {
                 id: pages
+                property real entry: 1
+                transform: Translate { x: 12 * (1 - pages.entry) }
+                opacity: 0.7 + 0.3 * entry
+                NumberAnimation {
+                    id: reveal
+                    target: pages; property: "entry"; from: 0; to: 1
+                    duration: 300; easing.type: Easing.OutCubic
+                }
                 x: settings.railWidth + 30; y: 26
                 width: parent.width - x - 30; height: parent.height - 52
                 ColumnLayout {

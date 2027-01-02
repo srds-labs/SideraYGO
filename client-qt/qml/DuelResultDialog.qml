@@ -43,7 +43,35 @@ AnimatedDialog {
     padding: 24
     topPadding: finalMatch ? 26 : 22
     bottomPadding: 0
-    background: ResultFrame { accent: dialog.accent; finale: dialog.finalMatch }
+    readonly property bool celebrating: pending && visible && finalMatch
+    onCelebratingChanged: {
+        if (celebrating) finaleLight.restart()
+        else {
+            finaleLight.stop()
+            frame.spread = 1
+            scoreLight.opacity = 0
+        }
+    }
+    background: ResultFrame { id: frame; accent: dialog.accent; finale: dialog.finalMatch }
+    component Glint: Rectangle {
+        id: glint
+        required property color ink
+        opacity: 0
+        height: 2
+        anchors.horizontalCenter: parent.horizontalCenter
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.alpha(glint.ink, 0) }
+            GradientStop { position: 0.5; color: glint.ink }
+            GradientStop { position: 1; color: Qt.alpha(glint.ink, 0) }
+        }
+    }
+    SequentialAnimation {
+        id: finaleLight
+        NumberAnimation { target: frame; property: "spread"; from: 0; to: 1; duration: 290; easing.type: Easing.OutCubic }
+        NumberAnimation { target: scoreLight; property: "opacity"; from: 0; to: 0.85; duration: 135 }
+        NumberAnimation { target: scoreLight; property: "opacity"; to: 0; duration: 245 }
+    }
 
     FontLoader { id: numbers; source: "art/Oxanium.ttf" }
     contentItem: ColumnLayout {
@@ -100,6 +128,12 @@ AnimatedDialog {
                 }
                 Text {
                     objectName: "duelResultScore"
+                    Glint {
+                        id: scoreLight
+                        ink: dialog.accent
+                        y: parent.height - 2
+                        width: parent.width * 2.6
+                    }
                     text: dialog.info.ownWins + "  :  " + dialog.info.opponentWins
                     font.family: numbers.name
                     font.pixelSize: dialog.finalMatch ? 38 : 27
@@ -133,6 +167,23 @@ AnimatedDialog {
                 objectName: "duelResultDelta"
                 anchors.verticalCenter: parent.verticalCenter
                 readonly property var delta: dialog.matchRating.delta
+                readonly property bool showChange: dialog.celebrating && delta !== undefined && Math.abs(delta) >= 0.005
+                onShowChangeChanged: {
+                    if (showChange) ratingLight.restart()
+                    else { ratingLight.stop(); changeLight.opacity = 0 }
+                }
+                Glint {
+                    id: changeLight
+                    ink: parent.color
+                    width: parent.width + 60
+                    y: parent.height
+                    Glint { anchors.verticalCenter: parent.verticalCenter; ink: changeLight.ink; width: parent.width; height: 12; opacity: 0.13 }
+                    SequentialAnimation {
+                        id: ratingLight
+                        NumberAnimation { target: changeLight; property: "opacity"; from: 0; to: 1; duration: 95 }
+                        NumberAnimation { target: changeLight; property: "opacity"; to: 0; duration: 155 }
+                    }
+                }
                 text: delta === undefined ? (dialog.matchRating.loading ? "…" : "—")
                     : Math.abs(delta) < 0.005 ? "0.00" : (delta > 0 ? "+" : "") + delta.toFixed(2)
                 color: delta >= 0.005 ? Theme.increased : delta <= -0.005 ? Theme.opponent : Theme.secondary
